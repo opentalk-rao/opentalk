@@ -4458,6 +4458,61 @@ function seedYouTubeShorts() {
 // har video ka link dalna nahi padta. Download/copy kabhi nahi.
 const YT_CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{22}$/;
 const YT_AUTO_TTL_MS = 30 * 60 * 1000;
+// Ek baar ki marammat: agar koi purani auto row asal me DB me hi ek
+// column khisak kar bhari gayi ho (source me channel_id, channel_id me
+// published timestamp, published_at me category ka shabd, category me
+// creator_size, creator_size me video_kind, video_kind me created_at),
+// to use seedha karo. Pehchan pakki hai — source me UC wala channel ID
+// aur published_at me category shabd; sahi row me aisa kabhi nahi hota,
+// isliye dobara chalane par nuksan nahi (idempotent). Manual row
+// (source='manual') ko haath nahi lagta.
+function repairShiftedYouTubeShortRows() {
+  const rows = db.prepare(
+    `SELECT * FROM youtube_shorts
+      WHERE source LIKE 'UC%' OR typeof(published_at)='text'`
+  ).all();
+  if (!rows.length) return 0;
+  const chTable = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='youtube_auto_channels'"
+  ).get();
+  const channelById = new Map();
+  if (chTable) {
+    for (const ch of db.prepare('SELECT * FROM youtube_auto_channels').all()) {
+      channelById.set(ch.channel_id, ch);
+    }
+  }
+  const update = db.prepare(
+    `UPDATE youtube_shorts SET source='auto', channel_id=?, published_at=?,
+       category=?, creator_size=?, video_kind=?, created_at=? WHERE id=?`
+  );
+  let fixed = 0;
+  for (const row of rows) {
+    const shifted = YT_CHANNEL_ID_RE.test(String(row.source || ''));
+    const channelId = shifted ? row.source : (row.channel_id || '');
+    const channel = channelById.get(channelId);
+    const publishedAt = shifted
+      ? (Number(row.channel_id) > 0 ? Number(row.channel_id) : 0)
+      : (Number(row.published_at) > 0 ? Number(row.published_at) : 0);
+    const categoryWord = shifted ? row.published_at : row.published_at;
+    const category = YT_CATEGORIES.includes(String(categoryWord || '').toLowerCase())
+      ? normalizeYtCategory(categoryWord)
+      : (channel ? normalizeYtCategory(channel.category) : normalizeYtCategory(row.category));
+    const creatorSize = channel
+      ? normalizeCreatorSize(channel.creator_size)
+      : normalizeCreatorSize(shifted ? row.category : row.creator_size);
+    const kindWord = shifted ? row.creator_size : row.video_kind;
+    const videoKind = YT_VIDEO_KINDS.includes(String(kindWord || '').toLowerCase())
+      ? normalizeVideoKind(kindWord)
+      : detectVideoKind({ title: row.title || '' });
+    const createdAt = shifted && Number(row.video_kind) > 1000000000000
+      ? Number(row.video_kind)
+      : (Number(row.created_at) > 0 ? Number(row.created_at) : now());
+    update.run(channelId, publishedAt, category, creatorSize, videoKind,
+      createdAt, row.id);
+    fixed += 1;
+  }
+  return fixed;
+}
 function ensureYouTubeColumns() {
   const cols = db.prepare('PRAGMA table_info(youtube_shorts)').all().map((c) => c.name);
   if (!cols.includes('source')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
@@ -4498,6 +4553,8 @@ function ensureYouTubeColumns() {
     db.prepare("UPDATE youtube_shorts SET category=? WHERE channel_id=? AND (category='' OR category='mix')").run(cat, cid);
   }
   db.prepare("UPDATE youtube_shorts SET category='facts' WHERE video_id IN ('q6P3XK6z1q0','qhytsqcyp64','_5zuQ78NasQ') AND (category='' OR category='mix')").run();
+  // Khiski hui purani auto row ho to seedhi karo (idempotent).
+  repairShiftedYouTubeShortRows();
 }
 function parseYouTubeChannelId(input) {
   const raw = String(input || '').trim();
@@ -4733,12 +4790,19 @@ function ytCreatorKey(row) {
 function allYouTubeShortRows() {
   // Har channel se sabse taaza 10 video — koi ek bada/news channel pool
   // par chha na jaye aur purane comedy Shorts bhi pool me rahen.
-  return db.prepare(
-    `SELECT * FROM youtube_shorts WHERE source<>'auto'
-     UNION ALL
-     SELECT id, video_id, title, channel_name, channel_handle, sort_order,
+  // DHYAAN: UNION ke dono hisso me column naam ek-ek karke likhe hain.
+  // Pehle hisse me SELECT * tha — live DB ki purani table me column ka
+  // kram alag hai (created_at pehle, ALTER se jude column baad me), isliye
+  // UNION position se milakar auto rows ke field ek khiska deta tha
+  // (source me channel_id, published_at me category...). DB ki row sahi
+  // thi, padhne me gadbad hoti thi — isiliye creator gap bhi kamzor tha.
+  const cols = `id, video_id, title, channel_name, channel_handle, sort_order,
             source, channel_id, published_at, category, creator_size,
-            video_kind, created_at FROM (
+            video_kind, created_at`;
+  return db.prepare(
+    `SELECT ${cols} FROM youtube_shorts WHERE source<>'auto'
+     UNION ALL
+     SELECT ${cols} FROM (
        SELECT *, ROW_NUMBER() OVER (
          PARTITION BY channel_id ORDER BY published_at DESC, id DESC
        ) AS rn FROM youtube_shorts WHERE source='auto'
@@ -5336,7 +5400,7 @@ function igLinkBotSettings() {
     lastDiscoveryAt: Number(getSetting('ig_link_bot_last_discovery_at')) || 0,
     lastMessage: getSetting('ig_link_bot_last_message') || '',
     lastError: getSetting('ig_link_bot_last_error') || '',
-    discoverySource: 'DuckDuckGo public search (lite.duckduckgo.com)',
+    discoverySource: 'Bing public search, phir DuckDuckGo public search (ek band ho to dusra)',
     popularityNote: 'Popular ka andaza: jo reel kai jagah dikhe aur haal me lagi ho, wo pehle/upar aati hai. Instagram ke asal view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate.',
   };
 }
@@ -5505,9 +5569,23 @@ const IG_UNSAFE_WORDS = [
   'crypto giveaway', 'earn money fast', 'hot girl', 'sexy',
 ];
 function extractInstagramLinksFromPublicPage(text) {
-  const decoded = String(text || '')
+  let decoded = String(text || '')
     .replace(/&amp;/g, '&')
-    .replace(/%2F/gi, '/').replace(/%3A/gi, ':');
+    .replace(/\\\//g, '/');
+  // Search result ke asal link aksar redirect ke andar chhupe hote hain:
+  // Bing ke ck/a link me u=a1<base64 asal URL>, DuckDuckGo me
+  // uddg=<URL-encoded asal URL>. Dono khol kar wahi jagah asal link
+  // rakh do, taaki aas-paas ka text (suraksha jaanch) bhi salamat rahe.
+  decoded = decoded.replace(/[?&]u=a1([A-Za-z0-9_-]{8,})/g, (whole, b64) => {
+    try {
+      const target = Buffer.from(b64, 'base64').toString('utf8');
+      return /^https?:\/\//.test(target) ? ` ${target} ` : whole;
+    } catch { return whole; }
+  });
+  decoded = decoded.replace(/[?&]uddg=([^&"'\s]+)/g, (whole, enc) => {
+    try { return ` ${decodeURIComponent(enc)} `; } catch { return whole; }
+  });
+  decoded = decoded.replace(/%2F/gi, '/').replace(/%3A/gi, ':');
   const found = new Map();
   const re = /instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,30})/g;
   let m;
@@ -5544,8 +5622,14 @@ async function discoverInstagramLinks({ force = false } = {}) {
   const cfg = igLinkBotSettings();
   if (!cfg.enabled) return { found: 0, skipped: 'disabled' };
   // Halki frequency: ghante me ek khoj, ek hi query, baari-baari bot.
-  // Source par bojh nahi; queue peeche bharti rehti hai.
-  const discoveryGap = cfg.lastError ? 6 * 60 * 60 * 1000 : 60 * 60 * 1000;
+  // Source par bojh nahi; queue peeche bharti rehti hai. Galti par
+  // backoff sirf 30 minute (pehle 6 ghante tha — bot din bhar soya
+  // rehta tha aur pehla batch kabhi lagta hi nahi tha). Pehla batch
+  // baaki ho to har 10 minute me phir koshish, taaki reel jald lage.
+  const firstBatchPending = getSetting('ig_link_bot_first_batch_done') !== '1';
+  const discoveryGap = firstBatchPending
+    ? 10 * 60 * 1000
+    : (cfg.lastError ? 30 * 60 * 1000 : 60 * 60 * 1000);
   if (!force && cfg.lastDiscoveryAt && now() - cfg.lastDiscoveryAt < discoveryGap) {
     return { found: 0, skipped: cfg.lastError ? 'backoff' : 'wait' };
   }
@@ -5570,24 +5654,56 @@ async function discoverInstagramLinks({ force = false } = {}) {
     const category = bot.category;
     const query = bot.query;
     setSetting('ig_link_bot_last_discovery_at', String(now()));
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const resp = await trendFetch(
-        `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
-        { signal: controller.signal, headers: {
-          'User-Agent': 'OpenTalkBot/1.0 (+https://opentalk-production.up.railway.app)',
-          Accept: 'text/html',
-        } }
-      );
-      if (!resp || !resp.ok) {
-        throw new Error(`Public source jawab nahi de raha (${resp ? resp.status : 'network'}) — bot ruka hai, haath se link dal sakte ho.`);
+      // Ek se zyada public source, ek ke baad ek: pehla band/khaali ho
+      // to dusra try ho. Instagram ki site ko haath nahi lagta, login
+      // bilkul nahi. Bing ke result me asal link ck/a redirect ke andar
+      // base64 me hota hai, DuckDuckGo me uddg= ke andar — dono
+      // extractInstagramLinksFromPublicPage khol deta hai.
+      const sources = [
+        { name: 'Bing public search',
+          url: `https://www.bing.com/search?q=${encodeURIComponent(query)}&count=20` },
+        { name: 'DuckDuckGo public search',
+          url: `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}` },
+        { name: 'DuckDuckGo public search (html)',
+          url: `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}` },
+      ];
+      let links = [];
+      let usedSource = '';
+      const sourceErrors = [];
+      for (const source of sources) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+          const resp = await trendFetch(source.url,
+            { signal: controller.signal, headers: {
+              'User-Agent': 'OpenTalkBot/1.0 (+https://opentalk-production.up.railway.app)',
+              Accept: 'text/html',
+              'Accept-Language': 'hi-IN,hi;q=0.9,en;q=0.8',
+            } });
+          if (!resp || !resp.ok) {
+            sourceErrors.push(`${source.name}: jawab nahi (${resp ? resp.status : 'network'})`);
+            continue;
+          }
+          const text = await resp.text();
+          if (text.length > 2 * 1024 * 1024) {
+            sourceErrors.push(`${source.name}: jawab bahut bada`);
+            continue;
+          }
+          const found = extractInstagramLinksFromPublicPage(text).slice(0, 10);
+          if (!found.length) {
+            sourceErrors.push(`${source.name}: is baar koi reel link nahi mila`);
+            continue;
+          }
+          links = found;
+          usedSource = source.name;
+          break;
+        } catch (e) {
+          sourceErrors.push(`${source.name}: ${String(e.message || e).slice(0, 80)}`);
+        } finally { clearTimeout(timer); }
       }
-      const text = await resp.text();
-      if (text.length > 2 * 1024 * 1024) throw new Error('Public source ka jawab bahut bada hai — bot ruka hai.');
-      const links = extractInstagramLinksFromPublicPage(text).slice(0, 10);
       if (!links.length) {
-        throw new Error('Public source se is baar koi reel link nahi mila — bot agli baar phir dekhega, haath se link dal sakte ho.');
+        throw new Error(`Sab public source band/khaali hain (${sourceErrors.join('; ')}) — bot thodi der me phir koshish karega, haath se link dal sakte ho.`);
       }
       // Auto-approve (default ON) sirf surakshit reel/post link ke liye:
       // gande/adult/spam shabd wala ya tv link manzoori hisse me jayega,
@@ -5596,26 +5712,27 @@ async function discoverInstagramLinks({ force = false } = {}) {
       const held = links.filter((l) => l.unsafe || !(l.kind === 'reel' || l.kind === 'post'));
       const queuedResult = cfg.autoApprove
         ? queueInstagramLinks(safe.map((l) => ({ url: l.permalink, seenCount: l.seenCount })),
-            { status: 'queued', source: 'DuckDuckGo public search', category, botId: bot.id })
+            { status: 'queued', source: usedSource, category, botId: bot.id })
         : { added: 0, duplicates: 0, invalid: 0 };
       const pendingLinks = cfg.autoApprove ? held : links;
       const pendingResult = queueInstagramLinks(pendingLinks.map((l) => ({ url: l.permalink, seenCount: l.seenCount })),
-        { status: 'pending', source: 'DuckDuckGo public search', category, botId: bot.id });
+        { status: 'pending', source: usedSource, category, botId: bot.id });
       const result = {
         added: queuedResult.added + pendingResult.added,
         duplicates: queuedResult.duplicates + pendingResult.duplicates,
       };
       setSetting('ig_link_bot_last_error', '');
       setSetting('ig_link_bot_last_message',
-        `Bot ne ${category} ke ${result.added} naye link dhundhe (${queuedResult.added} auto-approve queue me, ${pendingResult.added} manzoori ke intezaar me), ${result.duplicates} duplicate chhode.`);
+        `Bot ne ${usedSource} se ${category} ke ${result.added} naye link dhundhe (${queuedResult.added} auto-approve queue me, ${pendingResult.added} manzoori ke intezaar me), ${result.duplicates} duplicate chhode.`);
       return { found: result.added, botId: bot.id, botName: bot.name, autoApproved: queuedResult.added,
         pending: pendingResult.added, duplicates: result.duplicates, category,
+        source: usedSource,
         status: cfg.autoApprove ? 'queued' : 'pending' };
     } catch (e) {
       // Imaandari se haalat dikhao, jhootha automatic mat dikhao.
       setSetting('ig_link_bot_last_error', String(e.message || e).slice(0, 300));
       return { found: 0, error: String(e.message || e) };
-    } finally { clearTimeout(timer); }
+    }
   })();
   try { return await igDiscoveryRunning; } finally { igDiscoveryRunning = null; }
 }
@@ -10467,15 +10584,20 @@ if (process.env.NODE_ENV !== 'test') {
   refreshYouTubeAutoFeed(false).catch(() => {});
   setInterval(() => refreshYouTubeAutoFeed(false).catch(() => {}), 30 * 60 * 1000).unref?.();
   // Instagram Link Bot: har 10 minute me dekho queue se link lagana hai
-  // kya (roz ki sankhya ke antar se), aur 6 ghante me ek baar public
-  // source se naye link dhundho. Restart ke baad bhi haalat DB se aati hai.
+  // kya (roz ki sankhya ke antar se) aur public source se naye link
+  // dhundhne ka samay hua kya (ghante me ek khoj, galti par 30 minute
+  // backoff, pehla batch baaki ho to har 10 minute koshish). Restart
+  // ke baad bhi haalat DB se aati hai.
   // Pehle link dhundho (auto-approve queue), phir pehla batch lagao.
   discoverInstagramLinks()
     .then(() => runInstagramLinkBot())
     .catch(() => {});
   setInterval(() => {
-    runInstagramLinkBot();
-    discoverInstagramLinks().catch(() => {});
+    // Pehle khoj, phir lagao — queue bhart hi pehla batch usi chakkar
+    // me lag jaye, agle 10 minute ka intezaar na ho.
+    discoverInstagramLinks()
+      .then(() => runInstagramLinkBot())
+      .catch(() => {});
   }, 10 * 60 * 1000).unref?.();
 }
 ensureLifeVerse();
