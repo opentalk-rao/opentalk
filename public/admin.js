@@ -94,6 +94,9 @@ const STAT_LABELS = [
   ['messagesToday', 'Aaj ke messages'],
   ['callsToday', 'Aaj ki calls'],
   ['statusesActive', 'Active status'],
+  ['totalPosts', 'Kul post'],
+  ['postsToday', 'Aaj ki post'],
+  ['totalFollows', 'Kul follow'],
   ['reportsPending', 'Pending reports'],
   ['feedbackNew', 'Naya feedback'],
   ['verifiedUsers', 'Blue tick wale'],
@@ -208,6 +211,10 @@ async function loadReports() {
     item.appendChild(el('div', 'item-sub',
       `Report karne wala: ${r.reporter.name || ''} @${r.reporter.username || ''} · ${fmtDate(r.createdAt)} · Reported email: ${r.reported.email}`));
     item.appendChild(el('div', 'item-body', r.reason));
+    if (r.post) {
+      item.appendChild(el('div', 'item-sub',
+        `Post #${r.post.id} (${r.post.type})${r.post.caption ? `: ${r.post.caption}` : ''}`));
+    }
     const actions = el('div', 'actions');
     if (r.status !== 'resolved') {
       actions.appendChild(actionBtn('Resolve karo', 'ok', async () => {
@@ -219,6 +226,14 @@ async function loadReports() {
     if (r.status !== 'dismissed') {
       actions.appendChild(actionBtn('Dismiss karo', 'ghost', async () => {
         const d = await api(`/api/admin/reports/${r.id}`, { method: 'PATCH', body: { status: 'dismissed' } });
+        toast(d.message);
+        await Promise.all([loadReports(), loadStats()]);
+      }));
+    }
+    if (r.post) {
+      actions.appendChild(actionBtn('Post delete karo', 'danger', async () => {
+        if (!confirm(`Post #${r.post.id} delete kar dein?`)) return;
+        const d = await api(`/api/admin/posts/${r.post.id}`, { method: 'DELETE' });
         toast(d.message);
         await Promise.all([loadReports(), loadStats()]);
       }));
@@ -239,6 +254,50 @@ async function loadReports() {
   $('reports-empty').hidden = data.reports.length > 0;
 }
 $('reports-filter').addEventListener('change', () => loadReports().catch((e) => toast(e.message, true)));
+
+// ---------------------------------------------------------------- posts moderation
+async function loadPosts() {
+  const q = $('post-search').value.trim();
+  const data = await api(`/api/admin/posts?q=${encodeURIComponent(q)}`);
+  const list = $('posts-list');
+  list.textContent = '';
+  for (const post of data.posts) {
+    const item = el('div', 'item');
+    const name = el('div', 'item-name');
+    name.appendChild(el('span', '', `${post.author.name || ''} @${post.author.username || ''}`));
+    if (post.author.verified) name.appendChild(verifiedBadge());
+    name.appendChild(el('span', 'tag', post.type));
+    item.appendChild(name);
+    item.appendChild(el('div', 'item-sub',
+      `${post.authorEmail || ''} · ${fmtDate(post.createdAt)} · ${post.likeCount} like · ${post.commentCount} comment`));
+    if (post.caption) item.appendChild(el('div', 'item-body', post.caption));
+    if (post.type === 'image' && post.mediaUrl) {
+      const img = document.createElement('img');
+      img.src = post.mediaUrl; img.alt = 'Post photo'; img.className = 'admin-post-media'; img.loading = 'lazy';
+      item.appendChild(img);
+    } else if (post.type === 'video' && post.mediaUrl) {
+      const video = document.createElement('video');
+      video.src = post.mediaUrl; video.controls = true; video.playsInline = true;
+      video.className = 'admin-post-media'; video.preload = 'metadata';
+      item.appendChild(video);
+    }
+    const actions = el('div', 'actions');
+    actions.appendChild(actionBtn('Post delete karo', 'danger', async () => {
+      if (!confirm(`@${post.author.username} ki ye post delete kar dein?`)) return;
+      const d = await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
+      toast(d.message);
+      await Promise.all([loadPosts(), loadStats()]);
+    }));
+    item.appendChild(actions);
+    list.appendChild(item);
+  }
+  $('posts-empty').hidden = data.posts.length > 0;
+}
+let postSearchTimer = null;
+$('post-search').addEventListener('input', () => {
+  clearTimeout(postSearchTimer);
+  postSearchTimer = setTimeout(() => loadPosts().catch((e) => toast(e.message, true)), 300);
+});
 
 // ---------------------------------------------------------------- feedback
 const CATEGORY_LABELS = {
@@ -385,7 +444,7 @@ async function loadAudit() {
 
 // ---------------------------------------------------------------- tabs + boot
 const LOADERS = {
-  dashboard: loadStats, users: loadUsers, reports: loadReports,
+  dashboard: loadStats, users: loadUsers, posts: loadPosts, reports: loadReports,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };
 document.querySelectorAll('.tab').forEach((tab) => {

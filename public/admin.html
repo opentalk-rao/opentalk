@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221i">
+<link rel="stylesheet" href="/admin.css?v=20261221j">
 </head>
 <body>
 <header class="topbar">
@@ -41,6 +41,7 @@
     <nav class="tabs" aria-label="Admin sections">
       <button class="tab active" data-section="dashboard" type="button">Dashboard</button>
       <button class="tab" data-section="users" type="button">Users</button>
+      <button class="tab" data-section="posts" type="button">Posts</button>
       <button class="tab" data-section="reports" type="button">Reports <span id="badge-reports" class="badge" hidden></span></button>
       <button class="tab" data-section="feedback" type="button">Feedback <span id="badge-feedback" class="badge" hidden></span></button>
       <button class="tab" data-section="announcements" type="button">Announcement</button>
@@ -64,6 +65,15 @@
       <p class="muted small">Blue tick = verified badge. Suspend = login, chat, call, status sab band. Delete hamesha ke liye hai.</p>
       <div id="users-list" class="list"></div>
       <p id="users-empty" class="empty muted" hidden>Is search me koi user nahi mila.</p>
+    </section>
+
+    <section id="section-posts" class="section" hidden>
+      <div class="section-head">
+        <h2>Posts (moderation)</h2>
+      </div>
+      <input id="post-search" type="search" placeholder="Caption ya @username se dhundho">
+      <div id="posts-list" class="list"></div>
+      <p id="posts-empty" class="empty muted" hidden>Yahan koi post nahi hai.</p>
     </section>
 
     <section id="section-reports" class="section" hidden>
@@ -124,6 +134,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221i"></script>
+<script src="/admin.js?v=20261221j"></script>
 </body>
 </html>

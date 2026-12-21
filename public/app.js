@@ -57,6 +57,13 @@ const ICON_PATHS = {
   checks: '<path d="m18 6-8.5 8.5L5 10"/><path d="m22 6-8.5 8.5"/>',
   'arrow-out': '<path d="M7 17 17 7M8 7h9v9"/>',
   'arrow-in': '<path d="m17 7-10 10M17 16V7H8"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  comment: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+  bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+  home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22V12h6v10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3" fill="currentColor" stroke="none"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
 };
 function iconSvg(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.chat}</svg>`;
@@ -249,6 +256,9 @@ async function enterApp() {
   connectSocket();
   loadAnnouncements();
   loadStatuses();
+  loadFeed(true);
+  loadNotifications();
+  loadMySocial();
   await loadChats();
   await openPendingQrUser();
 }
@@ -328,7 +338,8 @@ document.querySelectorAll('.tab').forEach(tab => {
       $(`pane-${pane}`).hidden = pane !== name;
     }
     $('btn-new-chat').hidden = name !== 'chats';
-    if (name === 'updates') loadStatuses();
+    if (name === 'updates') { loadStatuses(); loadFeed(true); }
+    if (name === 'you') loadMySocial();
     if (name === 'communities') renderGroupList();
     if (name === 'calls') loadCallHistory();
   });
@@ -375,7 +386,7 @@ $('search-input').addEventListener('input', () => {
       const data = await api(`/api/users/search?q=${encodeURIComponent(q.replace(/^@/, ''))}`);
       for (const u of data.users) {
         if (state.chats.some(c => c.other && c.other.id === u.id)) continue;
-        box.appendChild(userRow(u, () => startDm(u.username)));
+        box.appendChild(userRow(u, () => { box.hidden = true; openProfile(u.username); }));
       }
     } catch { /* search fail chup rahe */ }
     box.hidden = box.childNodes.length === 0;
@@ -506,6 +517,12 @@ $('btn-back').addEventListener('click', () => {
   $('group-members').hidden = true;
   loadChats();
 });
+$('chat-avatar').addEventListener('click', () => {
+  if (state.currentChat && state.currentChat.other) openProfile(state.currentChat.other.username);
+});
+$('chat-title').addEventListener('click', () => {
+  if (state.currentChat && state.currentChat.other) openProfile(state.currentChat.other.username);
+});
 function tickNode(status) {
   const node = iconNode(status === 'sent' ? 'check' : 'checks', 'tick-icon');
   node.setAttribute('aria-label', status);
@@ -622,8 +639,8 @@ function updateMyStatusUi() {
   wrap.classList.toggle('status-ring', mine.length > 0);
   wrap.classList.remove('seen');
   $('my-status-sub').textContent = mine.length
-    ? `${mine.length} status active hai · tap karke dekho`
-    : 'Photo, video ya text status lagao';
+    ? `${mine.length} active · dekho`
+    : 'Status lagao';
   const photoBtn = $('btn-avatar-photo');
   if (photoBtn) photoBtn.classList.toggle('has-status', mine.length > 0);
 }
@@ -651,18 +668,16 @@ function renderStatuses() {
   for (const items of groups) {
     const latest = items[items.length - 1];
     const allSeen = items.every((s) => s.seen);
-    const row = el('button', 'status-row');
-    row.type = 'button';
+    const item = el('button', 'ring-item');
+    item.type = 'button';
     const wrap = el('span', `status-avatar-wrap status-ring${allSeen ? ' seen' : ''}`);
     wrap.appendChild(avatarNode(latest.name, latest.username, false, latest.avatar));
-    row.appendChild(wrap);
-    const main = el('span', 'chat-row-main');
-    main.appendChild(nameNode(latest.name || `@${latest.username}`, latest.verified));
-    const kind = latest.type === 'image' ? 'Photo status' : latest.type === 'video' ? 'Video status' : latest.body;
-    main.appendChild(el('span', 'chat-sub', `${fmtTime(latest.createdAt)} · ${kind}${items.length > 1 ? ` · ${items.length} status` : ''}`));
-    row.appendChild(main);
-    row.addEventListener('click', () => openStatusViewer(items));
-    list.appendChild(row);
+    item.appendChild(wrap);
+    item.appendChild(el('span', 'ring-label', latest.name || `@${latest.username}`));
+    item.appendChild(el('span', 'ring-sub', fmtTime(latest.createdAt)));
+    item.title = `@${latest.username} ka status`;
+    item.addEventListener('click', () => openStatusViewer(items));
+    list.appendChild(item);
   }
   $('status-empty').hidden = groups.length > 0;
 }
@@ -1130,6 +1145,18 @@ function connectSocket() {
   });
   socket.on('chat:new', () => loadChats());
   socket.on('announcement:new', () => loadAnnouncements());
+  socket.on('notification:new', ({ notification }) => {
+    setNotifBadge(state.notifUnread + 1);
+    if (notification) {
+      showBrowserNotification('OpenTalk', notifText(notification), `ot-notif-${notification.id}`, () => {
+        if (notification.postId) openPost(notification.postId);
+        else if (notification.actor) openProfile(notification.actor.username);
+      });
+    }
+  });
+  socket.on('post:new', () => {
+    if (!$('pane-updates').hidden && state.feedMode === 'feed') loadFeed(true);
+  });
   socket.on('call:invite', onIncomingCall);
   socket.on('call:answer', async ({ sdp }) => {
     const call = state.call;
@@ -1708,21 +1735,38 @@ function profileLink(username) {
   return `${location.origin}/?u=${encodeURIComponent(username)}`;
 }
 function rememberQrUserFromUrl() {
-  const username = new URLSearchParams(location.search).get('u');
+  const params = new URLSearchParams(location.search);
+  const username = params.get('u');
   if (username && /^[a-z0-9_]{3,20}$/i.test(username.trim().replace(/^@/, ''))) {
     sessionStorage.setItem('ot-pending-user', username.trim().toLowerCase().replace(/^@/, ''));
   }
+  const postId = params.get('p');
+  if (postId && /^\d+$/.test(postId)) sessionStorage.setItem('ot-pending-post', postId);
 }
 async function openPendingQrUser() {
   const username = sessionStorage.getItem('ot-pending-user');
-  if (!username || !state.me || !state.me.profileComplete) return;
+  if (!state.me || !state.me.profileComplete) return;
+  if (!username) {
+    const postId = sessionStorage.getItem('ot-pending-post');
+    if (postId) {
+      sessionStorage.removeItem('ot-pending-post');
+      history.replaceState(null, '', location.pathname);
+      openPost(Number(postId));
+    }
+    return;
+  }
   sessionStorage.removeItem('ot-pending-user');
   history.replaceState(null, '', location.pathname);
   if (username === state.me.username) {
     document.querySelector('[data-tab="you"]').click();
-    return;
+  } else {
+    openProfile(username);
   }
-  await startDm(username);
+  const postId = sessionStorage.getItem('ot-pending-post');
+  if (postId) {
+    sessionStorage.removeItem('ot-pending-post');
+    openPost(Number(postId));
+  }
 }
 
 async function fileToAvatarDataUrl(file) {
@@ -1967,6 +2011,753 @@ $('btn-send-feedback').addEventListener('click', async () => {
     btn.textContent = 'Feedback bhejo';
   }
 });
+
+
+// ---------------------------------------------------------------- social (feed/post/profile)
+// Instagram-jaisa: status rings, post feed, like/comment/share/save, follow,
+// profile grid, explore, notifications. Reels nahi hain.
+state.feedMode = 'feed';
+state.feedOffset = 0;
+state.feedPosts = [];
+state.exploreQuery = '';
+state.pendingPostMedia = null;
+state.commentsPost = null;
+state.currentProfile = null;
+state.youGridMode = 'posts';
+state.notifUnread = 0;
+
+function fmtCount(n) {
+  n = Number(n) || 0;
+  if (n >= 100000) return `${(n / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(n);
+}
+function followButton(user, onChange) {
+  const btn = el('button', `btn small-btn follow-btn${user.isFollowing ? ' ghost' : ' primary'}`,
+    user.isFollowing ? 'Following' : 'Follow');
+  btn.type = 'button';
+  btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const data = user.isFollowing
+        ? await api(`/api/users/${user.username}/follow`, { method: 'DELETE' })
+        : await api(`/api/users/${user.username}/follow`, { method: 'POST' });
+      user.isFollowing = data.following;
+      btn.textContent = data.following ? 'Following' : 'Follow';
+      btn.className = `btn small-btn follow-btn${data.following ? ' ghost' : ' primary'}`;
+      if (onChange) onChange(data);
+    } catch (err) { alert(err.message); }
+    finally { btn.disabled = false; }
+  });
+  return btn;
+}
+function openProfile(username) {
+  if (!username) return;
+  if (state.me && username === state.me.username) {
+    document.querySelector('[data-tab="you"]').click();
+    return;
+  }
+  loadProfile(username);
+}
+async function loadProfile(username) {
+  const screen = $('profile-screen');
+  const body = $('profile-body');
+  screen.hidden = false;
+  body.textContent = '';
+  body.appendChild(el('p', 'empty muted', 'Profile khul rahi hai…'));
+  $('profile-head-name').textContent = `@${username}`;
+  try {
+    const data = await api(`/api/users/${encodeURIComponent(username)}/profile`);
+    state.currentProfile = data.profile;
+    renderProfile(data.profile, data.posts);
+  } catch (e) {
+    body.textContent = '';
+    body.appendChild(el('p', 'empty muted', e.message));
+  }
+}
+function countItem(value, label, onClick) {
+  const item = el(onClick ? 'button' : 'div', 'count-item');
+  if (onClick) { item.type = 'button'; item.addEventListener('click', onClick); }
+  item.appendChild(el('strong', '', fmtCount(value)));
+  item.appendChild(el('span', '', label));
+  return item;
+}
+function renderProfile(profile, posts) {
+  const body = $('profile-body');
+  body.textContent = '';
+  setNameWithBadge($('profile-head-name'), `@${profile.username}`, profile.verified);
+  const head = el('div', 'profile-head');
+  const av = avatarNode(profile.name, profile.username, profile.online, profile.avatar);
+  av.classList.add('big');
+  head.appendChild(av);
+  const counts = el('div', 'profile-counts');
+  counts.append(
+    countItem(profile.postsCount, 'Post'),
+    countItem(profile.followers, 'Followers', () => openFollowList(profile.username, 'followers')),
+    countItem(profile.following, 'Following', () => openFollowList(profile.username, 'following'))
+  );
+  head.appendChild(counts);
+  body.appendChild(head);
+  const info = el('div', 'profile-info');
+  info.appendChild(nameNode(profile.name || `@${profile.username}`, profile.verified, 'profile-name'));
+  if (profile.about) info.appendChild(el('p', 'profile-bio', profile.about));
+  if (profile.followsMe && !profile.mine) info.appendChild(el('p', 'muted small', 'Ye tumhe follow karta hai'));
+  body.appendChild(info);
+  const actions = el('div', 'profile-actions');
+  if (!profile.mine) {
+    const userRef = { username: profile.username, isFollowing: profile.isFollowing };
+    actions.appendChild(followButton(userRef, (data) => {
+      profile.followers = data.followers;
+      renderProfile(profile, posts);
+    }));
+    const msg = el('button', 'btn ghost small-btn', 'Message');
+    msg.type = 'button';
+    msg.addEventListener('click', async () => {
+      $('profile-screen').hidden = true;
+      document.querySelector('[data-tab="chats"]').click();
+      await startDm(profile.username);
+    });
+    actions.appendChild(msg);
+  }
+  const share = el('button', 'btn ghost small-btn', 'Profile share karo');
+  share.type = 'button';
+  share.addEventListener('click', () => shareLink(profileLink(profile.username), `${profile.name} (@${profile.username}) OpenTalk par hai`));
+  actions.appendChild(share);
+  body.appendChild(actions);
+  const qr = el('div', 'profile-qr');
+  const qrImg = document.createElement('img');
+  qrImg.src = `/api/users/${encodeURIComponent(profile.username)}/qr.png`;
+  qrImg.alt = `@${profile.username} ka QR code`;
+  qrImg.width = 140; qrImg.height = 140;
+  qr.append(qrImg, el('p', 'muted small', `@${profile.username} ka QR`));
+  body.appendChild(qr);
+  body.appendChild(postsGrid(posts, 'Abhi koi post nahi hai.'));
+}
+function postsGrid(posts, emptyText) {
+  const wrap = el('div', '');
+  if (!posts || !posts.length) {
+    wrap.appendChild(el('p', 'empty muted', emptyText || 'Abhi koi post nahi hai.'));
+    return wrap;
+  }
+  const grid = el('div', 'posts-grid');
+  for (const post of posts) {
+    const cell = el('button', 'grid-cell');
+    cell.type = 'button';
+    if (post.type === 'image' && post.mediaUrl) {
+      const img = document.createElement('img');
+      img.src = post.mediaUrl; img.alt = post.caption || 'Post photo'; img.loading = 'lazy';
+      cell.appendChild(img);
+    } else if (post.type === 'video' && post.mediaUrl) {
+      const video = document.createElement('video');
+      video.src = post.mediaUrl; video.muted = true; video.playsInline = true; video.preload = 'metadata';
+      cell.appendChild(video);
+      const play = iconNode('play', 'grid-play');
+      cell.appendChild(play);
+    } else {
+      cell.appendChild(el('span', 'grid-text', post.caption || 'Post'));
+    }
+    const meta = el('span', 'grid-meta', `${fmtCount(post.likeCount)} like · ${fmtCount(post.commentCount)} comment`);
+    cell.appendChild(meta);
+    cell.addEventListener('click', () => openPost(post.id));
+    grid.appendChild(cell);
+  }
+  wrap.appendChild(grid);
+  return wrap;
+}
+async function openFollowList(username, kind) {
+  $('follow-title').textContent = kind === 'followers' ? 'Followers' : 'Following';
+  $('follow-backdrop').hidden = false;
+  const list = $('follow-list');
+  list.textContent = '';
+  list.appendChild(el('p', 'empty muted', 'Khul raha hai…'));
+  try {
+    const data = await api(`/api/users/${encodeURIComponent(username)}/${kind}`);
+    list.textContent = '';
+    for (const u of data.users) {
+      const row = el('div', 'follow-row');
+      const main = el('button', 'follow-row-main');
+      main.type = 'button';
+      main.appendChild(avatarNode(u.name, u.username, u.online, u.avatar));
+      const text = el('span', 'chat-row-main');
+      text.appendChild(nameNode(u.name || `@${u.username}`, u.verified));
+      text.appendChild(el('span', 'chat-sub', `@${u.username}`));
+      main.appendChild(text);
+      main.addEventListener('click', () => {
+        $('follow-backdrop').hidden = true;
+        openProfile(u.username);
+      });
+      row.appendChild(main);
+      if (!u.mine) row.appendChild(followButton(u));
+      list.appendChild(row);
+    }
+    $('follow-empty').hidden = data.users.length > 0;
+  } catch (e) {
+    list.textContent = '';
+    list.appendChild(el('p', 'empty muted', e.message));
+  }
+}
+$('btn-close-follow').addEventListener('click', () => { $('follow-backdrop').hidden = true; });
+$('follow-backdrop').addEventListener('click', (e) => {
+  if (e.target === $('follow-backdrop')) $('follow-backdrop').hidden = true;
+});
+$('btn-close-profile').addEventListener('click', () => { $('profile-screen').hidden = true; });
+$('btn-profile-menu').addEventListener('click', async () => {
+  const profile = state.currentProfile;
+  if (!profile || profile.mine) return;
+  const choice = prompt(`@${profile.username} ke liye likho:\n1 = Block karo\n2 = Report karo`);
+  if (choice === '1') {
+    if (!confirm(`@${profile.username} ko block kar dein?`)) return;
+    try {
+      const data = await api(`/api/users/${profile.username}/block`, { method: 'POST' });
+      alert(data.message);
+      $('profile-screen').hidden = true;
+      loadFeed(true); loadStatuses();
+    } catch (e) { alert(e.message); }
+  } else if (choice === '2') {
+    const reason = prompt('Report ki wajah likho:');
+    if (!reason) return;
+    try {
+      const data = await api(`/api/users/${profile.username}/report`, { method: 'POST', body: { reason } });
+      alert(data.message);
+    } catch (e) { alert(e.message); }
+  }
+});
+
+// ---- post card
+function postCard(post) {
+  const card = el('article', 'post-card');
+  card.dataset.postId = post.id;
+  const head = el('div', 'post-head');
+  const authorBtn = el('button', 'post-author');
+  authorBtn.type = 'button';
+  authorBtn.appendChild(avatarNode(post.author.name, post.author.username, false, post.author.avatar));
+  const authorText = el('span', 'chat-row-main');
+  authorText.appendChild(nameNode(post.author.name || `@${post.author.username}`, post.author.verified));
+  authorText.appendChild(el('span', 'chat-sub', `@${post.author.username} · ${fmtTime(post.createdAt)}`));
+  authorBtn.appendChild(authorText);
+  authorBtn.addEventListener('click', () => openProfile(post.author.username));
+  head.appendChild(authorBtn);
+  if (!post.mine && !post.authorFollowing) {
+    const userRef = { username: post.author.username, isFollowing: false };
+    head.appendChild(followButton(userRef, () => { post.authorFollowing = true; }));
+  }
+  const menu = el('button', 'icon-btn', '');
+  menu.type = 'button';
+  menu.appendChild(iconNode('menu'));
+  menu.setAttribute('aria-label', 'Post menu');
+  menu.addEventListener('click', () => postMenu(post, card));
+  head.appendChild(menu);
+  card.appendChild(head);
+
+  if (post.type === 'image' && post.mediaUrl) {
+    const mediaWrap = el('div', 'post-media-wrap');
+    const img = document.createElement('img');
+    img.src = post.mediaUrl; img.alt = post.caption || 'Post photo'; img.loading = 'lazy';
+    img.className = 'post-media';
+    mediaWrap.appendChild(img);
+    addDoubleTapLike(mediaWrap, post, card);
+    card.appendChild(mediaWrap);
+  } else if (post.type === 'video' && post.mediaUrl) {
+    const mediaWrap = el('div', 'post-media-wrap');
+    const video = document.createElement('video');
+    video.src = post.mediaUrl; video.controls = true; video.playsInline = true;
+    video.preload = 'metadata'; video.className = 'post-media';
+    mediaWrap.appendChild(video);
+    card.appendChild(mediaWrap);
+  } else if (post.caption) {
+    const textPost = el('div', 'post-text-body', post.caption);
+    addDoubleTapLike(textPost, post, card);
+    card.appendChild(textPost);
+  }
+
+  const actions = el('div', 'post-actions');
+  const likeBtn = el('button', `post-action${post.liked ? ' liked' : ''}`);
+  likeBtn.type = 'button';
+  likeBtn.appendChild(iconNode('heart'));
+  likeBtn.setAttribute('aria-label', 'Like karo');
+  likeBtn.addEventListener('click', () => toggleLike(post, card));
+  const commentBtn = el('button', 'post-action');
+  commentBtn.type = 'button';
+  commentBtn.appendChild(iconNode('comment'));
+  commentBtn.setAttribute('aria-label', 'Comments dekho');
+  commentBtn.addEventListener('click', () => openComments(post));
+  const shareBtn = el('button', 'post-action');
+  shareBtn.type = 'button';
+  shareBtn.appendChild(iconNode('send'));
+  shareBtn.setAttribute('aria-label', 'Share karo');
+  shareBtn.addEventListener('click', () => sharePost(post));
+  const saveBtn = el('button', `post-action save-action${post.saved ? ' saved' : ''}`);
+  saveBtn.type = 'button';
+  saveBtn.appendChild(iconNode('bookmark'));
+  saveBtn.setAttribute('aria-label', 'Save karo');
+  saveBtn.addEventListener('click', async () => {
+    try {
+      const data = await api(`/api/posts/${post.id}/save`, { method: 'POST' });
+      post.saved = data.saved;
+      saveBtn.classList.toggle('saved', data.saved);
+    } catch (e) { alert(e.message); }
+  });
+  actions.append(likeBtn, commentBtn, shareBtn, saveBtn);
+  card.appendChild(actions);
+
+  const likes = el('p', 'post-likes', post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Pehla like tum karo');
+  likes.dataset.role = 'likes';
+  card.appendChild(likes);
+  if (post.caption && post.type !== 'text') {
+    const cap = el('p', 'post-caption');
+    cap.appendChild(el('strong', '', `@${post.author.username} `));
+    cap.appendChild(document.createTextNode(post.caption));
+    card.appendChild(cap);
+  }
+  if (post.commentCount > 0) {
+    const view = el('button', 'post-view-comments', `Saare ${fmtCount(post.commentCount)} comment dekho`);
+    view.type = 'button';
+    view.dataset.role = 'comment-count';
+    view.addEventListener('click', () => openComments(post));
+    card.appendChild(view);
+  }
+  const addComment = el('button', 'post-add-comment', 'Comment karo…');
+  addComment.type = 'button';
+  addComment.addEventListener('click', () => openComments(post, true));
+  card.appendChild(addComment);
+  return card;
+}
+function refreshPostCard(post) {
+  document.querySelectorAll(`.post-card[data-post-id="${post.id}"]`).forEach((card) => {
+    const likeBtn = card.querySelector('.post-action');
+    if (likeBtn) likeBtn.classList.toggle('liked', post.liked);
+    const likes = card.querySelector('[data-role="likes"]');
+    if (likes) likes.textContent = post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Pehla like tum karo';
+    const cc = card.querySelector('[data-role="comment-count"]');
+    if (cc) cc.textContent = `Saare ${fmtCount(post.commentCount)} comment dekho`;
+  });
+}
+async function toggleLike(post) {
+  try {
+    const data = await api(`/api/posts/${post.id}/like`, { method: 'POST' });
+    post.liked = data.liked;
+    post.likeCount = data.likeCount;
+    refreshPostCard(post);
+  } catch (e) { alert(e.message); }
+}
+function addDoubleTapLike(node, post, card) {
+  let lastTap = 0;
+  node.addEventListener('click', () => {
+    const t = Date.now();
+    if (t - lastTap < 350) {
+      const heart = iconNode('heart', 'double-tap-heart');
+      node.appendChild(heart);
+      setTimeout(() => heart.remove(), 700);
+      if (!post.liked) toggleLike(post, card);
+      lastTap = 0;
+    } else lastTap = t;
+  });
+}
+async function postMenu(post, card) {
+  const options = post.mine
+    ? '1 = Post hatao\n2 = Link copy karo'
+    : '1 = Report karo\n2 = Link copy karo\n3 = Author ko block karo';
+  const choice = prompt(`Post ke liye likho:\n${options}`);
+  if (!choice) return;
+  try {
+    if (choice === '2') { await shareLink(`${location.origin}/?p=${post.id}`, 'OpenTalk post dekho'); return; }
+    if (post.mine && choice === '1') {
+      if (!confirm('Ye post hamesha ke liye hat jayegi. Pakka?')) return;
+      const data = await api(`/api/posts/${post.id}`, { method: 'DELETE' });
+      alert(data.message);
+      card.remove();
+      state.feedPosts = state.feedPosts.filter((p) => p.id !== post.id);
+      loadMySocial();
+      return;
+    }
+    if (!post.mine && choice === '1') {
+      const reason = prompt('Report ki wajah likho:');
+      if (!reason) return;
+      const data = await api(`/api/posts/${post.id}/report`, { method: 'POST', body: { reason } });
+      alert(data.message);
+      return;
+    }
+    if (!post.mine && choice === '3') {
+      if (!confirm(`@${post.author.username} ko block kar dein?`)) return;
+      const data = await api(`/api/users/${post.author.username}/block`, { method: 'POST' });
+      alert(data.message);
+      loadFeed(true); loadStatuses();
+    }
+  } catch (e) { alert(e.message); }
+}
+async function shareLink(url, text) {
+  if (navigator.share) {
+    try { await navigator.share({ title: 'OpenTalk', text, url }); return; } catch { /* copy par jao */ }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    alert('Link copy ho gaya. Jahan chaaho bhej do.');
+  } catch {
+    prompt('Ye link copy kar lo:', url);
+  }
+}
+async function sharePost(post) {
+  const choice = prompt('Post share karo:\n1 = Dost ko chat me bhejo (@username likho)\n2 = Link copy/share karo');
+  if (!choice) return;
+  if (choice.trim() === '2') {
+    await shareLink(`${location.origin}/?p=${post.id}`, `@${post.author.username} ki OpenTalk post`);
+    return;
+  }
+  const username = choice.trim().replace(/^@/, '');
+  if (!/^[a-z0-9_]{3,20}$/i.test(username)) { alert('Sahi @username likho, ya 2 likhkar link lo.'); return; }
+  try {
+    const data = await api(`/api/posts/${post.id}/share`, { method: 'POST', body: { username } });
+    alert(data.message);
+  } catch (e) { alert(e.message); }
+}
+async function openPost(postId) {
+  const screen = $('post-screen');
+  const body = $('post-body');
+  screen.hidden = false;
+  body.textContent = '';
+  body.appendChild(el('p', 'empty muted', 'Post khul rahi hai…'));
+  try {
+    const data = await api(`/api/posts/${postId}`);
+    body.textContent = '';
+    body.appendChild(postCard(data.post));
+  } catch (e) {
+    body.textContent = '';
+    body.appendChild(el('p', 'empty muted', e.message));
+  }
+}
+$('btn-close-post').addEventListener('click', () => { $('post-screen').hidden = true; });
+
+// ---- feed / explore
+async function loadFeed(reset = false) {
+  if (reset) { state.feedOffset = 0; state.feedPosts = []; }
+  const list = $('feed-list');
+  if (reset) { list.textContent = ''; list.appendChild(el('p', 'empty muted', 'Post aa rahi hain…')); }
+  try {
+    const pathName = state.feedMode === 'explore'
+      ? `/api/explore?limit=20&offset=${state.feedOffset}&q=${encodeURIComponent(state.exploreQuery)}`
+      : `/api/feed?limit=20&offset=${state.feedOffset}`;
+    const data = await api(pathName);
+    if (reset) list.textContent = '';
+    for (const post of data.posts) {
+      state.feedPosts.push(post);
+      list.appendChild(postCard(post));
+    }
+    state.feedOffset += data.posts.length;
+    $('feed-empty').hidden = state.feedPosts.length > 0;
+    $('btn-feed-more').hidden = !data.hasMore;
+  } catch (e) {
+    if (reset) { list.textContent = ''; list.appendChild(el('p', 'empty muted', e.message)); }
+  }
+}
+function setFeedMode(mode) {
+  state.feedMode = mode;
+  $('chip-feed').classList.toggle('active', mode === 'feed');
+  $('chip-explore').classList.toggle('active', mode === 'explore');
+  $('explore-search-wrap').hidden = mode !== 'explore';
+  loadFeed(true);
+}
+$('chip-feed').addEventListener('click', () => setFeedMode('feed'));
+$('chip-explore').addEventListener('click', () => setFeedMode('explore'));
+$('btn-feed-more').addEventListener('click', () => loadFeed(false));
+let exploreTimer = null;
+$('explore-search').addEventListener('input', () => {
+  clearTimeout(exploreTimer);
+  exploreTimer = setTimeout(() => {
+    state.exploreQuery = $('explore-search').value.trim();
+    loadFeed(true);
+  }, 350);
+});
+
+// ---- comments
+async function openComments(post, focusInput = false) {
+  state.commentsPost = post;
+  $('comments-backdrop').hidden = false;
+  const list = $('comments-list');
+  list.textContent = '';
+  list.appendChild(el('p', 'empty muted', 'Comments aa rahe hain…'));
+  try {
+    const data = await api(`/api/posts/${post.id}/comments`);
+    renderComments(data.comments);
+  } catch (e) {
+    list.textContent = '';
+    list.appendChild(el('p', 'empty muted', e.message));
+  }
+  if (focusInput) $('comment-input').focus();
+}
+function renderComments(comments) {
+  const list = $('comments-list');
+  list.textContent = '';
+  for (const c of comments) list.appendChild(commentRow(c));
+  $('comments-empty').hidden = comments.length > 0;
+}
+function commentRow(c) {
+  const row = el('div', 'comment-row');
+  const avBtn = el('button', 'comment-avatar-btn');
+  avBtn.type = 'button';
+  avBtn.appendChild(avatarNode(c.author.name, c.author.username, false, c.author.avatar));
+  avBtn.addEventListener('click', () => {
+    $('comments-backdrop').hidden = true;
+    openProfile(c.author.username);
+  });
+  row.appendChild(avBtn);
+  const main = el('div', 'comment-main');
+  const line = el('p', 'comment-line');
+  line.appendChild(el('strong', '', `@${c.author.username} `));
+  if (c.author.verified) line.appendChild(verifiedBadge());
+  line.appendChild(document.createTextNode(c.body));
+  main.appendChild(line);
+  main.appendChild(el('p', 'muted small', fmtTime(c.createdAt)));
+  row.appendChild(main);
+  const likeBtn = el('button', `comment-like${c.liked ? ' liked' : ''}`);
+  likeBtn.type = 'button';
+  likeBtn.appendChild(iconNode('heart'));
+  likeBtn.appendChild(el('span', '', c.likeCount ? fmtCount(c.likeCount) : ''));
+  likeBtn.setAttribute('aria-label', 'Comment like karo');
+  likeBtn.addEventListener('click', async () => {
+    try {
+      const data = await api(`/api/comments/${c.id}/like`, { method: 'POST' });
+      c.liked = data.liked; c.likeCount = data.likeCount;
+      likeBtn.classList.toggle('liked', data.liked);
+      likeBtn.querySelector('span').textContent = data.likeCount ? fmtCount(data.likeCount) : '';
+    } catch (e) { alert(e.message); }
+  });
+  row.appendChild(likeBtn);
+  const post = state.commentsPost;
+  if (c.mine || (post && post.mine)) {
+    const del = el('button', 'icon-btn comment-del');
+    del.type = 'button';
+    del.appendChild(iconNode('trash'));
+    del.setAttribute('aria-label', 'Comment hatao');
+    del.addEventListener('click', async () => {
+      if (!confirm('Ye comment hat jayega. Pakka?')) return;
+      try {
+        await api(`/api/comments/${c.id}`, { method: 'DELETE' });
+        row.remove();
+        if (post) { post.commentCount = Math.max(0, post.commentCount - 1); refreshPostCard(post); }
+      } catch (e) { alert(e.message); }
+    });
+    row.appendChild(del);
+  }
+  return row;
+}
+$('comment-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const post = state.commentsPost;
+  const input = $('comment-input');
+  const body = input.value.trim();
+  if (!post || !body) return;
+  input.value = '';
+  try {
+    const data = await api(`/api/posts/${post.id}/comments`, { method: 'POST', body: { body } });
+    $('comments-empty').hidden = true;
+    $('comments-list').appendChild(commentRow(data.comment));
+    $('comments-list').scrollTop = $('comments-list').scrollHeight;
+    post.commentCount = data.commentCount;
+    refreshPostCard(post);
+  } catch (err) {
+    input.value = body;
+    alert(err.message);
+  }
+});
+$('btn-close-comments').addEventListener('click', () => { $('comments-backdrop').hidden = true; });
+$('comments-backdrop').addEventListener('click', (e) => {
+  if (e.target === $('comments-backdrop')) $('comments-backdrop').hidden = true;
+});
+
+// ---- create post
+function openCreatePost() {
+  $('create-post-backdrop').hidden = false;
+  $('create-post-error').textContent = '';
+}
+function closeCreatePost() {
+  $('create-post-backdrop').hidden = true;
+  state.pendingPostMedia = null;
+  $('post-preview-img').hidden = true;
+  $('post-preview-video').hidden = true;
+  $('post-preview-video').removeAttribute('src');
+  $('post-compose-note').textContent = '';
+}
+$('btn-create-post').addEventListener('click', openCreatePost);
+$('btn-close-create-post').addEventListener('click', closeCreatePost);
+$('create-post-backdrop').addEventListener('click', (e) => {
+  if (e.target === $('create-post-backdrop')) closeCreatePost();
+});
+$('post-kind-photo').addEventListener('click', () => $('post-photo-file').click());
+$('post-kind-video').addEventListener('click', () => $('post-video-file').click());
+$('post-kind-text').addEventListener('click', () => {
+  state.pendingPostMedia = null;
+  $('post-preview-img').hidden = true;
+  $('post-preview-video').hidden = true;
+  $('post-compose-note').textContent = 'Text post: neeche caption likho aur Post karo dabao.';
+  $('post-caption').focus();
+});
+async function preparePostMedia(file, kind) {
+  $('create-post-error').textContent = '';
+  try {
+    if (kind === 'image') {
+      const dataUrl = await fileToStatusImageDataUrl(file);
+      state.pendingPostMedia = { media: dataUrl, kind };
+      $('post-preview-img').src = dataUrl;
+      $('post-preview-img').hidden = false;
+      $('post-preview-video').hidden = true;
+      $('post-compose-note').textContent = 'Photo taiyaar hai. Caption likhkar Post karo.';
+    } else {
+      if (file.size > 20 * 1024 * 1024) throw new Error('Video 20 MB se bada hai. Chhota video chuno.');
+      const duration = await videoDurationSeconds(file);
+      if (duration && duration > 60.5) throw new Error('Video 60 second se lamba hai. Chhota video chuno.');
+      const dataUrl = await readFileAsDataUrl(file);
+      state.pendingPostMedia = { media: dataUrl, kind, durationSeconds: duration || undefined };
+      $('post-preview-video').src = URL.createObjectURL(file);
+      $('post-preview-video').hidden = false;
+      $('post-preview-img').hidden = true;
+      $('post-compose-note').textContent = 'Video taiyaar hai. Caption likhkar Post karo.';
+    }
+  } catch (e) {
+    $('create-post-error').textContent = e.message;
+  }
+}
+$('post-photo-file').addEventListener('change', () => {
+  const f = $('post-photo-file').files[0];
+  if (f) preparePostMedia(f, 'image');
+  $('post-photo-file').value = '';
+});
+$('post-video-file').addEventListener('change', () => {
+  const f = $('post-video-file').files[0];
+  if (f) preparePostMedia(f, 'video');
+  $('post-video-file').value = '';
+});
+$('btn-publish-post').addEventListener('click', async () => {
+  const btn = $('btn-publish-post');
+  if (btn.disabled) return;
+  const caption = $('post-caption').value.trim();
+  if (!state.pendingPostMedia && !caption) {
+    $('create-post-error').textContent = 'Photo/video chuno ya kuch likho.';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Post ho raha hai…';
+  try {
+    const body = { caption };
+    if (state.pendingPostMedia) {
+      body.media = state.pendingPostMedia.media;
+      if (state.pendingPostMedia.durationSeconds) body.durationSeconds = state.pendingPostMedia.durationSeconds;
+    }
+    await api('/api/posts', { method: 'POST', body });
+    $('post-caption').value = '';
+    closeCreatePost();
+    document.querySelector('[data-tab="updates"]').click();
+    setFeedMode('feed');
+    loadMySocial();
+  } catch (e) {
+    $('create-post-error').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Post karo';
+  }
+});
+
+// ---- notifications
+function setNotifBadge(count) {
+  state.notifUnread = count;
+  const badge = $('notif-badge');
+  badge.hidden = !count;
+  badge.textContent = count > 99 ? '99+' : String(count || '');
+}
+async function loadNotifications() {
+  try {
+    const data = await api('/api/notifications');
+    setNotifBadge(data.unread);
+    return data;
+  } catch { return null; }
+}
+function notifText(n) {
+  const who = n.actor ? `@${n.actor.username}` : 'Koi';
+  return `${who} ${n.body || ''}`.trim();
+}
+$('btn-notifications').addEventListener('click', async () => {
+  $('notif-backdrop').hidden = false;
+  const list = $('notif-list');
+  list.textContent = '';
+  list.appendChild(el('p', 'empty muted', 'Notifications aa rahi hain…'));
+  const data = await loadNotifications();
+  list.textContent = '';
+  if (!data) {
+    list.appendChild(el('p', 'empty muted', 'Notifications nahi aayi. Dobara try karo.'));
+    return;
+  }
+  for (const n of data.notifications) {
+    const row = el('button', `notif-row${n.read ? '' : ' unread'}`);
+    row.type = 'button';
+    row.appendChild(avatarNode(
+      n.actor ? n.actor.name : null, n.actor ? n.actor.username : null,
+      false, n.actor ? n.actor.avatar : null));
+    const main = el('span', 'chat-row-main');
+    main.appendChild(el('span', 'notif-text', notifText(n)));
+    main.appendChild(el('span', 'chat-sub', fmtTime(n.createdAt)));
+    row.appendChild(main);
+    row.addEventListener('click', () => {
+      $('notif-backdrop').hidden = true;
+      if (n.postId) openPost(n.postId);
+      else if (n.actor) openProfile(n.actor.username);
+    });
+    list.appendChild(row);
+  }
+  $('notif-empty').hidden = data.notifications.length > 0;
+  if (data.unread) {
+    api('/api/notifications/read', { method: 'POST', body: {} })
+      .then(() => setNotifBadge(0)).catch(() => {});
+  }
+});
+$('btn-close-notif').addEventListener('click', () => { $('notif-backdrop').hidden = true; });
+$('notif-backdrop').addEventListener('click', (e) => {
+  if (e.target === $('notif-backdrop')) $('notif-backdrop').hidden = true;
+});
+
+// ---- You tab social (counts + grid)
+async function loadMySocial() {
+  if (!state.me || !state.me.username) return;
+  try {
+    const data = await api(`/api/users/${encodeURIComponent(state.me.username)}/profile`);
+    const counts = $('you-counts');
+    counts.textContent = '';
+    counts.append(
+      countItem(data.profile.postsCount, 'Post'),
+      countItem(data.profile.followers, 'Followers', () => openFollowList(state.me.username, 'followers')),
+      countItem(data.profile.following, 'Following', () => openFollowList(state.me.username, 'following'))
+    );
+    if (state.youGridMode === 'posts') renderYouGrid(data.posts);
+    else {
+      const saved = await api('/api/me/saved');
+      renderYouGrid(saved.posts);
+    }
+  } catch (e) { console.error(e); }
+}
+function renderYouGrid(posts) {
+  const grid = $('you-posts-grid');
+  grid.textContent = '';
+  const wrap = postsGrid(posts, '');
+  const inner = wrap.querySelector('.posts-grid');
+  if (inner) grid.replaceWith(inner), inner.id = 'you-posts-grid';
+  $('you-posts-empty').hidden = !!(posts && posts.length);
+  $('you-posts-empty').textContent = state.youGridMode === 'saved'
+    ? 'Abhi koi post save nahi ki hai.'
+    : 'Abhi koi post nahi hai. Feed tab se pehli post banao.';
+}
+$('chip-my-posts').addEventListener('click', () => {
+  state.youGridMode = 'posts';
+  $('chip-my-posts').classList.add('active');
+  $('chip-saved-posts').classList.remove('active');
+  loadMySocial();
+});
+$('chip-saved-posts').addEventListener('click', () => {
+  state.youGridMode = 'saved';
+  $('chip-saved-posts').classList.add('active');
+  $('chip-my-posts').classList.remove('active');
+  loadMySocial();
+});
+
 
 // ---------------------------------------------------------------- boot
 hydrateIcons();
