@@ -869,3 +869,1102 @@ test('social: post, feed, like, comment, save, follow, profile, notification, ex
   const gone = await stranger.call(`/api/posts/${postId}`);
   assert.equal(gone.status, 404);
 });
+
+const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+test('carousel, mention, hashtag explore, likedByPreview, save collection', async () => {
+  const a = await loginUser('cara@example.com', 'Car A', 'car_a');
+  const b = await loginUser('carb@example.com', 'Car B', 'car_b');
+  const c = await loginUser('carc@example.com', 'Car C', 'car_c');
+
+  const post = await a.call('/api/posts', {
+    method: 'POST',
+    body: {
+      caption: 'Trip @car_b #Yatra2026 khud @car_a',
+      mediaArray: [PNG_1PX, PNG_1PX, PNG_1PX],
+    },
+  });
+  assert.equal(post.status, 200, JSON.stringify(post.data));
+  assert.equal(post.data.post.mediaCount, 3);
+  assert.equal(post.data.post.isCarousel, true);
+  assert.equal(post.data.post.mediaItems.length, 3);
+  assert.match(post.data.post.mediaItems[2].url, /\/media\/2$/);
+  assert.equal(post.data.post.mediaItems[0].type, 'image');
+  const postId = post.data.post.id;
+
+  const third = await b.call(post.data.post.mediaItems[2].url);
+  assert.equal(third.status, 200);
+  const firstOld = await fetch(`${base}/api/posts/${postId}/media`, { headers: { Cookie: b.cookie() } });
+  assert.equal(firstOld.status, 200, 'purana media rasta pehli photo de');
+  const outOfRange = await b.call(`/api/posts/${postId}/media/3`);
+  assert.equal(outOfRange.status, 404);
+
+  const oneOnly = await a.call('/api/posts', { method: 'POST', body: { caption: 'x', mediaArray: [PNG_1PX] } });
+  assert.equal(oneOnly.status, 400);
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64, 1)]).toString('base64');
+  const videoInCarousel = await a.call('/api/posts', {
+    method: 'POST',
+    body: { caption: 'x', mediaArray: [PNG_1PX, `data:video/mp4;base64,${mp4}`] },
+  });
+  assert.equal(videoInCarousel.status, 400);
+
+  // Mention: b ko mile, khud ko nahi
+  const notifsB = await b.call('/api/notifications');
+  assert.ok(notifsB.data.notifications.some((n) => n.type === 'mention' && n.postId === postId));
+  const notifsA = await a.call('/api/notifications');
+  assert.equal(notifsA.data.notifications.some((n) => n.type === 'mention' && n.postId === postId), false);
+
+  // Hashtag explore: # ke saath aur bina # ke
+  for (const q of ['#yatra2026', 'yatra2026']) {
+    const explore = await c.call(`/api/explore?q=${encodeURIComponent(q)}`);
+    assert.ok(explore.data.posts.some((p) => p.id === postId), `explore q=${q}`);
+  }
+
+  // likedByPreview pehle 2 likers
+  await b.call(`/api/posts/${postId}/like`, { method: 'POST' });
+  await c.call(`/api/posts/${postId}/like`, { method: 'POST' });
+  const view = await a.call(`/api/posts/${postId}`);
+  assert.equal(view.data.post.likeCount, 2);
+  assert.deepEqual(view.data.post.likedByPreview.map((u) => u.username), ['car_b', 'car_c']);
+
+  // Comment mention
+  const comment = await b.call(`/api/posts/${postId}/comments`, {
+    method: 'POST', body: { body: '@car_c dekho ye' },
+  });
+  assert.equal(comment.status, 200);
+  const notifsC = await c.call('/api/notifications');
+  assert.ok(notifsC.data.notifications.some(
+    (n) => n.type === 'mention' && n.commentId === comment.data.comment.id));
+
+  // Save collection
+  const save = await b.call(`/api/posts/${postId}/save`, { method: 'POST', body: { collection: 'Yatra' } });
+  assert.equal(save.data.saved, true);
+  assert.equal(save.data.savedCollection, 'Yatra');
+  const savedYatra = await b.call('/api/me/saved?collection=Yatra');
+  assert.ok(savedYatra.data.posts.some((p) => p.id === postId));
+  assert.ok(savedYatra.data.collections.some((col) => col.name === 'Yatra' && col.count >= 1));
+  const savedOther = await b.call('/api/me/saved?collection=Dusri');
+  assert.equal(savedOther.data.posts.some((p) => p.id === postId), false);
+  const viewB = await b.call(`/api/posts/${postId}`);
+  assert.equal(viewB.data.post.savedCollection, 'Yatra');
+  // Collection badalna unsave nahi kare
+  const move = await b.call(`/api/posts/${postId}/save`, { method: 'POST', body: { collection: 'Pasand' } });
+  assert.deepEqual([move.data.saved, move.data.savedCollection], [true, 'Pasand']);
+  const unsave = await b.call(`/api/posts/${postId}/save`, { method: 'POST', body: { collection: 'Pasand' } });
+  assert.equal(unsave.data.saved, false);
+
+  // Blocked user ko mention notification nahi
+  await c.call('/api/users/car_a/block', { method: 'POST' });
+  const beforeCount = (await c.call('/api/notifications')).data.notifications
+    .filter((n) => n.type === 'mention').length;
+  await a.call('/api/posts', { method: 'POST', body: { caption: 'hello @car_c' } });
+  const afterCount = (await c.call('/api/notifications')).data.notifications
+    .filter((n) => n.type === 'mention').length;
+  assert.equal(afterCount, beforeCount);
+});
+
+test('close friends status privacy, poll/slider/question sticker', async () => {
+  const owner = await loginUser('closeo@example.com', 'Close O', 'close_o');
+  const friend = await loginUser('closef@example.com', 'Close F', 'close_f');
+  const stranger = await loginUser('closes@example.com', 'Close S', 'close_s');
+
+  const add = await owner.call('/api/me/close-friends', { method: 'POST', body: { username: 'close_f' } });
+  assert.equal(add.status, 200, JSON.stringify(add.data));
+  const list = await owner.call('/api/me/close-friends');
+  assert.ok(list.data.users.some((u) => u.username === 'close_f'));
+
+  const closeStatus = await owner.call('/api/status', {
+    method: 'POST',
+    body: {
+      body: 'sirf close doston ke liye', audience: 'close',
+      sticker: { type: 'poll', question: 'Chai ya coffee?', optionA: 'Chai', optionB: 'Coffee' },
+    },
+  });
+  assert.equal(closeStatus.status, 200, JSON.stringify(closeStatus.data));
+  assert.equal(closeStatus.data.status.closeFriends, true);
+  assert.equal(closeStatus.data.status.audience, 'close');
+  const sid = closeStatus.data.status.id;
+
+  // Ajnabi ko list/view/reply/vote kuch nahi
+  const strangerList = await stranger.call('/api/status');
+  assert.equal(strangerList.data.statuses.some((s) => s.id === sid), false);
+  assert.equal((await stranger.call(`/api/statuses/${sid}/view`, { method: 'POST' })).status, 404);
+  assert.equal((await stranger.call(`/api/statuses/${sid}/reply`, {
+    method: 'POST', body: { body: 'hi' },
+  })).status, 404);
+  assert.equal((await stranger.call(`/api/statuses/${sid}/poll-vote`, {
+    method: 'POST', body: { option: 'a' },
+  })).status, 404);
+
+  // Close dost ko dikhe, vote se pehle counts chhupe, vote ke baad dikhe
+  const friendList = await friend.call('/api/status');
+  const seenByFriend = friendList.data.statuses.find((s) => s.id === sid);
+  assert.ok(seenByFriend);
+  assert.equal(seenByFriend.sticker.counts, null);
+  const vote = await friend.call(`/api/statuses/${sid}/poll-vote`, {
+    method: 'POST', body: { option: 'a' },
+  });
+  assert.equal(vote.status, 200, JSON.stringify(vote.data));
+  assert.equal(vote.data.sticker.myVote, 'a');
+  assert.deepEqual(vote.data.sticker.counts, { a: 1, b: 0 });
+  assert.equal(vote.data.sticker.total, 1);
+  const revote = await friend.call(`/api/statuses/${sid}/poll-vote`, {
+    method: 'POST', body: { option: 'b' },
+  });
+  assert.deepEqual(revote.data.sticker.counts, { a: 0, b: 1 });
+  const ownerList = await owner.call('/api/status');
+  assert.deepEqual(ownerList.data.statuses.find((s) => s.id === sid).sticker.counts, { a: 0, b: 1 });
+
+  // Close media status: ajnabi ko media 404, dost ko 200
+  const mediaStatus = await owner.call('/api/status/media', {
+    method: 'POST',
+    body: { media: PNG_1PX, caption: 'close photo', audience: 'close' },
+  });
+  assert.equal(mediaStatus.status, 200, JSON.stringify(mediaStatus.data));
+  const mid = mediaStatus.data.status.id;
+  const strangerMedia = await fetch(`${base}/api/statuses/${mid}/media`, {
+    headers: { Cookie: stranger.cookie() },
+  });
+  assert.equal(strangerMedia.status, 404);
+  const friendMedia = await fetch(`${base}/api/statuses/${mid}/media`, {
+    headers: { Cookie: friend.cookie() },
+  });
+  assert.equal(friendMedia.status, 200);
+
+  // Slider public
+  const slider = await owner.call('/api/status', {
+    method: 'POST',
+    body: { body: '', sticker: { type: 'slider', question: 'Kitna badhiya?', emoji: '🔥' } },
+  });
+  assert.equal(slider.status, 200, JSON.stringify(slider.data));
+  const sliderId = slider.data.status.id;
+  const strangerBefore = (await stranger.call('/api/status')).data.statuses.find((s) => s.id === sliderId);
+  assert.equal(strangerBefore.sticker.sliderAvg, null);
+  await stranger.call(`/api/statuses/${sliderId}/slider-vote`, { method: 'POST', body: { value: 80 } });
+  const sliderVote = await friend.call(`/api/statuses/${sliderId}/slider-vote`, {
+    method: 'POST', body: { value: 60 },
+  });
+  assert.equal(sliderVote.data.sticker.mySlider, 60);
+  assert.equal(sliderVote.data.sticker.sliderAvg, 70);
+  assert.equal((await friend.call(`/api/statuses/${sliderId}/slider-vote`, {
+    method: 'POST', body: { value: 101 },
+  })).status, 400);
+
+  // Question sticker (close): dost ka jawab owner ke DM me, ajnabi 404
+  const question = await owner.call('/api/status', {
+    method: 'POST',
+    body: { body: '', audience: 'close', sticker: { type: 'question', question: 'Kal ka plan?' } },
+  });
+  const qid = question.data.status.id;
+  assert.equal((await stranger.call(`/api/statuses/${qid}/question-answer`, {
+    method: 'POST', body: { body: 'mera jawab' },
+  })).status, 404);
+  const answer = await friend.call(`/api/statuses/${qid}/question-answer`, {
+    method: 'POST', body: { body: 'Ghar par aaram' },
+  });
+  assert.equal(answer.status, 200, JSON.stringify(answer.data));
+  const dmHist = await owner.call(`/api/chats/${answer.data.chatId}/messages`);
+  assert.ok(dmHist.data.messages.some((m) => /Kal ka plan/.test(m.body) && /Ghar par aaram/.test(m.body)));
+
+  // Close friend hatane par close status gayab
+  await owner.call('/api/me/close-friends/close_f', { method: 'DELETE' });
+  const friendAfter = await friend.call('/api/status');
+  assert.equal(friendAfter.data.statuses.some((s) => s.id === sid), false);
+});
+
+test('highlights 24h ke baad bhi, notes visibility/expiry, suggestions', async () => {
+  const a = await loginUser('notea@example.com', 'Note A', 'note_a');
+  const b = await loginUser('noteb2@example.com', 'Note B', 'note_b2');
+  const stranger = await loginUser('notes2@example.com', 'Note S', 'note_s2');
+
+  // Highlight: photo status copy ho
+  const st = await a.call('/api/status/media', {
+    method: 'POST', body: { media: PNG_1PX, caption: 'yaadgaar' },
+  });
+  assert.equal(st.status, 200, JSON.stringify(st.data));
+  const statusId = st.data.status.id;
+  const hl = await a.call('/api/me/highlights', {
+    method: 'POST', body: { title: 'Yaadein', statusIds: [statusId] },
+  });
+  assert.equal(hl.status, 200, JSON.stringify(hl.data));
+  const hlId = hl.data.highlight.id;
+  assert.equal(hl.data.highlight.itemCount, 1);
+  assert.ok(hl.data.highlight.coverUrl);
+  const notMine = await b.call('/api/me/highlights', {
+    method: 'POST', body: { title: 'Chori', statusIds: [statusId] },
+  });
+  assert.equal(notMine.status, 400);
+
+  const profile = await b.call('/api/users/note_a/profile');
+  assert.ok(profile.data.profile.highlights.some((h) => h.id === hlId));
+  assert.ok(profile.data.highlights.some((h) => h.id === hlId));
+  const userHighlights = await b.call('/api/users/note_a/highlights');
+  assert.ok(userHighlights.data.highlights.some((h) => h.id === hlId));
+
+  // Status expire + cleanup ke baad bhi highlight media chale
+  db.prepare('UPDATE statuses SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, statusId);
+  await b.call('/api/status');
+  const detail = await b.call(`/api/highlights/${hlId}`);
+  assert.equal(detail.status, 200, JSON.stringify(detail.data));
+  assert.equal(detail.data.highlight.items.length, 1);
+  const hlMedia = await fetch(`${base}${detail.data.highlight.items[0].mediaUrl}`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(hlMedia.status, 200, 'highlight media 24h ke baad bhi');
+  assert.equal((await b.call(`/api/me/highlights/${hlId}`, { method: 'DELETE' })).status, 404);
+  assert.equal((await a.call(`/api/me/highlights/${hlId}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await b.call(`/api/highlights/${hlId}`)).status, 404);
+
+  // Notes: follow karne wale ko dikhe, ajnabi ko nahi
+  const note = await a.call('/api/me/note', { method: 'POST', body: { body: 'Aaj mood badhiya 🎧' } });
+  assert.equal(note.status, 200, JSON.stringify(note.data));
+  assert.ok(note.data.note.expiresAt > Date.now() + 23 * 3600 * 1000);
+  assert.equal((await a.call('/api/me/note', {
+    method: 'POST', body: { body: 'x'.repeat(61) },
+  })).status, 400);
+  await b.call('/api/users/note_a/follow', { method: 'POST' });
+  const notesB = await b.call('/api/notes');
+  const noteFromA = notesB.data.notes.find((n) => n.user.username === 'note_a');
+  assert.ok(noteFromA, 'follow kiye dost ki note dikhe');
+  assert.equal(noteFromA.body, 'Aaj mood badhiya 🎧');
+  assert.equal(noteFromA.mine, false);
+  const notesStranger = await stranger.call('/api/notes');
+  assert.equal(notesStranger.data.notes.some((n) => n.user.username === 'note_a'), false);
+  const notesMine = await a.call('/api/notes');
+  assert.equal(notesMine.data.notes.find((n) => n.user.username === 'note_a').mine, true);
+  const search = await b.call('/api/users/search?q=note_a');
+  assert.equal(search.data.users[0].note, 'Aaj mood badhiya 🎧');
+
+  // Chat wala dost bhi note dekhe (bina follow)
+  await stranger.call('/api/chats/dm', { method: 'POST', body: { username: 'note_a' } });
+  const notesStranger2 = await stranger.call('/api/notes');
+  assert.ok(notesStranger2.data.notes.some((n) => n.user.username === 'note_a'));
+
+  // Expiry ke baad note gayab (list + publicUser)
+  const aId = (await a.call('/api/me')).data.user.id;
+  db.prepare('UPDATE user_notes SET expires_at = ? WHERE user_id = ?').run(Date.now() - 1000, aId);
+  const notesAfter = await b.call('/api/notes');
+  assert.equal(notesAfter.data.notes.some((n) => n.user.username === 'note_a'), false);
+  const searchAfter = await b.call('/api/users/search?q=note_a');
+  assert.equal(searchAfter.data.users[0].note, null);
+
+  // Delete note
+  await a.call('/api/me/note', { method: 'POST', body: { body: 'phir se' } });
+  await a.call('/api/me/note', { method: 'DELETE' });
+  const notesDeleted = await b.call('/api/notes');
+  assert.equal(notesDeleted.data.notes.some((n) => n.user.username === 'note_a'), false);
+
+  // Suggestions: khud/follow kiye/blocked nahi, fields sahi
+  const seeker = await loginUser('seek@example.com', 'Seeker', 'seeker_user');
+  await seeker.call('/api/users/note_b2/follow', { method: 'POST' });
+  await seeker.call('/api/users/note_s2/block', { method: 'POST' });
+  const sugg = await seeker.call('/api/suggestions');
+  assert.equal(sugg.status, 200, JSON.stringify(sugg.data));
+  const names = sugg.data.users.map((u) => u.username);
+  assert.equal(names.includes('seeker_user'), false);
+  assert.equal(names.includes('note_b2'), false, 'follow kiya hua suggestion me nahi');
+  assert.equal(names.includes('note_s2'), false, 'blocked suggestion me nahi');
+  assert.ok(sugg.data.users.every((u) => u.isFollowing === false && typeof u.followers === 'number'));
+});
+
+test('chat media, reply/forward, reaction/edit/delete, pin/archive/mute, search', async () => {
+  const a = await loginUser('chata2@example.com', 'Chat A', 'chat_a2');
+  const b = await loginUser('chatb2@example.com', 'Chat B', 'chat_b2');
+  const c = await loginUser('chatc2@example.com', 'Chat C', 'chat_c2');
+  const dmAB = (await a.call('/api/chats/dm', { method: 'POST', body: { username: 'chat_b2' } })).data.chat.id;
+  const dmAC = (await a.call('/api/chats/dm', { method: 'POST', body: { username: 'chat_c2' } })).data.chat.id;
+
+  // Photo + voice media
+  const photo = await a.call(`/api/chats/${dmAB}/media`, {
+    method: 'POST', body: { media: PNG_1PX, caption: 'khoj wali photo' },
+  });
+  assert.equal(photo.status, 200, JSON.stringify(photo.data));
+  assert.equal(photo.data.message.type, 'image');
+  assert.match(photo.data.message.mediaUrl, /\/api\/messages\/\d+\/media/);
+  const photoId = photo.data.message.id;
+  const webm = Buffer.concat([
+    Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(80, 3),
+  ]).toString('base64');
+  const voice = await b.call(`/api/chats/${dmAB}/media`, {
+    method: 'POST',
+    body: { media: `data:audio/webm;base64,${webm}`, durationSeconds: 12 },
+  });
+  assert.equal(voice.status, 200, JSON.stringify(voice.data));
+  assert.equal(voice.data.message.type, 'audio');
+  assert.equal(voice.data.message.durationSeconds, 12);
+  const tooLongVoice = await b.call(`/api/chats/${dmAB}/media`, {
+    method: 'POST',
+    body: { media: `data:audio/webm;base64,${webm}`, durationSeconds: 301 },
+  });
+  assert.equal(tooLongVoice.status, 400);
+  const fakeVoice = await b.call(`/api/chats/${dmAB}/media`, {
+    method: 'POST',
+    body: { media: `data:audio/webm;base64,${Buffer.alloc(80, 9).toString('base64')}` },
+  });
+  assert.equal(fakeVoice.status, 400);
+
+  // Media membership: member ko mile, non-member ko 404
+  const mediaForB = await fetch(`${base}/api/messages/${photoId}/media`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(mediaForB.status, 200);
+  const mediaForC = await fetch(`${base}/api/messages/${photoId}/media`, {
+    headers: { Cookie: c.cookie() },
+  });
+  assert.equal(mediaForC.status, 404, 'chat media non-member ko 404');
+
+  // Reply
+  const reply = await b.call(`/api/chats/${dmAB}/messages`, {
+    method: 'POST', body: { body: 'photo badhiya hai', replyToId: photoId },
+  });
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  assert.equal(reply.data.message.replyTo.id, photoId);
+  assert.equal(reply.data.message.replyTo.body, 'khoj wali photo');
+  assert.equal(reply.data.message.replyTo.senderName, 'Chat A');
+  const badReply = await b.call(`/api/chats/${dmAC}/messages`, {
+    method: 'POST', body: { body: 'x', replyToId: photoId },
+  });
+  assert.ok([400, 403].includes(badReply.status));
+
+  // Forward text + photo dusri chat me
+  const fwdText = await a.call(`/api/chats/${dmAC}/messages`, {
+    method: 'POST', body: { forwardedFromMessageId: reply.data.message.id },
+  });
+  assert.equal(fwdText.status, 200, JSON.stringify(fwdText.data));
+  assert.equal(fwdText.data.message.forwarded, true);
+  assert.equal(fwdText.data.message.body, 'photo badhiya hai');
+  const fwdPhoto = await a.call(`/api/chats/${dmAC}/messages`, {
+    method: 'POST', body: { forwardedFromMessageId: photoId },
+  });
+  assert.equal(fwdPhoto.data.message.type, 'image');
+  assert.equal(fwdPhoto.data.message.forwarded, true);
+  const fwdMedia = await fetch(`${base}${fwdPhoto.data.message.mediaUrl}`, {
+    headers: { Cookie: c.cookie() },
+  });
+  assert.equal(fwdMedia.status, 200, 'forward photo ka media nayi chat me chale');
+
+  // Reaction toggle + socket event
+  const socketB = ioClient(base, { extraHeaders: { Cookie: b.cookie() }, transports: ['websocket'] });
+  await new Promise((resolve, reject) => {
+    socketB.on('connect', resolve);
+    socketB.on('connect_error', reject);
+  });
+  const reactionEvent = new Promise((resolve) => socketB.once('message:reaction', resolve));
+  const textMsg = await a.call(`/api/chats/${dmAB}/messages`, {
+    method: 'POST', body: { body: 'reaction wala message khoj' },
+  });
+  const textId = textMsg.data.message.id;
+  const react = await b.call(`/api/messages/${textId}/reaction`, {
+    method: 'POST', body: { emoji: '❤️' },
+  });
+  assert.equal(react.status, 200, JSON.stringify(react.data));
+  assert.deepEqual(react.data.reactions, [{ emoji: '❤️', count: 1, mine: true }]);
+  const eventPayload = await reactionEvent;
+  assert.equal(eventPayload.messageId, textId);
+  const histA = await a.call(`/api/chats/${dmAB}/messages`);
+  assert.deepEqual(
+    histA.data.messages.find((m) => m.id === textId).reactions,
+    [{ emoji: '❤️', count: 1, mine: false }]);
+  const unreact = await b.call(`/api/messages/${textId}/reaction`, {
+    method: 'POST', body: { emoji: '❤️' },
+  });
+  assert.deepEqual(unreact.data.reactions, []);
+  assert.equal((await b.call(`/api/messages/${textId}/reaction`, {
+    method: 'POST', body: { emoji: '🍕' },
+  })).status, 400);
+  assert.equal((await c.call(`/api/messages/${textId}/reaction`, {
+    method: 'POST', body: { emoji: '❤️' },
+  })).status, 404);
+  socketB.close();
+
+  // Edit: apna 15min ke andar, dusre ka nahi, purana nahi
+  const edited = await a.call(`/api/messages/${textId}`, {
+    method: 'PATCH', body: { body: 'badla hua message khoj' },
+  });
+  assert.equal(edited.status, 200, JSON.stringify(edited.data));
+  assert.equal(edited.data.message.body, 'badla hua message khoj');
+  assert.ok(edited.data.message.editedAt);
+  assert.equal((await b.call(`/api/messages/${textId}`, {
+    method: 'PATCH', body: { body: 'hack' },
+  })).status, 403);
+  db.prepare('UPDATE messages SET created_at = ? WHERE id = ?')
+    .run(Date.now() - 16 * 60 * 1000, textId);
+  assert.equal((await a.call(`/api/messages/${textId}`, {
+    method: 'PATCH', body: { body: 'bahut der' },
+  })).status, 400);
+
+  // Search membership ke saath
+  const search = await b.call(`/api/chats/${dmAB}/search?q=${encodeURIComponent('khoj')}`);
+  assert.equal(search.status, 200);
+  assert.ok(search.data.messages.some((m) => m.id === photoId));
+  assert.ok(search.data.messages.some((m) => m.id === textId));
+  assert.equal((await c.call(`/api/chats/${dmAB}/search?q=khoj`)).status, 404);
+
+  // Delete for me: sirf apni history se jaye
+  const delMe = await b.call(`/api/messages/${textId}?scope=me`, { method: 'DELETE' });
+  assert.equal(delMe.status, 200);
+  const histB = await b.call(`/api/chats/${dmAB}/messages`);
+  assert.equal(histB.data.messages.some((m) => m.id === textId), false);
+  const histA2 = await a.call(`/api/chats/${dmAB}/messages`);
+  assert.equal(histA2.data.messages.some((m) => m.id === textId), true);
+
+  // Delete for everyone: placeholder + media band, dusre ka message nahi
+  assert.equal((await b.call(`/api/messages/${photoId}?scope=everyone`, {
+    method: 'DELETE',
+  })).status, 403);
+  const delAll = await a.call(`/api/messages/${photoId}?scope=everyone`, { method: 'DELETE' });
+  assert.equal(delAll.status, 200, JSON.stringify(delAll.data));
+  assert.equal(delAll.data.message.body, 'Ye message hata diya gaya');
+  assert.equal(delAll.data.message.deletedEveryone, true);
+  assert.equal(delAll.data.message.mediaUrl, null);
+  const histB2 = await b.call(`/api/chats/${dmAB}/messages`);
+  assert.equal(histB2.data.messages.find((m) => m.id === photoId).body, 'Ye message hata diya gaya');
+  const mediaAfterDelete = await fetch(`${base}/api/messages/${photoId}/media`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(mediaAfterDelete.status, 404);
+
+  // Pin/archive/mute + list order pinned pehle
+  await a.call(`/api/chats/${dmAC}/messages`, { method: 'POST', body: { body: 'naya message' } });
+  const pin = await a.call(`/api/chats/${dmAB}/prefs`, { method: 'PATCH', body: { pinned: true } });
+  assert.equal(pin.status, 200, JSON.stringify(pin.data));
+  assert.equal(pin.data.chat.pinned, true);
+  const muteArchive = await a.call(`/api/chats/${dmAC}/prefs`, {
+    method: 'PATCH', body: { muted: true, archived: true },
+  });
+  assert.deepEqual(
+    [muteArchive.data.chat.muted, muteArchive.data.chat.archived], [true, true]);
+  const chats = await a.call('/api/chats');
+  const idxAB = chats.data.chats.findIndex((ch) => ch.id === dmAB);
+  const idxAC = chats.data.chats.findIndex((ch) => ch.id === dmAC);
+  assert.ok(idxAB < idxAC, 'pinned chat pehle aaye');
+  assert.equal(chats.data.chats[idxAC].muted, true);
+  assert.equal((await c.call(`/api/chats/${dmAB}/prefs`, {
+    method: 'PATCH', body: { pinned: true },
+  })).status, 404);
+});
+
+test('broadcast channels: verified/admin hi banaye, follow, post, notification, delete', async () => {
+  const plain = await loginUser('chanplain@example.com', 'Chan Plain', 'chan_plain');
+  const owner = await loginUser('chanowner@example.com', 'Chan Owner', 'chan_owner');
+  const follower = await loginUser('chanfol@example.com', 'Chan Fol', 'chan_fol');
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+
+  const denied = await plain.call('/api/channels', {
+    method: 'POST', body: { name: 'Mera Channel', description: 'test' },
+  });
+  assert.equal(denied.status, 403, 'non-verified channel create 403');
+  assert.equal(denied.data.code, 'not_verified');
+
+  // Admin blue tick de, phir owner channel banaye
+  const ownerRow = (await admin.call('/api/admin/users?q=chan_owner')).data.users[0];
+  await admin.call(`/api/admin/users/${ownerRow.id}`, { method: 'PATCH', body: { verified: true } });
+  const created = await owner.call('/api/channels', {
+    method: 'POST', body: { name: 'OpenTalk Khabar', description: 'Roz ki khabar' },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const channelId = created.data.channel.id;
+  assert.equal(created.data.channel.mine, true);
+  assert.equal(created.data.channel.followerCount, 0);
+  assert.equal(created.data.channel.lastPost, null);
+
+  const listPlain = await plain.call('/api/channels');
+  const listed = listPlain.data.channels.find((ch) => ch.id === channelId);
+  assert.ok(listed);
+  assert.equal(listed.following, false);
+
+  const follow = await follower.call(`/api/channels/${channelId}/follow`, { method: 'POST' });
+  assert.equal(follow.status, 200);
+  assert.equal(follow.data.channel.followerCount, 1);
+  assert.equal(follow.data.channel.following, true);
+
+  // Sirf owner post kare
+  assert.equal((await plain.call(`/api/channels/${channelId}/posts`, {
+    method: 'POST', body: { body: 'hack post' },
+  })).status, 403);
+  const post1 = await owner.call(`/api/channels/${channelId}/posts`, {
+    method: 'POST', body: { body: 'Pehli khabar aa gayi' },
+  });
+  assert.equal(post1.status, 200, JSON.stringify(post1.data));
+  const post2 = await owner.call(`/api/channels/${channelId}/posts`, {
+    method: 'POST', body: { body: 'Photo khabar', media: PNG_1PX },
+  });
+  assert.equal(post2.status, 200, JSON.stringify(post2.data));
+  assert.ok(post2.data.post.mediaUrl);
+
+  const notifs = await follower.call('/api/notifications');
+  assert.ok(notifs.data.notifications.some(
+    (n) => n.type === 'channel' && n.channelId === channelId), 'channel notification follower ko');
+
+  const detail = await follower.call(`/api/channels/${channelId}`);
+  assert.equal(detail.data.posts.length, 2);
+  assert.equal(detail.data.channel.lastPost.id, post2.data.post.id);
+  const mediaResp = await fetch(`${base}${post2.data.post.mediaUrl}`, {
+    headers: { Cookie: follower.cookie() },
+  });
+  assert.equal(mediaResp.status, 200);
+
+  const unfollow = await follower.call(`/api/channels/${channelId}/follow`, { method: 'DELETE' });
+  assert.equal(unfollow.data.following, false);
+  assert.equal(unfollow.data.channel.followerCount, 0);
+
+  // Delete: ajnabi nahi, admin haan
+  assert.equal((await plain.call(`/api/channels/${channelId}`, { method: 'DELETE' })).status, 403);
+  assert.equal((await admin.call(`/api/channels/${channelId}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await follower.call(`/api/channels/${channelId}`)).status, 404);
+
+  // Admin khud bhi channel bana sakta hai, owner delete kare
+  const adminChannel = await admin.call('/api/channels', {
+    method: 'POST', body: { name: 'Admin Channel', description: '' },
+  });
+  assert.equal(adminChannel.status, 200, JSON.stringify(adminChannel.data));
+  assert.equal((await admin.call(`/api/channels/${adminChannel.data.channel.id}`, {
+    method: 'DELETE',
+  })).status, 200);
+});
+
+const MP4_DATA = `data:video/mp4;base64,${Buffer.concat([
+  Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200, 5),
+]).toString('base64')}`;
+
+test('reels flow: post, feed, like/save/comment/share/report, range, profile, block privacy', async () => {
+  const a = await loginUser('reela@example.com', 'Reel A', 'reel_a');
+  const b = await loginUser('reelb@example.com', 'Reel B', 'reel_b');
+  const stranger = await loginUser('reels@example.com', 'Reel S', 'reel_s');
+
+  const created = await a.call('/api/reels', {
+    method: 'POST',
+    body: { media: MP4_DATA, caption: 'Meri reel @reel_b #ReelTag', durationSeconds: 45 },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const reelId = created.data.reel.id;
+  assert.equal(created.data.reel.durationSeconds, 45);
+  assert.equal(created.data.reel.featured, false);
+  assert.match(created.data.reel.mediaUrl, /\/api\/reels\/\d+\/media/);
+
+  assert.equal((await a.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'lambi', durationSeconds: 91 },
+  })).status, 400);
+  assert.equal((await a.call('/api/reels', {
+    method: 'POST', body: { media: PNG_1PX, caption: 'photo nahi' },
+  })).status, 400);
+  assert.equal((await a.call('/api/reels', {
+    method: 'POST',
+    body: { media: `data:video/mp4;base64,${Buffer.alloc(80, 9).toString('base64')}` },
+  })).status, 400);
+
+  // Mention notification + feed + explore hashtag reels
+  const notifsB = await b.call('/api/notifications');
+  assert.ok(notifsB.data.notifications.some((n) => n.type === 'mention' && n.reelId === reelId));
+  const feed = await b.call('/api/reels?limit=20&offset=0');
+  assert.ok(feed.data.reels.some((r) => r.id === reelId));
+  const explore = await stranger.call(`/api/explore?q=${encodeURIComponent('#reeltag')}`);
+  assert.ok(explore.data.reels.some((r) => r.id === reelId), 'explore hashtag me reel');
+
+  // Media range (seek)
+  const rangeResp = await fetch(`${base}/api/reels/${reelId}/media`, {
+    headers: { Cookie: b.cookie(), Range: 'bytes=0-9' },
+  });
+  assert.equal(rangeResp.status, 206);
+  assert.equal((await rangeResp.arrayBuffer()).byteLength, 10);
+  const anonMedia = await fetch(`${base}/api/reels/${reelId}/media`);
+  assert.equal(anonMedia.status, 401);
+
+  // Like/save/comment/share/report
+  const like = await b.call(`/api/reels/${reelId}/like`, { method: 'POST' });
+  assert.deepEqual([like.data.liked, like.data.likeCount], [true, 1]);
+  const save = await b.call(`/api/reels/${reelId}/save`, { method: 'POST' });
+  assert.equal(save.data.saved, true);
+  const savedReels = await b.call('/api/me/saved-reels');
+  assert.ok(savedReels.data.reels.some((r) => r.id === reelId));
+  const comment = await b.call(`/api/reels/${reelId}/comments`, {
+    method: 'POST', body: { body: 'Badhiya reel @reel_s' },
+  });
+  assert.equal(comment.status, 200, JSON.stringify(comment.data));
+  const comments = await stranger.call(`/api/reels/${reelId}/comments`);
+  assert.equal(comments.data.comments.length, 1);
+  const notifsS = await stranger.call('/api/notifications');
+  assert.ok(notifsS.data.notifications.some((n) => n.type === 'mention' && n.reelId === reelId));
+  const share = await b.call(`/api/reels/${reelId}/share`, {
+    method: 'POST', body: { username: 'reel_s' },
+  });
+  assert.equal(share.status, 200, JSON.stringify(share.data));
+  const shareHist = await stranger.call(`/api/chats/${share.data.chatId}/messages`);
+  assert.ok(shareHist.data.messages.some((m) => m.body.includes(`?r=${reelId}`)));
+  assert.equal((await stranger.call(`/api/reels/${reelId}/report`, {
+    method: 'POST', body: { reason: 'Spam reel' },
+  })).status, 200);
+
+  // Profile reels
+  const profile = await b.call('/api/users/reel_a/profile');
+  assert.equal(profile.data.reelsCount, 1);
+  assert.ok(profile.data.reels.some((r) => r.id === reelId));
+  assert.equal(profile.data.profile.reelsCount, 1);
+
+  // Block privacy: feed/media/detail band
+  await b.call('/api/users/reel_a/block', { method: 'POST' });
+  const feedBlocked = await b.call('/api/reels');
+  assert.equal(feedBlocked.data.reels.some((r) => r.id === reelId), false);
+  assert.equal((await b.call(`/api/reels/${reelId}`)).status, 404);
+  const blockedMedia = await fetch(`${base}/api/reels/${reelId}/media`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(blockedMedia.status, 404);
+  await b.call('/api/users/reel_a/block', { method: 'DELETE' });
+
+  // Delete sirf owner
+  assert.equal((await stranger.call(`/api/reels/${reelId}`, { method: 'DELETE' })).status, 404);
+  assert.equal((await a.call(`/api/reels/${reelId}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await b.call(`/api/reels/${reelId}`)).status, 404);
+});
+
+test('admin controls: analytics, content, featured, settings, maintenance, registration, word filter', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const user = await loginUser('ctrluser@example.com', 'Ctrl User', 'ctrl_user');
+  const other = await loginUser('ctrlother@example.com', 'Ctrl Other', 'ctrl_other');
+
+  // Non-admin ko admin controls nahi
+  for (const pathName of ['/api/admin/analytics?days=7', '/api/admin/content?type=posts', '/api/admin/settings']) {
+    assert.equal((await user.call(pathName)).status, 403, pathName);
+  }
+  assert.equal((await user.call('/api/admin/settings', {
+    method: 'PATCH', body: { maintenanceMode: true },
+  })).status, 403);
+  assert.equal((await user.call('/api/admin/featured', {
+    method: 'POST', body: { type: 'post', id: 1, featured: true },
+  })).status, 403);
+
+  // Analytics
+  const analytics = await admin.call('/api/admin/analytics?days=7');
+  assert.equal(analytics.status, 200, JSON.stringify(analytics.data));
+  assert.equal(analytics.data.series.length, 7);
+  assert.match(analytics.data.series[6].date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(analytics.data.totals.users >= 3);
+  assert.ok(analytics.data.series[6].users >= 2, 'aaj ke naye user series me');
+  const analytics30 = await admin.call('/api/admin/analytics?days=30');
+  assert.equal(analytics30.data.series.length, 30);
+  assert.equal((await admin.call('/api/admin/analytics?days=14')).status, 400);
+
+  // Featured post explore/feed me upar, featured reel reels/explore me upar
+  const oldPost = await user.call('/api/posts', { method: 'POST', body: { caption: 'purani featured post' } });
+  const newPost = await other.call('/api/posts', { method: 'POST', body: { caption: 'nayi aam post' } });
+  assert.equal(oldPost.status, 200);
+  assert.equal(newPost.status, 200);
+  const featurePost = await admin.call('/api/admin/featured', {
+    method: 'POST', body: { type: 'post', id: oldPost.data.post.id, featured: true },
+  });
+  assert.equal(featurePost.status, 200, JSON.stringify(featurePost.data));
+  assert.equal(featurePost.data.item.featured, true);
+  const explore = await other.call('/api/explore');
+  assert.equal(explore.data.posts[0].id, oldPost.data.post.id, 'featured post explore me pehle');
+  const feed = await other.call('/api/feed');
+  assert.equal(feed.data.posts[0].id, oldPost.data.post.id, 'featured post feed me pehle');
+
+  const oldReel = await user.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'purani featured reel', durationSeconds: 20 },
+  });
+  const newReel = await other.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'nayi aam reel', durationSeconds: 20 },
+  });
+  await admin.call('/api/admin/featured', {
+    method: 'POST', body: { type: 'reel', id: oldReel.data.reel.id, featured: true },
+  });
+  const reelsFeed = await other.call('/api/reels');
+  assert.equal(reelsFeed.data.reels[0].id, oldReel.data.reel.id, 'featured reel pehle');
+  const explore2 = await other.call('/api/explore');
+  assert.equal(explore2.data.reels[0].id, oldReel.data.reel.id, 'featured reel explore me pehle');
+  await admin.call('/api/admin/featured', {
+    method: 'POST', body: { type: 'post', id: oldPost.data.post.id, featured: false },
+  });
+  await admin.call('/api/admin/featured', {
+    method: 'POST', body: { type: 'reel', id: oldReel.data.reel.id, featured: false },
+  });
+
+  // Admin content list + delete (status/comment/reel)
+  const status = await user.call('/api/status', { method: 'POST', body: { body: 'admin delete wala status' } });
+  const postComment = await other.call(`/api/posts/${newPost.data.post.id}/comments`, {
+    method: 'POST', body: { body: 'admin delete wala comment' },
+  });
+  for (const type of ['posts', 'reels', 'statuses', 'comments']) {
+    const content = await admin.call(`/api/admin/content?type=${type}`);
+    assert.equal(content.status, 200, type);
+    assert.ok(Array.isArray(content.data.items), type);
+  }
+  const statusContent = await admin.call('/api/admin/content?type=statuses&q=admin%20delete');
+  assert.ok(statusContent.data.items.some((i) => i.id === status.data.status.id));
+  assert.equal((await admin.call(`/api/admin/content/statuses/${status.data.status.id}`, {
+    method: 'DELETE',
+  })).status, 200);
+  assert.equal((await admin.call(
+    `/api/admin/content/comments/${postComment.data.comment.id}?kind=post`, { method: 'DELETE' },
+  )).status, 200);
+  assert.equal((await admin.call(`/api/admin/reels/${newReel.data.reel.id}`, {
+    method: 'DELETE',
+  })).status, 200);
+  assert.equal((await other.call(`/api/reels/${newReel.data.reel.id}`)).status, 404);
+
+  // Word filter: post/comment/status/message/reel caption sab roke
+  const setFilter = await admin.call('/api/admin/settings', {
+    method: 'PATCH', body: { wordFilter: ['bandshabd'] },
+  });
+  assert.equal(setFilter.status, 200, JSON.stringify(setFilter.data));
+  assert.deepEqual(setFilter.data.settings.wordFilter, ['bandshabd']);
+  const filteredPost = await user.call('/api/posts', {
+    method: 'POST', body: { caption: 'ye bandshabd hai' },
+  });
+  assert.equal(filteredPost.status, 400);
+  assert.equal(filteredPost.data.code, 'word_filter');
+  assert.equal((await other.call(`/api/posts/${newPost.data.post.id}/comments`, {
+    method: 'POST', body: { body: 'bandshabd comment' },
+  })).status, 400);
+  assert.equal((await user.call('/api/status', {
+    method: 'POST', body: { body: 'bandshabd status' },
+  })).status, 400);
+  const dm = await user.call('/api/chats/dm', { method: 'POST', body: { username: 'ctrl_other' } });
+  assert.equal((await user.call(`/api/chats/${dm.data.chat.id}/messages`, {
+    method: 'POST', body: { body: 'bandshabd message' },
+  })).status, 400);
+  assert.equal((await user.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'bandshabd reel', durationSeconds: 10 },
+  })).status, 400);
+  // Shabd ke beech me chipka hua nahi roke (whole word)
+  assert.equal((await user.call('/api/posts', {
+    method: 'POST', body: { caption: 'bandshabdxyz theek hai' },
+  })).status, 200);
+  await admin.call('/api/admin/settings', { method: 'PATCH', body: { wordFilter: [] } });
+  assert.equal((await user.call('/api/posts', {
+    method: 'POST', body: { caption: 'bandshabd ab theek' },
+  })).status, 200);
+
+  // Maintenance: site-status public, aam login band, admin login chale
+  const siteBefore = await client().call('/api/site-status');
+  assert.deepEqual([siteBefore.data.maintenance, siteBefore.data.registrationOpen], [false, true]);
+  await admin.call('/api/admin/settings', { method: 'PATCH', body: { maintenanceMode: true } });
+  const siteMaint = await client().call('/api/site-status');
+  assert.equal(siteMaint.data.maintenance, true);
+  const maintClient = client();
+  await maintClient.call('/api/auth/request-otp', { method: 'POST', body: { email: 'ctrluser@example.com' } });
+  const maintCode = (await (await fetch(`${base}/api/test/last-code?email=ctrluser@example.com`)).json()).code;
+  const maintVerify = await maintClient.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'ctrluser@example.com', code: maintCode },
+  });
+  assert.equal(maintVerify.status, 403);
+  assert.equal(maintVerify.data.code, 'maintenance');
+  const adminDuringMaint = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  assert.equal((await adminDuringMaint.call('/api/me')).status, 200, 'admin maintenance me bhi login kare');
+  await adminDuringMaint.call('/api/admin/settings', { method: 'PATCH', body: { maintenanceMode: false } });
+  const maintVerify2 = await maintClient.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'ctrluser@example.com', code: maintCode },
+  });
+  assert.equal(maintVerify2.status, 200, 'maintenance band hone par wahi code chale');
+
+  // Registration band: naya user roke, purana login chale
+  await admin.call('/api/admin/settings', { method: 'PATCH', body: { registrationOpen: false } });
+  const siteReg = await client().call('/api/site-status');
+  assert.equal(siteReg.data.registrationOpen, false);
+  const newClient = client();
+  await newClient.call('/api/auth/request-otp', { method: 'POST', body: { email: 'bilkulnaya@example.com' } });
+  const newCode = (await (await fetch(`${base}/api/test/last-code?email=bilkulnaya@example.com`)).json()).code;
+  const newVerify = await newClient.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'bilkulnaya@example.com', code: newCode },
+  });
+  assert.equal(newVerify.status, 403);
+  assert.equal(newVerify.data.code, 'registration_closed');
+  const oldClient = client();
+  await oldClient.call('/api/auth/request-otp', { method: 'POST', body: { email: 'ctrlother@example.com' } });
+  const oldCode = (await (await fetch(`${base}/api/test/last-code?email=ctrlother@example.com`)).json()).code;
+  const oldVerify = await oldClient.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'ctrlother@example.com', code: oldCode },
+  });
+  assert.equal(oldVerify.status, 200, 'purana user registration band me bhi login kare');
+  await admin.call('/api/admin/settings', { method: 'PATCH', body: { registrationOpen: true } });
+  const newVerify2 = await newClient.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'bilkulnaya@example.com', code: newCode },
+  });
+  assert.equal(newVerify2.status, 200);
+
+  // Settings saaf haalat me + audit
+  const settings = await admin.call('/api/admin/settings');
+  assert.deepEqual(
+    [settings.data.settings.maintenanceMode, settings.data.settings.registrationOpen,
+      settings.data.settings.wordFilter],
+    [false, true, []]);
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  for (const expected of ['settings.update', 'post.feature', 'reel.feature',
+    'content.status.delete', 'content.comment.delete', 'reel.delete']) {
+    assert.ok(actions.includes(expected), `audit me ${expected}`);
+  }
+});
+
+test('badge system: owner auto, admin assign, public data har view me, verified sync', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const user = await loginUser('badgeuser@example.com', 'Badge User', 'badge_user');
+  const viewer = await loginUser('badgeview@example.com', 'Badge View', 'badge_view');
+
+  // Owner auto badge/title (login par)
+  const adminMe = await admin.call('/api/me');
+  assert.equal(adminMe.data.user.badge, 'owner');
+  assert.equal(adminMe.data.user.title, 'Founder');
+  assert.equal(adminMe.data.user.verified, true);
+  const adminProfile = await viewer.call('/api/users/owner_admin/profile');
+  assert.equal(adminProfile.data.profile.badge, 'owner');
+  assert.equal(adminProfile.data.profile.title, 'Founder');
+
+  // Default badge none, verified false
+  const userMe = await user.call('/api/me');
+  assert.equal(userMe.data.user.badge, 'none');
+  assert.equal(userMe.data.user.title, null);
+  assert.equal(userMe.data.user.verified, false);
+
+  // Non-admin badge nahi de sakta, galat badge/title reject
+  const userRow = (await admin.call('/api/admin/users?q=badge_user')).data.users[0];
+  assert.equal((await viewer.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { badge: 'golden' },
+  })).status, 403);
+  assert.equal((await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { badge: 'diamond' },
+  })).status, 400);
+  assert.equal((await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { title: 'x'.repeat(41) },
+  })).status, 400);
+
+  // Golden badge + title do, verified sync ho
+  const assigned = await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { badge: 'golden', title: 'Star Creator' },
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.data));
+  assert.equal(assigned.data.user.badge, 'golden');
+  assert.equal(assigned.data.user.title, 'Star Creator');
+  assert.equal(assigned.data.user.verified, true);
+  const userMe2 = await user.call('/api/me');
+  assert.deepEqual(
+    [userMe2.data.user.badge, userMe2.data.user.title, userMe2.data.user.verified],
+    ['golden', 'Star Creator', true]);
+
+  // Public data: search/profile/post/status/reel/comment/message sender
+  const search = await viewer.call('/api/users/search?q=badge_user');
+  assert.equal(search.data.users[0].badge, 'golden');
+  assert.equal(search.data.users[0].title, 'Star Creator');
+  const profile = await viewer.call('/api/users/badge_user/profile');
+  assert.equal(profile.data.profile.badge, 'golden');
+
+  const post = await user.call('/api/posts', { method: 'POST', body: { caption: 'badge wali post' } });
+  assert.equal(post.data.post.author.badge, 'golden');
+  assert.equal(post.data.post.author.title, 'Star Creator');
+  assert.equal(post.data.post.author.verified, true);
+  const comment = await user.call(`/api/posts/${post.data.post.id}/comments`, {
+    method: 'POST', body: { body: 'badge comment' },
+  });
+  assert.equal(comment.data.comment.author.badge, 'golden');
+  const status = await user.call('/api/status', { method: 'POST', body: { body: 'badge status' } });
+  assert.equal(status.data.status.badge, 'golden');
+  assert.equal(status.data.status.title, 'Star Creator');
+  const reel = await user.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'badge reel', durationSeconds: 15 },
+  });
+  assert.equal(reel.data.reel.author.badge, 'golden');
+  const reelComment = await user.call(`/api/reels/${reel.data.reel.id}/comments`, {
+    method: 'POST', body: { body: 'badge reel comment' },
+  });
+  assert.equal(reelComment.data.comment.author.badge, 'golden');
+  const dm = await user.call('/api/chats/dm', { method: 'POST', body: { username: 'badge_view' } });
+  const msg = await user.call(`/api/chats/${dm.data.chat.id}/messages`, {
+    method: 'POST', body: { body: 'badge message' },
+  });
+  assert.equal(msg.data.message.senderBadge, 'golden');
+  assert.equal(msg.data.message.senderTitle, 'Star Creator');
+  assert.equal(msg.data.message.senderVerified, true);
+  const chats = await viewer.call('/api/chats');
+  const dmView = chats.data.chats.find((c) => c.id === dm.data.chat.id);
+  assert.equal(dmView.other.badge, 'golden');
+
+  // Silver, phir badge none par verified bhi band
+  await admin.call(`/api/admin/users/${userRow.id}`, { method: 'PATCH', body: { badge: 'silver' } });
+  assert.equal((await user.call('/api/me')).data.user.badge, 'silver');
+  assert.equal((await user.call('/api/me')).data.user.verified, true);
+  await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { badge: 'none', title: null },
+  });
+  const userMe3 = await user.call('/api/me');
+  assert.deepEqual(
+    [userMe3.data.user.badge, userMe3.data.user.title, userMe3.data.user.verified],
+    ['none', null, false]);
+
+  // Purana verified toggle bhi badge sync kare
+  await admin.call(`/api/admin/users/${userRow.id}`, { method: 'PATCH', body: { verified: true } });
+  assert.equal((await user.call('/api/me')).data.user.badge, 'blue');
+  await admin.call(`/api/admin/users/${userRow.id}`, { method: 'PATCH', body: { verified: false } });
+  assert.equal((await user.call('/api/me')).data.user.badge, 'none');
+
+  // Audit
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  assert.ok(actions.includes('user.badge'), 'audit me user.badge');
+  assert.ok(actions.includes('user.title'), 'audit me user.title');
+});
+
+test('special effects: templates, owner assign/grant, user chunna, na-diya rok, views', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const user = await loginUser('fxuser@example.com', 'Fx User', 'fx_user');
+  const viewer = await loginUser('fxview@example.com', 'Fx View', 'fx_view');
+  const noneFx = { frame: 'none', name: 'none', bg: 'none', badgeAnim: 'none' };
+
+  // Templates list
+  const tpl = await (await fetch(`${base}/api/effects/templates`)).json();
+  assert.equal(tpl.ok, true);
+  assert.deepEqual(tpl.frames.map((t) => t.id),
+    ['golden-glow', 'blue-gradient', 'flame', 'frost', 'lightning', 'rainbow', 'royal-crown', 'vip-shine']);
+  assert.deepEqual(tpl.nameEffects.map((t) => t.id), ['gold', 'rainbow', 'neon-blue', 'fire', 'ice']);
+  assert.deepEqual(tpl.backgrounds.map((t) => t.id), ['dark-royal', 'sunset', 'ocean', 'galaxy']);
+  assert.deepEqual(tpl.badgeAnims.map((t) => t.id), ['shine', 'pulse', 'spin-slow']);
+  assert.ok(tpl.frames.every((t) => t.label), 'har template ka label');
+
+  // Default: koi effect nahi, kuch granted nahi
+  const me0 = await user.call('/api/me');
+  assert.deepEqual(me0.data.user.effects, noneFx);
+  assert.deepEqual(me0.data.user.grantedEffects, []);
+
+  // Na-diya hua effect user khud nahi laga sakta
+  const rok = await user.call('/api/me/effects', { method: 'PATCH', body: { frame: 'flame' } });
+  assert.equal(rok.status, 403);
+  assert.equal(rok.data.code, 'effect_not_granted');
+  assert.match(rok.data.error, /owner ne nahi diya/);
+  // Galat id aur galat slot ka id dono 400
+  assert.equal((await user.call('/api/me/effects', {
+    method: 'PATCH', body: { frame: 'diamond' },
+  })).status, 400);
+  assert.equal((await user.call('/api/me/effects', {
+    method: 'PATCH', body: { frame: 'gold' },
+  })).status, 400);
+
+  // Non-admin assign nahi kar sakta, galat template id admin ke liye bhi 400
+  const userRow = (await admin.call('/api/admin/users?q=fx_user')).data.users[0];
+  assert.deepEqual(userRow.effects, noneFx);
+  assert.deepEqual(userRow.grantedEffects, []);
+  assert.equal((await viewer.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { effects: { frame: 'flame' } },
+  })).status, 403);
+  assert.equal((await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { effects: { frame: 'diamond' } },
+  })).status, 400);
+  assert.equal((await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { grantedEffects: ['diamond'] },
+  })).status, 400);
+  assert.equal((await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { grantedEffects: 'flame' },
+  })).status, 400);
+
+  // Owner sirf grant kare: active effect abhi none, list user ko dikhe
+  const grantList = ['flame', 'gold', 'galaxy', 'shine', 'frost', 'ice'];
+  const granted = await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { grantedEffects: grantList },
+  });
+  assert.equal(granted.status, 200, JSON.stringify(granted.data));
+  assert.deepEqual(granted.data.user.grantedEffects, grantList);
+  assert.deepEqual(granted.data.user.effects, noneFx);
+  assert.deepEqual((await user.call('/api/me')).data.user.grantedEffects, grantList);
+
+  // User diye hue me se chune
+  const chosen = await user.call('/api/me/effects', {
+    method: 'PATCH',
+    body: { frame: 'flame', name: 'gold', bg: 'galaxy', badgeAnim: 'shine' },
+  });
+  assert.equal(chosen.status, 200, JSON.stringify(chosen.data));
+  assert.deepEqual(chosen.data.effects,
+    { frame: 'flame', name: 'gold', bg: 'galaxy', badgeAnim: 'shine' });
+  // Na-diya hua (fire) ab bhi rok, purana effect waisa hi rahe
+  assert.equal((await user.call('/api/me/effects', {
+    method: 'PATCH', body: { name: 'fire' },
+  })).status, 403);
+  assert.equal((await user.call('/api/me')).data.user.effects.name, 'gold');
+  // Dusra diya hua chune, bg none kare
+  const switched = await user.call('/api/me/effects', {
+    method: 'PATCH', body: { frame: 'frost', name: 'ice', bg: 'none' },
+  });
+  assert.deepEqual(switched.data.effects,
+    { frame: 'frost', name: 'ice', bg: 'none', badgeAnim: 'shine' });
+
+  // Owner seedha assign kare: effect lage aur granted me bhi jud jaye
+  const assigned = await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { effects: { frame: 'lightning', name: 'neon-blue' } },
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.data));
+  const expectedFx = { frame: 'lightning', name: 'neon-blue', bg: 'none', badgeAnim: 'shine' };
+  assert.deepEqual(assigned.data.user.effects, expectedFx);
+  assert.ok(assigned.data.user.grantedEffects.includes('lightning'));
+  assert.ok(assigned.data.user.grantedEffects.includes('neon-blue'));
+  assert.ok(assigned.data.user.grantedEffects.includes('flame'), 'purana grant bacha rahe');
+
+  // Data render: public views me effects, grantedEffects public me nahi
+  const search = await viewer.call('/api/users/search?q=fx_user');
+  assert.deepEqual(search.data.users[0].effects, expectedFx);
+  assert.equal(search.data.users[0].grantedEffects, undefined);
+  const profile = await viewer.call('/api/users/fx_user/profile');
+  assert.deepEqual(profile.data.profile.effects, expectedFx);
+  assert.equal(profile.data.profile.grantedEffects, undefined);
+  const post = await user.call('/api/posts', { method: 'POST', body: { caption: 'fx post' } });
+  assert.deepEqual(post.data.post.author.effects, expectedFx);
+  const comment = await user.call(`/api/posts/${post.data.post.id}/comments`, {
+    method: 'POST', body: { body: 'fx comment' },
+  });
+  assert.deepEqual(comment.data.comment.author.effects, expectedFx);
+  const status = await user.call('/api/status', { method: 'POST', body: { body: 'fx status' } });
+  assert.deepEqual(status.data.status.effects, expectedFx);
+  const reel = await user.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'fx reel', durationSeconds: 15 },
+  });
+  assert.deepEqual(reel.data.reel.author.effects, expectedFx);
+  const reelComment = await user.call(`/api/reels/${reel.data.reel.id}/comments`, {
+    method: 'POST', body: { body: 'fx reel comment' },
+  });
+  assert.deepEqual(reelComment.data.comment.author.effects, expectedFx);
+  const dm = await user.call('/api/chats/dm', { method: 'POST', body: { username: 'fx_view' } });
+  const msg = await user.call(`/api/chats/${dm.data.chat.id}/messages`, {
+    method: 'POST', body: { body: 'fx message' },
+  });
+  assert.deepEqual(msg.data.message.senderEffects, expectedFx);
+  assert.deepEqual(msg.data.message.effects, expectedFx);
+  const chats = await viewer.call('/api/chats');
+  const dmView = chats.data.chats.find((c) => c.id === dm.data.chat.id);
+  assert.deepEqual(dmView.other.effects, expectedFx);
+
+  // Owner khud ko bhi effects/badge/title de sake, suspend/delete rok waisi hi
+  const adminRow = (await admin.call('/api/admin/users?q=owner_admin')).data.users[0];
+  const selfFx = await admin.call(`/api/admin/users/${adminRow.id}`, {
+    method: 'PATCH',
+    body: {
+      badge: 'owner', title: 'Founder',
+      effects: { frame: 'royal-crown', name: 'gold', bg: 'dark-royal', badgeAnim: 'pulse' },
+    },
+  });
+  assert.equal(selfFx.status, 200, JSON.stringify(selfFx.data));
+  assert.deepEqual(selfFx.data.user.effects,
+    { frame: 'royal-crown', name: 'gold', bg: 'dark-royal', badgeAnim: 'pulse' });
+  assert.deepEqual((await admin.call('/api/me')).data.user.effects, selfFx.data.user.effects);
+  assert.equal((await admin.call(`/api/admin/users/${adminRow.id}`, {
+    method: 'PATCH', body: { effects: { frame: 'flame' }, suspended: true },
+  })).status, 400);
+  assert.equal((await admin.call('/api/me')).data.user.effects.frame, 'royal-crown',
+    'self-suspend rok par effect bhi na badle');
+  assert.equal((await admin.call(`/api/admin/users/${adminRow.id}`, {
+    method: 'DELETE',
+  })).status, 400);
+
+  // Grant wapas lene par active effect band, user phir nahi chun sakta
+  const revoked = await admin.call(`/api/admin/users/${userRow.id}`, {
+    method: 'PATCH', body: { grantedEffects: [] },
+  });
+  assert.equal(revoked.status, 200, JSON.stringify(revoked.data));
+  assert.deepEqual(revoked.data.user.grantedEffects, []);
+  assert.deepEqual(revoked.data.user.effects, noneFx);
+  assert.equal((await user.call('/api/me/effects', {
+    method: 'PATCH', body: { frame: 'flame' },
+  })).status, 403);
+
+  // Audit
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  assert.ok(actions.includes('user.effects'), 'audit me user.effects');
+  assert.ok(actions.includes('user.granted_effects'), 'audit me user.granted_effects');
+});
