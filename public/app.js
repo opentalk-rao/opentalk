@@ -130,6 +130,26 @@ function fillAvatar(node, name, username, avatar, online) {
 function avatarNode(name, username, online, avatar) {
   return fillAvatar(el('div', 'avatar'), name, username, avatar, online);
 }
+// Blue tick: admin dwara verified account ka nishan, naam ke paas har jagah.
+function verifiedBadge() {
+  const node = el('span', 'verified-badge');
+  node.title = 'Verified account';
+  node.setAttribute('aria-label', 'Verified account');
+  node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1.8 14.5 4l3.2-.5 1 3.1 3 1.3-1.2 3 1.2 3-3 1.3-1 3.1-3.2-.5L12 20.2 9.5 17.8l-3.2.5-1-3.1-3-1.3 1.2-3-1.2-3 3-1.3 1-3.1 3.2.5Z"/><path d="m8.6 12.4 2.3 2.3 4.5-4.8" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return node;
+}
+function nameNode(text, verified, className = 'chat-name') {
+  const node = el('span', `${className} name-with-badge`);
+  node.appendChild(el('span', 'name-text', text));
+  if (verified) node.appendChild(verifiedBadge());
+  return node;
+}
+function setNameWithBadge(node, text, verified) {
+  node.textContent = '';
+  node.classList.add('name-with-badge');
+  node.appendChild(el('span', 'name-text', text));
+  if (verified) node.appendChild(verifiedBadge());
+}
 function showView(id) {
   for (const v of ['view-login', 'view-profile', 'view-main']) {
     $(v).hidden = v !== id;
@@ -165,7 +185,9 @@ async function sendCode() {
   }
 }
 async function verifyCode() {
+  if ($('btn-verify-code').disabled) return;
   $('login-error').textContent = '';
+  $('btn-verify-code').disabled = true;
   try {
     const data = await api('/api/auth/verify-otp', {
       method: 'POST',
@@ -175,6 +197,8 @@ async function verifyCode() {
     afterLogin();
   } catch (e) {
     $('login-error').textContent = e.message;
+  } finally {
+    $('btn-verify-code').disabled = false;
   }
 }
 $('btn-send-code').addEventListener('click', sendCode);
@@ -189,7 +213,9 @@ $('btn-change-email').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- profile
 $('btn-save-profile').addEventListener('click', async () => {
+  if ($('btn-save-profile').disabled) return;
   $('profile-error').textContent = '';
+  $('btn-save-profile').disabled = true;
   try {
     const data = await api('/api/me', {
       method: 'PATCH',
@@ -203,6 +229,8 @@ $('btn-save-profile').addEventListener('click', async () => {
     enterApp();
   } catch (e) {
     $('profile-error').textContent = e.message;
+  } finally {
+    $('btn-save-profile').disabled = false;
   }
 });
 
@@ -219,6 +247,7 @@ async function enterApp() {
   showView('view-main');
   renderYou();
   connectSocket();
+  loadAnnouncements();
   loadStatuses();
   await loadChats();
   await openPendingQrUser();
@@ -233,7 +262,8 @@ function renderYou() {
     $('you-qr').src = `/api/users/${encodeURIComponent(me.username)}/qr.png`;
     $('you-qr-username').textContent = `@${me.username}`;
   }
-  $('you-name').textContent = me.name || '';
+  setNameWithBadge($('you-name'), me.name || '', me.verified);
+  $('admin-link-card').hidden = !me.isAdmin;
   $('you-username').textContent = me.username ? `@${me.username}` : '';
   $('you-about').textContent = me.about || '';
   $('you-edit-name').value = me.name || '';
@@ -260,7 +290,7 @@ function chatRow(chat) {
   row.appendChild(avatarNode(name, username, chat.other && chat.other.online, chat.other && chat.other.avatar));
   const main = el('div', 'chat-row-main');
   const top = el('div', 'chat-row-top');
-  top.appendChild(el('span', 'chat-name', chat.title));
+  top.appendChild(nameNode(chat.title, chat.type === 'dm' && chat.other && chat.other.verified));
   if (chat.lastMessage) top.appendChild(el('span', 'chat-time', fmtTime(chat.lastMessage.createdAt)));
   main.appendChild(top);
   const sub = el('div', 'chat-sub');
@@ -355,7 +385,7 @@ function userRow(u, onClick) {
   const row = el('button', 'user-row');
   row.appendChild(avatarNode(u.name, u.username, u.online, u.avatar));
   const main = el('div', 'chat-row-main');
-  main.appendChild(el('div', 'chat-name', u.name || `@${u.username}`));
+  main.appendChild(nameNode(u.name || `@${u.username}`, u.verified));
   main.appendChild(el('div', 'chat-sub', `@${u.username}${u.online ? ' · online' : ''}`));
   row.appendChild(main);
   row.addEventListener('click', onClick);
@@ -426,7 +456,7 @@ async function openChat(chatId) {
     state.messages = data.messages;
     $('chat-view').hidden = false;
     $('chat-placeholder').style.display = 'none';
-    $('chat-title').textContent = data.chat.title;
+    setNameWithBadge($('chat-title'), data.chat.title, data.chat.type === 'dm' && data.chat.other && data.chat.other.verified);
     updateChatSubtitle(data.chat);
     fillAvatar(
       $('chat-avatar'),
@@ -455,7 +485,7 @@ function renderGroupMembers(chat, members) {
   for (const member of members) {
     const item = el('div', 'group-member');
     item.appendChild(avatarNode(member.name, member.username, member.online, member.avatar));
-    item.appendChild(el('span', '', member.id === state.me.id ? 'Tum' : (member.name || `@${member.username}`)));
+    item.appendChild(nameNode(member.id === state.me.id ? 'Tum' : (member.name || `@${member.username}`), member.verified, 'group-member-name'));
     item.title = member.username ? `@${member.username}` : '';
     box.appendChild(item);
   }
@@ -501,7 +531,7 @@ function messageNode(m) {
   if (!mine && state.currentChat && state.currentChat.type === 'group') {
     const senderRow = el('div', 'sender-row');
     senderRow.appendChild(avatarNode(m.senderName, m.senderUsername, false, m.senderAvatar));
-    senderRow.appendChild(el('div', 'sender', m.senderName ? `${m.senderName} · @${m.senderUsername}` : 'Deleted user'));
+    senderRow.appendChild(nameNode(m.senderName ? `${m.senderName} · @${m.senderUsername}` : 'Deleted user', m.senderVerified, 'sender'));
     node.appendChild(senderRow);
   }
   node.appendChild(el('div', '', m.body));
@@ -627,7 +657,7 @@ function renderStatuses() {
     wrap.appendChild(avatarNode(latest.name, latest.username, false, latest.avatar));
     row.appendChild(wrap);
     const main = el('span', 'chat-row-main');
-    main.appendChild(el('span', 'chat-name', latest.name || `@${latest.username}`));
+    main.appendChild(nameNode(latest.name || `@${latest.username}`, latest.verified));
     const kind = latest.type === 'image' ? 'Photo status' : latest.type === 'video' ? 'Video status' : latest.body;
     main.appendChild(el('span', 'chat-sub', `${fmtTime(latest.createdAt)} · ${kind}${items.length > 1 ? ` · ${items.length} status` : ''}`));
     row.appendChild(main);
@@ -879,7 +909,7 @@ function showStatusItem(index) {
   });
 
   fillAvatar($('status-viewer-avatar'), item.name, item.username, item.avatar, false);
-  $('status-viewer-name').textContent = item.mine ? 'Mera status' : (item.name || `@${item.username}`);
+  setNameWithBadge($('status-viewer-name'), item.mine ? 'Mera status' : (item.name || `@${item.username}`), item.verified);
   $('status-viewer-time').textContent = `${fmtTime(item.createdAt)}${item.username ? ` · @${item.username}` : ''}`;
   $('btn-delete-status').hidden = !item.mine;
   $('status-reply-form').hidden = !!item.mine;
@@ -1099,6 +1129,7 @@ function connectSocket() {
     loadChats();
   });
   socket.on('chat:new', () => loadChats());
+  socket.on('announcement:new', () => loadAnnouncements());
   socket.on('call:invite', onIncomingCall);
   socket.on('call:answer', async ({ sdp }) => {
     const call = state.call;
@@ -1221,7 +1252,7 @@ function showCallScreen(call, statusText) {
   $('call-screen').classList.toggle('has-remote-video', hasRemoteVideo);
   $('remote-video').hidden = !hasRemoteVideo;
   fillAvatar($('call-avatar'), call.other.name, call.other.username, call.other.avatar, false);
-  $('call-name').textContent = call.other.name || `@${call.other.username}`;
+  setNameWithBadge($('call-name'), call.other.name || `@${call.other.username}`, call.other.verified);
   $('call-username').textContent = call.other.username ? `@${call.other.username}` : '';
   callStatusText(statusText);
   callNote('');
@@ -1634,7 +1665,7 @@ function callRow(c) {
   const other = c.other || { name: 'Deleted user', username: null };
   row.appendChild(avatarNode(other.name, other.username, other.online, other.avatar));
   const main = el('div', 'chat-row-main');
-  main.appendChild(el('div', 'chat-name', other.name || `@${other.username}`));
+  main.appendChild(nameNode(other.name || `@${other.username}`, other.verified));
   const arrow = iconNode(c.direction === 'outgoing' ? 'arrow-out' : 'arrow-in', 'call-kind-icon');
   const kindIcon = iconNode(c.kind === 'video' ? 'video' : 'phone', 'call-kind-icon');
   const kindText = c.kind === 'video' ? 'Video' : 'Voice';
@@ -1883,6 +1914,60 @@ $('scan-file').addEventListener('change', async () => {
   }
 });
 
+// ---------------------------------------------------------------- announcement + feedback
+let currentAnnouncement = null;
+function dismissedAnnouncements() {
+  try { return JSON.parse(localStorage.getItem('ot-dismissed-announcements') || '[]'); }
+  catch { return []; }
+}
+async function loadAnnouncements() {
+  try {
+    const data = await api('/api/announcements');
+    const dismissed = dismissedAnnouncements();
+    currentAnnouncement = (data.announcements || []).find((a) => !dismissed.includes(a.id)) || null;
+    const banner = $('announcement-banner');
+    if (!currentAnnouncement) { banner.hidden = true; return; }
+    $('announcement-title').textContent = currentAnnouncement.title;
+    $('announcement-body').textContent = currentAnnouncement.body;
+    banner.hidden = false;
+  } catch { /* announcement na aaye to app chalta rahe */ }
+}
+$('btn-dismiss-announcement').addEventListener('click', () => {
+  if (currentAnnouncement) {
+    const dismissed = dismissedAnnouncements();
+    dismissed.push(currentAnnouncement.id);
+    localStorage.setItem('ot-dismissed-announcements', JSON.stringify(dismissed.slice(-50)));
+  }
+  currentAnnouncement = null;
+  $('announcement-banner').hidden = true;
+});
+$('btn-send-feedback').addEventListener('click', async () => {
+  const btn = $('btn-send-feedback');
+  if (btn.disabled) return;
+  const message = $('feedback-message').value.trim();
+  $('feedback-msg').textContent = '';
+  if (message.length < 3) {
+    $('feedback-msg').textContent = 'Pehle apni baat thoda saaf likho (kam se kam 3 akshar).';
+    $('feedback-message').focus();
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Bhej raha hai…';
+  try {
+    const data = await api('/api/feedback', {
+      method: 'POST',
+      body: { category: $('feedback-category').value, message },
+    });
+    $('feedback-message').value = '';
+    $('feedback-msg').textContent = data.message;
+  } catch (e) {
+    $('feedback-msg').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Feedback bhejo';
+  }
+});
+
 // ---------------------------------------------------------------- boot
 hydrateIcons();
 rememberQrUserFromUrl();
@@ -1891,7 +1976,8 @@ rememberQrUserFromUrl();
     const data = await api('/api/me');
     state.me = data.user;
     afterLogin();
-  } catch {
+  } catch (e) {
     showView('view-login');
+    if (e && /suspend|band/.test(e.message || '')) $('login-error').textContent = e.message;
   }
 })();

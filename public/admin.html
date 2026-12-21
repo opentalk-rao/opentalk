@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OpenTalk Admin Panel</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/admin.css?v=20261221i">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand-wrap">
+    <img src="/logo.png" alt="OpenTalk logo" class="logo">
+    <div>
+      <h1>OpenTalk <span>Admin Panel</span></h1>
+      <p id="admin-who" class="muted small">Check ho raha hai…</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="btn-theme" class="btn ghost" type="button">Dark mode</button>
+    <a class="btn ghost" href="/">App kholo</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <p id="toast" class="toast" role="status" hidden></p>
+
+  <section id="state-loading" class="state-card">
+    <p><strong>Panel khul raha hai…</strong></p>
+    <p class="muted">Tumhara login check ho raha hai.</p>
+  </section>
+
+  <section id="state-denied" class="state-card" hidden>
+    <h2 id="denied-title">Admin access nahi hai</h2>
+    <p class="muted" id="denied-text">Ye panel sirf app owner ke liye hai.</p>
+    <a class="btn primary" href="/">OpenTalk par jao</a>
+  </section>
+
+  <div id="panel" hidden>
+    <nav class="tabs" aria-label="Admin sections">
+      <button class="tab active" data-section="dashboard" type="button">Dashboard</button>
+      <button class="tab" data-section="users" type="button">Users</button>
+      <button class="tab" data-section="reports" type="button">Reports <span id="badge-reports" class="badge" hidden></span></button>
+      <button class="tab" data-section="feedback" type="button">Feedback <span id="badge-feedback" class="badge" hidden></span></button>
+      <button class="tab" data-section="announcements" type="button">Announcement</button>
+      <button class="tab" data-section="audit" type="button">Audit log</button>
+    </nav>
+
+    <section id="section-dashboard" class="section">
+      <div class="section-head">
+        <h2>Dashboard</h2>
+        <button id="btn-refresh-stats" class="btn ghost" type="button">Refresh</button>
+      </div>
+      <div id="stats-grid" class="stats-grid"></div>
+      <h3>Naye signups</h3>
+      <div id="recent-signups" class="list"></div>
+      <p id="recent-empty" class="empty muted" hidden>Abhi koi user nahi hai.</p>
+    </section>
+
+    <section id="section-users" class="section" hidden>
+      <div class="section-head"><h2>Users</h2></div>
+      <input id="user-search" type="search" placeholder="Naam, @username ya email se dhundho">
+      <p class="muted small">Blue tick = verified badge. Suspend = login, chat, call, status sab band. Delete hamesha ke liye hai.</p>
+      <div id="users-list" class="list"></div>
+      <p id="users-empty" class="empty muted" hidden>Is search me koi user nahi mila.</p>
+    </section>
+
+    <section id="section-reports" class="section" hidden>
+      <div class="section-head">
+        <h2>Reports</h2>
+        <select id="reports-filter" aria-label="Report status filter">
+          <option value="">Sab</option>
+          <option value="pending">Pending</option>
+          <option value="resolved">Resolved</option>
+          <option value="dismissed">Dismissed</option>
+        </select>
+      </div>
+      <div id="reports-list" class="list"></div>
+      <p id="reports-empty" class="empty muted" hidden>Yahan koi report nahi hai. Sab saaf hai.</p>
+    </section>
+
+    <section id="section-feedback" class="section" hidden>
+      <div class="section-head">
+        <h2>Feedback</h2>
+        <select id="feedback-filter" aria-label="Feedback status filter">
+          <option value="">Sab</option>
+          <option value="new">Naya</option>
+          <option value="read">Padha hua</option>
+          <option value="resolved">Resolve ho gaya</option>
+        </select>
+      </div>
+      <div id="feedback-list" class="list"></div>
+      <p id="feedback-empty" class="empty muted" hidden>Yahan koi feedback nahi hai.</p>
+    </section>
+
+    <section id="section-announcements" class="section" hidden>
+      <h2>Naya announcement</h2>
+      <p class="muted small">Ye sab users ko app ke upar banner me dikhega. User band bhi kar sakta hai.</p>
+      <label for="ann-title">Title</label>
+      <input id="ann-title" type="text" maxlength="80" placeholder="Jaise: Naya feature aa gaya">
+      <label for="ann-body">Baat</label>
+      <textarea id="ann-body" maxlength="500" rows="3" placeholder="Sabko kya batana hai?"></textarea>
+      <label for="ann-days">Kitne din dikhe?</label>
+      <select id="ann-days">
+        <option value="1">1 din</option>
+        <option value="3">3 din</option>
+        <option value="7" selected>7 din</option>
+        <option value="30">30 din</option>
+        <option value="0">Jab tak main band na karu</option>
+      </select>
+      <button id="btn-create-ann" class="btn primary" type="button">Announcement lagao</button>
+      <h3>Purane announcements</h3>
+      <div id="ann-list" class="list"></div>
+      <p id="ann-empty" class="empty muted" hidden>Abhi koi announcement nahi hai.</p>
+    </section>
+
+    <section id="section-audit" class="section" hidden>
+      <h2>Audit log</h2>
+      <p class="muted small">Admin ne kya, kab kiya — sab yahan record hota hai.</p>
+      <div id="audit-list" class="list"></div>
+      <p id="audit-empty" class="empty muted" hidden>Abhi koi admin action record nahi hai.</p>
+    </section>
+  </div>
+</main>
+
+<script src="/admin.js?v=20261221i"></script>
+</body>
+</html>

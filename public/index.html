@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221h">
+<link rel="stylesheet" href="/style.css?v=20261221i">
 </head>
 <body>
 
@@ -67,6 +67,14 @@
           </div>
         </div>
       </header>
+
+      <div id="announcement-banner" class="announcement-banner" hidden>
+        <div class="announcement-text">
+          <strong id="announcement-title"></strong>
+          <span id="announcement-body"></span>
+        </div>
+        <button id="btn-dismiss-announcement" class="icon-btn announcement-close" aria-label="Announcement band karo"><span class="icon" data-icon="close"></span></button>
+      </div>
 
       <div class="search-wrap">
         <span class="icon search-icon" data-icon="search" aria-hidden="true"></span>
@@ -172,6 +180,24 @@
           <h3 class="icon-heading"><span class="icon" data-icon="bell"></span>Notifications</h3>
           <label class="switch-row"><span>Call aur message ki notification</span><input id="set-notifications" type="checkbox"></label>
           <p id="notification-note" class="muted small">Tab background me ho to incoming call aur naye message ki notification aayegi. Browser poori band ho to abhi notification nahi aayegi.</p>
+          <h3 class="icon-heading"><span class="icon" data-icon="flag"></span>Feedback bhejo</h3>
+          <p class="muted small">Koi dikkat hai ya naya feature chahiye? Yahan likho, admin tak seedha jayega.</p>
+          <label for="feedback-category">Kis baare me hai?</label>
+          <select id="feedback-category">
+            <option value="bug">Dikkat / bug hai</option>
+            <option value="feature">Naya feature chahiye</option>
+            <option value="account">Account ki dikkat</option>
+            <option value="other">Kuch aur</option>
+          </select>
+          <label for="feedback-message">Apni baat likho</label>
+          <textarea id="feedback-message" maxlength="1000" rows="4" placeholder="Jaise: video call me awaaz kat rahi hai…"></textarea>
+          <button id="btn-send-feedback" class="btn primary block">Feedback bhejo</button>
+          <p id="feedback-msg" class="muted small" role="status"></p>
+          <section id="admin-link-card" class="qr-card" hidden>
+            <h3 class="icon-heading"><span class="icon" data-icon="shield"></span>Admin Panel</h3>
+            <p class="muted small">Tum app owner ho. Users, blue tick, reports aur feedback yahan se control karo.</p>
+            <a class="btn primary block admin-open-link" href="/admin">Admin Panel kholo</a>
+          </section>
           <h3>Suraksha</h3>
           <p class="muted small">Tumhara number kahin nahi dikhta. Pehchan sirf @username hai. Kisi ko block ya report chat kholkar upar wale menu se kar sakte ho.</p>
           <p><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms</a></p>
@@ -357,6 +383,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221h"></script>
+<script src="/app.js?v=20261221i"></script>
 </body>
 </html>

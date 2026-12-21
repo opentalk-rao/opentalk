@@ -539,3 +539,166 @@ button.status-row:hover { background: var(--surface); }
   height: 48px; min-height: 48px; max-height: 48px; border-radius: 50%; margin-top: 0;
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
 }
+
+/* Blue tick + announcement + feedback */
+.name-with-badge { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.name-with-badge .name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.verified-badge { display: inline-flex; flex: 0 0 auto; width: 16px; height: 16px; color: #0b84e6; }
+.verified-badge svg { width: 100%; height: 100%; display: block; }
+.you-name .verified-badge { width: 20px; height: 20px; }
+.call-name .verified-badge { width: 24px; height: 24px; }
+#chat-title { display: flex; }
+.announcement-banner {
+  display: flex; align-items: flex-start; gap: 8px; margin: 10px 12px 0;
+  padding: 10px 12px; border-radius: 14px; color: #fff;
+  background: linear-gradient(135deg, #0b84e6, #123f7b);
+  box-shadow: 0 4px 14px rgba(11,132,230,.28);
+}
+.announcement-banner[hidden] { display: none !important; }
+.announcement-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.announcement-text strong { font-size: 14px; }
+.announcement-text span { font-size: 13px; opacity: .94; }
+.announcement-close { color: #fff; background: rgba(255,255,255,.16); flex: 0 0 auto; }
+#pane-you select, #pane-you textarea {
+  width: 100%; box-sizing: border-box; border-radius: 12px; padding: 11px 12px;
+  border: 1px solid var(--border, #d7dee8); background: var(--surface, #fff);
+  color: inherit; font: inherit; margin: 4px 0 12px;
+}
+#pane-you textarea { resize: vertical; min-height: 84px; }
+.admin-open-link { text-decoration: none; text-align: center; display: block; box-sizing: border-box; }
+
+/* =====================================================================
+   UI polish pass (2026-12-21i): WhatsApp-jaisi saaf, professional, simple.
+   OpenTalk naam/logo/neela rang apna hai. Spacing scale 4/8/12/16,
+   tap target kam se kam 44px, halki transitions, koi heavy animation nahi.
+   ===================================================================== */
+:root { --radius: 14px; --row-pad-x: 16px; }
+body { -webkit-tap-highlight-color: transparent; text-rendering: optimizeLegibility; }
+button, .btn, .tab, .chat-row, .status-row, .user-row, a { transition: background-color .15s ease, color .15s ease, transform .08s ease; }
+button:active, .btn:active { transform: scale(.98); }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+#view-main { height: 100dvh; overflow: hidden; }
+
+/* Header + search */
+.app-header { padding: 12px 8px 4px 16px; min-height: 56px; }
+.app-title { font-size: 24px; letter-spacing: -.3px; line-height: 1.15; }
+.icon-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; }
+.dropdown { top: 48px; border-radius: 16px; padding: 6px; }
+.dropdown button { min-height: 44px; padding: 10px 12px; border-radius: 10px; font-size: 15px; }
+.search-wrap { padding: 8px 14px; }
+.search-wrap input { height: 46px; font-size: 15.5px; background: var(--surface); border-color: transparent; }
+.search-wrap input:focus { border-color: var(--blue); background: var(--bg); }
+.search-icon { left: 28px; top: 50%; transform: translateY(-50%); }
+#search-results { padding: 2px 8px 8px; }
+.announcement-banner { margin: 4px 14px 2px; padding: 12px; border-radius: 16px; }
+.announcement-close { width: 36px; height: 36px; min-width: 36px; min-height: 36px; }
+
+/* List rows: ek jaisi height, text ke neeche halki divider line */
+.chat-row, .call-row, button.status-row, .status-row {
+  min-height: 72px; padding: 0 var(--row-pad-x); gap: 12px; align-items: center;
+}
+.chat-row-main { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.chat-row-top { align-items: baseline; }
+.chat-name { font-size: 16.5px; font-weight: 600; line-height: 1.3; }
+.chat-time { font-size: 12px; padding-top: 2px; }
+.chat-sub { font-size: 13.5px; line-height: 1.35; margin-top: 2px; }
+.unread-badge { min-width: 21px; height: 21px; font-size: 12px; margin-left: 4px; }
+.user-row { min-height: 64px; padding: 6px 8px; border-radius: 14px; }
+.user-row .chat-row-main { border-bottom: 0; padding: 8px 0; }
+.empty { padding: 44px 28px; line-height: 1.55; }
+.empty p { margin: 8px 0; }
+.tab-panes { padding-bottom: 88px; overscroll-behavior: contain; scrollbar-width: thin; }
+
+/* FAB + bottom tabs */
+.fab {
+  width: 56px; height: 56px; right: 16px; border-radius: 18px;
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  box-shadow: 0 6px 18px rgba(11,132,230,.38);
+}
+.tab-bar { padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); }
+.tab { min-height: 58px; font-size: 12px; gap: 3px; padding: 6px 2px 4px; border-radius: 16px; }
+.tab-icon.icon svg { width: 24px; height: 24px; }
+
+/* Chat window */
+.chat-header { padding: 6px 6px 6px 4px; gap: 6px; min-height: 60px; }
+.chat-header .avatar { margin: 0 2px; }
+#chat-title { font-size: 16.5px; line-height: 1.3; }
+#chat-subtitle { font-size: 12.5px; line-height: 1.3; }
+.group-members { padding: 10px 14px; gap: 14px; }
+.group-member { max-width: 68px; gap: 4px; }
+.group-member .group-member-name {
+  font-size: 11.5px; color: var(--muted); max-width: 68px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.messages { padding: 16px 12px 8px; gap: 4px; overscroll-behavior: contain; scrollbar-width: thin; }
+.msg { padding: 8px 12px 6px; border-radius: 16px; font-size: 15.5px; line-height: 1.45; }
+.msg.me { border-bottom-right-radius: 6px; }
+.msg.them { border-bottom-left-radius: 6px; }
+.msg .meta { font-size: 11px; margin-top: 2px; }
+.msg.system { padding: 7px 14px; margin: 4px 0; }
+.typing { padding: 2px 16px 4px; min-height: 20px; }
+.composer { gap: 8px; padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); }
+.composer input { height: 50px; border-radius: 25px; padding: 13px 18px; font-size: 16px; }
+.composer .send-btn { flex-basis: 50px; width: 50px; min-width: 50px; max-width: 50px; height: 50px; min-height: 50px; max-height: 50px; }
+
+/* Updates / Communities / Calls */
+.status-add-actions { padding: 12px 16px 6px; gap: 8px; }
+.status-add-btn { min-height: 44px; padding: 10px 8px; font-size: 14.5px; }
+.status-section-title { padding: 16px 16px 4px; font-size: 14px; font-weight: 700; letter-spacing: .2px; }
+.status-media-compose { margin: 12px 16px; border-radius: 18px; padding: 12px; }
+#pane-communities { padding: 12px 16px; }
+#pane-communities .btn { min-height: 50px; border-radius: 14px; }
+.call-back-btns { gap: 0; }
+
+/* You / profile / login */
+.you-head { padding: 18px 0 6px; gap: 16px; }
+.you-name { font-size: 21px; line-height: 1.3; overflow-wrap: anywhere; }
+#pane-you { padding: 0 16px 24px; }
+#pane-you h3 { margin: 26px 0 8px; font-size: 16px; }
+#pane-you label { margin: 12px 0 6px; }
+#pane-you input[type="text"] { height: 48px; font-size: 16px; }
+.switch-row { min-height: 54px; padding: 10px 0; }
+.qr-card { border-radius: 20px; padding: 20px 16px; }
+.photo-actions .btn, .qr-actions .btn { min-height: 46px; }
+.center-view { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); }
+.card { border-radius: 24px; padding: 30px 24px 26px; }
+.card .btn { min-height: 50px; border-radius: 14px; }
+.card input { height: 50px; font-size: 16px; }
+.brand { font-size: 30px; letter-spacing: -.4px; }
+
+/* Sheets / dialogs */
+.sheet-backdrop { padding-top: 24px; }
+.sheet {
+  width: min(440px, 100vw); max-width: min(440px, 100vw);
+  border-radius: 24px 24px 0 0; padding: 22px 20px calc(20px + env(safe-area-inset-bottom));
+}
+.sheet h2 { font-size: 20px; margin: 0 0 6px; }
+.sheet .btn { min-height: 50px; border-radius: 14px; }
+.sheet input[type="text"] { height: 50px; font-size: 16px; }
+
+/* Call + status viewer + scanner */
+.call-name { font-size: 28px; line-height: 1.25; }
+.call-controls { padding: 18px 12px calc(26px + env(safe-area-inset-bottom)); }
+.status-viewer-head { padding: 12px 0; }
+#status-viewer-name { display: flex; font-size: 16px; }
+.status-reply-form input { height: 50px; font-size: 16px; padding: 12px 18px; }
+.scan-header h2 { font-size: 23px; }
+
+/* Chhoti screen 320-360px: kuch kate/overlap na ho */
+@media (max-width: 380px) {
+  :root { --row-pad-x: 12px; }
+  .app-title { font-size: 22px; }
+  .chat-name { font-size: 15.5px; }
+  .chat-sub { font-size: 13px; }
+  .tab { font-size: 11px; }
+  .status-add-btn { font-size: 13.5px; gap: 5px; padding: 10px 4px; }
+  .chat-header { gap: 2px; padding-left: 0; }
+  .call-head-btn { width: 42px; min-width: 42px; }
+  .msg { max-width: 86%; font-size: 15px; }
+  .you-head { gap: 12px; }
+  .card { padding: 24px 18px 20px; }
+  .sheet { padding-left: 16px; padding-right: 16px; }
+}
