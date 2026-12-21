@@ -15,6 +15,9 @@ const state = {
   statuses: [],
   statusViewer: null,
   pendingStatusMedia: null,
+  pendingChatFile: null,
+  fileSharingEnabled: true,
+  fileMaxMb: 25,
 };
 
 
@@ -47,6 +50,7 @@ const ICON_PATHS = {
   shield: '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/>',
   moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
+  attach: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
@@ -777,6 +781,47 @@ function renderMessages() {
   for (const m of state.messages) box.appendChild(messageNode(m));
   box.scrollTop = box.scrollHeight;
 }
+function fmtFileSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+function fileExtLabel(m) {
+  const name = m.fileName || '';
+  const ext = (name.split('.').pop() || '').toUpperCase();
+  return ext && ext.length <= 5 ? ext : 'FILE';
+}
+function confirmDangerousDownload(m) {
+  if (!m.dangerousFile) return true;
+  return window.confirm(
+    'Chetaavni: ye app/program wali file hai (' + (m.fileName || 'file') + ').\n'
+    + 'Sirf bharosemand dost ki bheji file hi download karke kholo. '
+    + 'Anjaan file se phone kharab ho sakta hai.\n\nDownload karu?');
+}
+function fileBubbleNode(m) {
+  const wrap = el('div', 'msg-file');
+  const icon = el('span', 'msg-file-icon');
+  icon.appendChild(iconNode('file'));
+  icon.appendChild(el('span', 'msg-file-ext', fileExtLabel(m)));
+  const main = el('span', 'msg-file-main');
+  main.appendChild(el('span', 'msg-file-name', m.fileName || 'File'));
+  main.appendChild(el('span', 'msg-file-sub',
+    `${fmtFileSize(m.fileSize)}${m.dangerousFile ? ' · App/program file — dhyaan se kholo' : ''}`));
+  const dl = el('button', 'msg-file-download');
+  dl.type = 'button';
+  dl.appendChild(iconNode('download'));
+  dl.setAttribute('aria-label', 'File download karo');
+  dl.title = 'Download karo';
+  dl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!confirmDangerousDownload(m)) return;
+    downloadMedia(m.downloadUrl || m.mediaUrl, (m.fileName || 'file').replace(/\.[^.]+$/, ''));
+  });
+  wrap.append(icon, main, dl);
+  if (m.dangerousFile) wrap.classList.add('dangerous');
+  return wrap;
+}
 function messageNode(m) {
   if (m.type === 'call') {
     const node = el('div', `msg system${m.callStatus === 'missed' || m.callStatus === 'rejected' ? ' missed' : ''}`);
@@ -811,7 +856,9 @@ function messageNode(m) {
     node.appendChild(el('div', 'msg-deleted-text', 'Ye message hata diya gaya'));
   } else {
     const mime = m.mediaMime || '';
-    if (m.mediaUrl && (m.type === 'image' || mime.startsWith('image/'))) {
+    if (m.mediaUrl && m.type === 'file') {
+      node.appendChild(fileBubbleNode(m));
+    } else if (m.mediaUrl && (m.type === 'image' || mime.startsWith('image/'))) {
       const img = document.createElement('img');
       img.src = m.mediaUrl; img.alt = m.body || 'Chat photo'; img.loading = 'lazy';
       img.className = 'msg-photo';
@@ -825,6 +872,7 @@ function messageNode(m) {
       video.className = 'msg-photo';
       node.appendChild(video);
     }
+    if (m.mediaUrl && m.fileName && m.type !== 'file') node.appendChild(fileBubbleNode(m));
     if (m.body) node.appendChild(el('div', 'msg-body', m.body));
   }
   if (m.reactions && m.reactions.length && !m.deletedEveryone) {
@@ -872,6 +920,20 @@ $('composer').addEventListener('submit', async (e) => {
       applyMessageUpdate(data.message || { ...target, body, editedAt: Date.now() });
       input.value = '';
       clearComposerContext();
+    } catch (err) { alert(err.message); }
+    return;
+  }
+  // File pending: caption ke saath file bhejo (progress ke saath)
+  if (state.pendingChatFile) {
+    const pending = state.pendingChatFile;
+    try {
+      const data = await uploadChatFile(chatId, pending, body);
+      input.value = '';
+      clearChatFile();
+      clearComposerContext();
+      if (data.message) upsertMessage(data.message);
+      if (data.warning) alert(data.warning);
+      loadChats();
     } catch (err) { alert(err.message); }
     return;
   }
@@ -1298,6 +1360,7 @@ function showStatusItem(index) {
   video.pause();
   if (item.type === 'text') {
     textNode.textContent = item.body;
+    textNode.className = `status-viewer-text${item.cardStyle ? ` card-${item.cardStyle}` : ''}`;
     video.removeAttribute('src');
   } else if (item.type === 'image') {
     img.src = item.mediaUrl;
@@ -2690,7 +2753,7 @@ function postCard(post) {
     enhanceVideoMute(video, mediaWrap);
     card.appendChild(mediaWrap);
   } else if (post.caption) {
-    const textPost = el('div', 'post-text-body');
+    const textPost = el('div', `post-text-body${post.cardStyle ? ` card-${post.cardStyle}` : ''}`);
     textPost.appendChild(richTextNode(post.caption));
     addDoubleTapLike(textPost, post, card);
     card.appendChild(textPost);
@@ -4130,6 +4193,73 @@ $('btn-cancel-chat-photo').addEventListener('click', () => {
   $('composer-input').placeholder = 'Message likho';
 });
 
+// ---- chat file attach (PDF/doc/zip/audio/video/photo/APK, progress ke saath)
+function clearChatFile() {
+  state.pendingChatFile = null;
+  const bar = $('chat-file-preview');
+  if (bar) bar.hidden = true;
+  const prog = $('chat-file-progress');
+  if (prog) prog.hidden = true;
+  const fill = $('chat-file-progress-fill');
+  if (fill) fill.style.width = '0';
+  const input = $('composer-input');
+  if (input && !state.pendingChatPhoto) input.placeholder = 'Message likho';
+}
+function uploadChatFile(chatId, pending, caption) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/chats/${chatId}/file`);
+    xhr.setRequestHeader('Content-Type', 'application/json');
+    const prog = $('chat-file-progress');
+    const fill = $('chat-file-progress-fill');
+    if (prog) prog.hidden = false;
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable && fill) {
+        fill.style.width = `${Math.round((e.loaded / e.total) * 100)}%`;
+      }
+    });
+    xhr.addEventListener('load', () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* ignore */ }
+      if (xhr.status >= 200 && xhr.status < 300 && data.ok) resolve(data);
+      else reject(new Error(data.error || 'File nahi gayi. Dobara try karo.'));
+    });
+    xhr.addEventListener('error', () => reject(new Error('Net band ho gaya. File dobara bhejo.')));
+    xhr.send(JSON.stringify({
+      fileName: pending.file.name,
+      media: pending.dataUrl.startsWith('data:;')
+        ? pending.dataUrl.replace('data:;', 'data:application/octet-stream;') : pending.dataUrl,
+      caption,
+      replyToId: state.replyTo ? state.replyTo.id : undefined,
+    }));
+  });
+}
+$('btn-attach-file').addEventListener('click', () => {
+  if (!state.fileSharingEnabled) { alert('Admin ne file bhejna band kiya hai.'); return; }
+  $('chat-attach-file').click();
+});
+$('chat-attach-file').addEventListener('change', async () => {
+  const file = $('chat-attach-file').files && $('chat-attach-file').files[0];
+  $('chat-attach-file').value = '';
+  if (!file) return;
+  const maxMb = state.fileMaxMb || 25;
+  if (file.size > maxMb * 1024 * 1024) {
+    alert(`File bahut badi hai. ${maxMb} MB se chhoti file bhejo.`);
+    return;
+  }
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    state.pendingChatFile = { file, dataUrl };
+    clearChatPhoto();
+    $('chat-file-preview-text').textContent =
+      `${file.name} · ${fmtFileSize(file.size)} — caption likhkar bhejo dabao.`;
+    $('chat-file-preview').hidden = false;
+    $('composer-input').placeholder = 'Caption likho (chaaho to)';
+    $('composer-input').focus();
+  } catch { alert('File padhi nahi gayi. Dobara chuno.'); }
+});
+$('btn-cancel-chat-file').addEventListener('click', clearChatFile);
+
 // ---- voice note
 async function startVoiceNote() {
   if (state.voiceRec) return;
@@ -5041,6 +5171,10 @@ async function loadSiteStatus() {
     const data = await api('/api/site-status');
     const maintenance = !!(data.maintenanceMode || data.maintenance);
     const registrationOpen = data.registrationOpen !== false && data.registration !== false;
+    state.fileSharingEnabled = data.fileSharingEnabled !== false;
+    state.fileMaxMb = Number(data.fileMaxMb) || 25;
+    const attachBtn = $('btn-attach-file');
+    if (attachBtn) attachBtn.hidden = !state.fileSharingEnabled;
     const banner = $('maintenance-banner');
     if (maintenance) {
       banner.textContent = data.message || 'OpenTalk abhi maintenance me hai. Kuch der me dobara try karo.';

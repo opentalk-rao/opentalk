@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221l">
+<link rel="stylesheet" href="/admin.css?v=20261221m">
 </head>
 <body>
 <header class="topbar">
@@ -42,6 +42,7 @@
       <button class="tab active" data-section="dashboard" type="button">Dashboard</button>
       <button class="tab" data-section="users" type="button">Users</button>
       <button class="tab" data-section="effects" type="button">Special Effects</button>
+      <button class="tab" data-section="bots" type="button">Bots</button>
       <button class="tab" data-section="posts" type="button">Posts</button>
       <button class="tab" data-section="moderation" type="button">Moderation</button>
       <button class="tab" data-section="settings" type="button">Settings</button>
@@ -125,6 +126,36 @@
       <p id="effects-gallery-note" class="muted small"></p>
     </section>
 
+    <section id="section-bots" class="section" hidden>
+      <div class="section-head">
+        <h2>Bots (original content)</h2>
+        <button id="btn-refresh-bots" class="btn ghost" type="button">Refresh</button>
+      </div>
+      <p class="muted small">Ye OpenTalk ke apne bot hain — original Hindi content daalte hain, kahin se reel/video download nahi karte. Bot se login nahi hota aur bot jawab nahi deta. Owner yahan se sab control kar sakta hai: chalu/band, frequency, abhi post, naam/photo/bio, badge/title/effect, content lines, post delete, bot delete.</p>
+      <div id="bots-list" class="list"></div>
+      <p id="bots-empty" class="empty muted" hidden>Abhi koi bot nahi hai. Neeche se naya bot banao.</p>
+      <h3>Naya bot banao</h3>
+      <label for="bot-new-name">Bot ka naam</label>
+      <input id="bot-new-name" type="text" maxlength="50" placeholder="Jaise: Cricket Bot">
+      <label for="bot-new-username">Username (@ ke bina)</label>
+      <input id="bot-new-username" type="text" maxlength="20" placeholder="cricketbot">
+      <label for="bot-new-category">Category</label>
+      <input id="bot-new-category" type="text" maxlength="30" placeholder="comedy / love / shayari / facts / motivation / custom">
+      <label for="bot-new-about">Bio</label>
+      <input id="bot-new-about" type="text" maxlength="140" placeholder="OpenTalk ka official bot — original content. Bot jawab nahi deta.">
+      <label for="bot-new-frequency">Kitni baar post kare</label>
+      <select id="bot-new-frequency">
+        <option value="off">Band (post nahi)</option>
+        <option value="slow">Dheere (12–18 ghante)</option>
+        <option value="normal" selected>Normal (4–6 ghante)</option>
+        <option value="fast">Tez (1–2 ghante)</option>
+      </select>
+      <label for="bot-new-lines">Content lines (har line ek post/status)</label>
+      <textarea id="bot-new-lines" rows="6" placeholder="Pehli original line yahan likho&#10;Dusri line yahan"></textarea>
+      <p class="muted small">Category comedy/love/shayari/facts/motivation rakho aur lines khaali chhodo to library ka content chalega. Apni lines doge to bot wahi use karega.</p>
+      <button id="btn-create-bot" class="btn primary" type="button">Bot banao</button>
+    </section>
+
     <section id="section-posts" class="section" hidden>
       <div class="section-head">
         <h2>Posts (moderation)</h2>
@@ -152,6 +183,9 @@
       <p class="muted small">Ye settings poori site par lagu hoti hain. Maintenance on karne se sabko banner dikhega.</p>
       <label class="switch-row"><span><strong>Maintenance mode</strong><small>Site par maintenance banner dikhega</small></span><input id="set-maintenance" type="checkbox"></label>
       <label class="switch-row"><span><strong>Naye registration</strong><small>Off karne se naye account band, purane login chalenge</small></span><input id="set-registration" type="checkbox"></label>
+      <label class="switch-row"><span><strong>Chat me file bhejna</strong><small>PDF, doc, zip, audio, video, photo, APK — off karne se file band</small></span><input id="set-file-sharing" type="checkbox"></label>
+      <label for="set-file-max">File size limit (MB, 1–25)</label>
+      <input id="set-file-max" type="number" min="1" max="25" step="1" value="25">
       <label for="set-word-filter">Word filter (har line me ek shabd)</label>
       <textarea id="set-word-filter" rows="6" placeholder="bura_shabd&#10;spam_link"></textarea>
       <p class="muted small">In shabdon wali post/comment/status backend rokega ya chhupayega (backend setting ke hisaab se).</p>
@@ -217,6 +251,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221l"></script>
+<script src="/admin.js?v=20261221m"></script>
 </body>
 </html>

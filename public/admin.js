@@ -164,6 +164,7 @@ function userItem(u, withActions) {
   name.appendChild(userNameText);
   appendBadgeTitle(name, u);
   if (u.isAdmin) name.appendChild(el('span', 'tag resolved', 'ADMIN'));
+  if (u.isBot) name.appendChild(el('span', 'tag pending', 'BOT'));
   if (u.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
   if (u.online) name.appendChild(el('span', 'tag online', 'online'));
   main.appendChild(name);
@@ -670,6 +671,8 @@ async function loadSettings() {
   $('set-registration').checked = settings.registrationOpen !== false && settings.registration !== false;
   const words = settings.wordFilter || settings.word_filter || settings.blockedWords || [];
   $('set-word-filter').value = Array.isArray(words) ? words.join('\n') : String(words || '');
+  $('set-file-sharing').checked = settings.fileSharingEnabled !== false;
+  $('set-file-max').value = settings.fileMaxMb || 25;
   $('settings-msg').textContent = '';
 }
 $('btn-save-settings').addEventListener('click', async () => {
@@ -684,6 +687,8 @@ $('btn-save-settings').addEventListener('click', async () => {
       body: {
         maintenanceMode: $('set-maintenance').checked,
         registrationOpen: $('set-registration').checked,
+        fileSharingEnabled: $('set-file-sharing').checked,
+        fileMaxMb: Number($('set-file-max').value) || 25,
         wordFilter,
       },
     });
@@ -1041,10 +1046,334 @@ $('btn-effects-save').addEventListener('click', async () => {
   }
 });
 
+
+// ---------------------------------------------------------------- bots
+const BOT_FREQUENCY_OPTIONS = [
+  ['off', 'Band (post nahi)'],
+  ['slow', 'Dheere (12–18 ghante)'],
+  ['normal', 'Normal (4–6 ghante)'],
+  ['fast', 'Tez (1–2 ghante)'],
+];
+function botField(labelText, input) {
+  const label = el('label', 'bot-field', labelText);
+  label.appendChild(input);
+  return label;
+}
+function botInput(value, maxLength, placeholder) {
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = value || '';
+  if (maxLength) input.maxLength = maxLength;
+  if (placeholder) input.placeholder = placeholder;
+  return input;
+}
+async function botPhotoDataUrl(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    const size = Math.min(img.naturalWidth, img.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, (img.naturalWidth - size) / 2, (img.naturalHeight - size) / 2,
+      size, size, 0, 0, 512, 512);
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally { URL.revokeObjectURL(url); }
+}
+async function loadBots() {
+  const data = await api('/api/admin/bots');
+  const list = $('bots-list');
+  list.textContent = '';
+  for (const bot of data.bots) list.appendChild(botItem(bot));
+  $('bots-empty').hidden = data.bots.length > 0;
+}
+function botItem(bot) {
+  const item = el('div', 'item bot-item');
+  const top = el('div', 'item-top');
+  top.appendChild(avatarNode(bot));
+  const main = el('div', 'item-main');
+  const name = el('div', 'item-name');
+  name.appendChild(el('span', '', bot.name || 'Bot'));
+  appendBadgeTitle(name, bot);
+  name.appendChild(el('span', `tag ${bot.enabled ? 'online' : 'dismissed'}`,
+    bot.enabled ? 'CHALU' : 'BAND'));
+  if (bot.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
+  main.appendChild(name);
+  main.appendChild(el('div', 'item-sub',
+    `@${bot.username} · ${bot.category} · ${bot.followersCount} followers`));
+  main.appendChild(el('div', 'item-sub',
+    `Kul post: ${bot.postCount} · Active status: ${bot.statusCount} · Content: ${bot.contentCount} lines (${bot.contentSource === 'custom' ? 'owner ki jodi hui' : 'library'})`));
+  main.appendChild(el('div', 'item-sub',
+    `Aakhri post: ${bot.lastPostAt ? fmtDate(bot.lastPostAt) : 'abhi nahi'} · Agli post: ${bot.nextPostAt ? fmtDate(bot.nextPostAt) : '—'}`));
+  if (bot.about) main.appendChild(el('div', 'item-body', bot.about));
+  top.appendChild(main);
+  item.appendChild(top);
+
+  // On/off + frequency + abhi post
+  const controls = el('div', 'actions bot-controls');
+  const freqSelect = document.createElement('select');
+  freqSelect.setAttribute('aria-label', 'Bot frequency');
+  for (const [value, label] of BOT_FREQUENCY_OPTIONS) {
+    const opt = document.createElement('option');
+    opt.value = value; opt.textContent = label;
+    freqSelect.appendChild(opt);
+  }
+  freqSelect.value = bot.frequency || 'normal';
+  controls.appendChild(botField('Kitni baar post kare', freqSelect));
+  controls.appendChild(actionBtn(bot.enabled ? 'Bot band karo' : 'Bot chalu karo',
+    bot.enabled ? 'warn' : 'ok', async () => {
+      const data = await api(`/api/admin/bots/${bot.id}`, {
+        method: 'PATCH',
+        body: { enabled: !bot.enabled, frequency: freqSelect.value },
+      });
+      toast(data.message);
+      await loadBots();
+    }));
+  controls.appendChild(actionBtn('Frequency save karo', 'ghost', async () => {
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'PATCH', body: { frequency: freqSelect.value },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  controls.appendChild(actionBtn('Abhi post karo', 'primary', async () => {
+    const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
+      method: 'POST', body: {},
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  controls.appendChild(actionBtn('Abhi status lagao', 'ghost', async () => {
+    const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
+      method: 'POST', body: { kind: 'status' },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  item.appendChild(controls);
+
+  // Naam / category / bio / photo
+  const edit = el('div', 'bot-edit');
+  const nameInput = botInput(bot.name, 50);
+  const catInput = botInput(bot.category, 30);
+  const bioInput = document.createElement('textarea');
+  bioInput.rows = 2; bioInput.maxLength = 140; bioInput.value = bot.about || '';
+  edit.append(botField('Naam', nameInput), botField('Category', catInput),
+    botField('Bio', bioInput));
+  const photoInput = document.createElement('input');
+  photoInput.type = 'file'; photoInput.accept = 'image/*'; photoInput.hidden = true;
+  edit.appendChild(photoInput);
+  const editActions = el('div', 'actions');
+  editActions.appendChild(actionBtn('Naam/bio save karo', 'primary', async () => {
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'PATCH',
+      body: { name: nameInput.value.trim(), category: catInput.value.trim(), about: bioInput.value.trim() },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  editActions.appendChild(actionBtn('Photo badlo', 'ghost', async () => { photoInput.click(); }));
+  editActions.appendChild(actionBtn('Photo hatao', 'ghost', async () => {
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'PATCH', body: { avatar: null },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  photoInput.addEventListener('change', async () => {
+    const file = photoInput.files && photoInput.files[0];
+    photoInput.value = '';
+    if (!file) return;
+    try {
+      const avatar = await botPhotoDataUrl(file);
+      const data = await api(`/api/admin/bots/${bot.id}`, {
+        method: 'PATCH', body: { avatar },
+      });
+      toast(data.message);
+      await loadBots();
+    } catch (e) { toast(e.message || 'Photo nahi lagi.', true); }
+  });
+  edit.appendChild(editActions);
+  item.appendChild(edit);
+
+  // Badge / title / effects
+  const badgeRow = el('div', 'bot-edit');
+  const badgeSelect = document.createElement('select');
+  for (const [value, label] of BADGE_OPTIONS) {
+    const opt = document.createElement('option');
+    opt.value = value; opt.textContent = label;
+    badgeSelect.appendChild(opt);
+  }
+  badgeSelect.value = badgeKindOf(bot);
+  const titleInput = botInput(bot.title || 'Bot', 40, 'Jaise: Bot, Creator, VIP');
+  badgeRow.append(botField('Badge', badgeSelect), botField('Title', titleInput));
+  const effectSelects = {};
+  for (const [key, label] of [['frame', 'Frame'], ['name', 'Naam rang'],
+    ['bg', 'Background'], ['badgeAnim', 'Badge animation']]) {
+    const select = document.createElement('select');
+    const none = document.createElement('option');
+    none.value = 'none'; none.textContent = 'Koi nahi';
+    select.appendChild(none);
+    select.dataset.effectKey = key;
+    effectSelects[key] = select;
+    badgeRow.appendChild(botField(label, select));
+  }
+  loadEffectTemplates().then((templates) => {
+    const byKey = {
+      frame: templates.frames, name: templates.nameEffects,
+      bg: templates.backgrounds, badgeAnim: templates.badgeAnims,
+    };
+    for (const [key, select] of Object.entries(effectSelects)) {
+      for (const t of byKey[key] || []) {
+        const opt = document.createElement('option');
+        opt.value = t.id; opt.textContent = t.label;
+        select.appendChild(opt);
+      }
+      const current = (bot.effects && bot.effects[key]) || 'none';
+      select.value = [...select.options].some((o) => o.value === current) ? current : 'none';
+    }
+  }).catch(() => {});
+  const badgeActions = el('div', 'actions');
+  badgeActions.appendChild(actionBtn('Badge/title/effect save karo', 'primary', async () => {
+    const effects = {};
+    for (const [key, select] of Object.entries(effectSelects)) effects[key] = select.value;
+    const data = await api(`/api/admin/users/${bot.id}`, {
+      method: 'PATCH',
+      body: { badge: badgeSelect.value, title: titleInput.value.trim() || null, effects },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  badgeRow.appendChild(badgeActions);
+  item.appendChild(badgeRow);
+
+  // Content lines + posts (khulne par load)
+  const detail = el('div', 'bot-detail');
+  detail.hidden = true;
+  const detailActions = el('div', 'actions');
+  detailActions.appendChild(actionBtn('Content aur post dekho', 'ghost', async () => {
+    if (!detail.hidden) { detail.hidden = true; return; }
+    detail.textContent = 'Load ho raha hai…';
+    detail.hidden = false;
+    const [content, postsData] = await Promise.all([
+      api(`/api/admin/bots/${bot.id}/content`),
+      api(`/api/admin/bots/${bot.id}/posts?limit=30`),
+    ]);
+    detail.textContent = '';
+    detail.appendChild(el('h4', '', `Content lines (${content.source === 'custom' ? 'owner ki' : 'library'})`));
+    const linesBox = el('div', 'bot-lines');
+    for (const line of content.lines) {
+      const row = el('div', 'bot-line');
+      row.appendChild(el('span', '', line.body));
+      if (line.id) {
+        row.appendChild(actionBtn('Hatao', 'danger', async () => {
+          const data = await api(`/api/admin/bots/${bot.id}/content/${line.id}`, { method: 'DELETE' });
+          toast(data.message);
+          await loadBots();
+        }));
+      }
+      linesBox.appendChild(row);
+    }
+    detail.appendChild(linesBox);
+    const addBox = document.createElement('textarea');
+    addBox.rows = 3;
+    addBox.placeholder = 'Nayi content line likho — har line ek post/status. Jodte hi bot yahi lines use karega.';
+    detail.appendChild(addBox);
+    detail.appendChild(actionBtn('Content lines jodo', 'primary', async () => {
+      const data = await api(`/api/admin/bots/${bot.id}/content`, {
+        method: 'POST', body: { lines: addBox.value },
+      });
+      toast(data.message);
+      await loadBots();
+    }));
+    detail.appendChild(el('h4', '', 'Bot ki post'));
+    if (!postsData.posts.length) detail.appendChild(el('p', 'muted small', 'Abhi koi post nahi hai.'));
+    for (const post of postsData.posts) {
+      const row = el('div', 'bot-line');
+      row.appendChild(el('span', '',
+        `${fmtDate(post.createdAt)} · ${String(post.caption || '').slice(0, 140)} · ${post.likeCount} like`));
+      row.appendChild(actionBtn('Post delete', 'danger', async () => {
+        if (!confirm('Ye bot post delete kar dein?')) return;
+        const data = await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
+        toast(data.message || 'Post delete ho gayi.');
+        await loadBots();
+      }));
+      detail.appendChild(row);
+    }
+    if (postsData.statuses.length) {
+      detail.appendChild(el('h4', '', 'Bot ke status'));
+      for (const st of postsData.statuses) {
+        detail.appendChild(el('div', 'bot-line',
+          `${fmtDate(st.createdAt)} · ${String(st.body || '').slice(0, 140)}`));
+      }
+    }
+  }));
+  detailActions.appendChild(actionBtn(
+    bot.suspended ? 'Suspend hatao' : 'Suspend karo', bot.suspended ? 'ok' : 'warn',
+    async () => {
+      const data = await api(`/api/admin/users/${bot.id}`, {
+        method: 'PATCH', body: { suspended: !bot.suspended },
+      });
+      toast(data.message);
+      await loadBots();
+    }));
+  detailActions.appendChild(actionBtn('Bot band karo, post rakho', 'warn', async () => {
+    if (!confirm(`@${bot.username} band (retire) kar dein? Purani post feed me dikhti rahengi, nayi post nahi aayegi.`)) return;
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'DELETE', body: { keepPosts: true },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  detailActions.appendChild(actionBtn('Bot + post delete karo', 'danger', async () => {
+    if (!confirm(`@${bot.username} aur uski saari post hamesha ke liye delete kar dein?`)) return;
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'DELETE', body: { keepPosts: false },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
+  item.append(detailActions, detail);
+  return item;
+}
+$('btn-create-bot').addEventListener('click', async () => {
+  const btn = $('btn-create-bot');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/bots', {
+      method: 'POST',
+      body: {
+        name: $('bot-new-name').value.trim(),
+        username: $('bot-new-username').value.trim(),
+        category: $('bot-new-category').value.trim() || 'custom',
+        about: $('bot-new-about').value.trim(),
+        frequency: $('bot-new-frequency').value,
+        lines: $('bot-new-lines').value,
+      },
+    });
+    toast(data.message);
+    $('bot-new-name').value = '';
+    $('bot-new-username').value = '';
+    $('bot-new-about').value = '';
+    $('bot-new-lines').value = '';
+    await loadBots();
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+});
+$('btn-refresh-bots').addEventListener('click', () => {
+  loadBots().then(() => toast('Bots refresh ho gaye.')).catch((e) => toast(e.message, true));
+});
+
 // ---------------------------------------------------------------- tabs + boot
 const LOADERS = {
   dashboard: async () => { await loadStats(); loadAnalytics(); },
-  users: loadUsers, effects: loadEffectsAdmin, posts: loadPosts, moderation: () => loadModeration(),
+  users: loadUsers, effects: loadEffectsAdmin, bots: loadBots, posts: loadPosts, moderation: () => loadModeration(),
   settings: loadSettings, reports: loadReports,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };

@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221l">
+<link rel="stylesheet" href="/style.css?v=20261221m">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -355,9 +355,17 @@
         <button id="btn-cancel-voice" class="btn ghost small-btn" type="button">Radd</button>
         <button id="btn-send-voice" class="btn primary small-btn" type="button">Bhejo</button>
       </div>
+      <div id="chat-file-preview" class="chat-file-preview" hidden>
+        <span class="icon" data-icon="file"></span>
+        <span id="chat-file-preview-text" class="chat-file-preview-text"></span>
+        <span id="chat-file-progress" class="chat-file-progress" hidden><span id="chat-file-progress-fill"></span></span>
+        <button id="btn-cancel-chat-file" class="icon-btn" type="button" aria-label="File radd karo"><span class="icon" data-icon="close"></span></button>
+      </div>
       <input id="chat-photo-file" type="file" accept="image/*" hidden>
+      <input id="chat-attach-file" type="file" hidden>
       <form id="composer" class="composer">
         <button id="btn-attach-photo" class="icon-btn composer-tool" type="button" aria-label="Photo bhejo" title="Photo bhejo"><span class="icon" data-icon="image"></span></button>
+        <button id="btn-attach-file" class="icon-btn composer-tool" type="button" aria-label="File bhejo" title="File bhejo (PDF, doc, zip, APK…)"><span class="icon" data-icon="file"></span></button>
         <input id="composer-input" type="text" placeholder="Message likho" autocomplete="off" maxlength="4000">
         <button id="btn-voice-note" class="icon-btn composer-tool" type="button" aria-label="Voice note record karo" title="Voice note"><span class="icon" data-icon="mic"></span></button>
         <button type="submit" class="btn primary send-btn" aria-label="Bhejo"><span class="icon" data-icon="send"></span></button>
@@ -605,6 +613,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221l"></script>
+<script src="/app.js?v=20261221m"></script>
 </body>
 </html>

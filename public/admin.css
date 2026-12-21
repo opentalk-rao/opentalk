@@ -345,3 +345,21 @@ html[data-theme="dark"] .title-pill.title-golden, html[data-theme="dark"] .title
   .avatar[class*="effect-frame-"], .avatar[class*="effect-frame-"]::after,
   .user-badge[class*="effect-badge-anim-"], .effect-badge-sample[class*="effect-badge-anim-"] { animation: none !important; }
 }
+
+/* ---- bots page ---- */
+.bot-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+.bot-field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 650; min-width: 0; }
+.bot-field input, .bot-field select, .bot-field textarea { width: 100%; min-width: 0; }
+.bot-edit .actions { grid-column: 1 / -1; margin-top: 0; }
+.bot-controls { align-items: end; }
+.bot-detail { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.bot-detail h4 { margin: 14px 0 8px; font-size: 14.5px; }
+.bot-detail textarea { width: 100%; margin: 8px 0; }
+.bot-lines { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
+.bot-line {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 10px; font-size: 13.5px;
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.bot-line > span { flex: 1; min-width: 0; }
+.bot-line .btn { flex: 0 0 auto; }
