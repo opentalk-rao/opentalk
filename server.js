@@ -732,7 +732,7 @@ function setSetting(key, value) {
 // sirf bot ka hisaab/record hat-ta hai. Bot dobara banne ke saare
 // raste (seed, factory, scheduler, citizen engine, link-bot discovery)
 // band hain, isliye restart/deploy par bot wapas nahi aayega.
-const BOTS_DELETED_MESSAGE = 'Saare bot delete ho gaye hain — naya bot banana band hai.';
+const BOTS_DELETED_MESSAGE = 'All bots have been deleted — creating new bots is turned off.';
 function purgeAllBots() {
   ensureInstagramBotTables();
   const bots = db.prepare(
@@ -790,7 +790,7 @@ function purgeAllBots() {
     setSetting('lifeverse_engine_enabled', '0');
     setSetting('bots_deleted_by_rao_20261222', '1');
     setSetting('ig_link_bot_last_message',
-      '🗑️ Saare Instagram Link Bot delete ho gaye hain. Feed ki reel dikhti rahengi; queue ki reel admin panel se haath se lagayi ja sakti hai.');
+      '🗑️ All Instagram Link Bots have been deleted. Reels in the feed will stay visible; queued reels can be added by hand from the admin panel.');
     setSetting('ig_link_bot_last_error', '');
     db.exec('COMMIT');
   } catch (e) {
@@ -946,20 +946,20 @@ function grantedEffectsOf(u) {
 // {frame,name,bg,badgeAnim} partial input check karo. Galat id = 400.
 function parseEffectsInput(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    return { ok: false, error: 'Effects sahi format me bhejo.' };
+    return { ok: false, error: 'Send effects in the correct format.' };
   }
   const effects = {};
   for (const [key, value] of Object.entries(input)) {
     if (!Object.prototype.hasOwnProperty.call(EFFECT_SLOT_TEMPLATES, key)) {
-      return { ok: false, error: `"${key}" naam ka effect slot nahi hai. frame, name, bg ya badgeAnim bhejo.` };
+      return { ok: false, error: `"${key}" is not an effect slot name. Send frame, name, bg or badgeAnim.` };
     }
     if (value === null) { effects[key] = 'none'; continue; }
     if (typeof value !== 'string') {
-      return { ok: false, error: 'Effect ki value text me bhejo.' };
+      return { ok: false, error: 'Send the effect value as text.' };
     }
     const id = value.trim().toLowerCase();
     if (id !== 'none' && !EFFECT_SLOT_TEMPLATES[key].some((t) => t.id === id)) {
-      return { ok: false, error: `"${id}" is slot ke liye sahi effect nahi hai.` };
+      return { ok: false, error: `"${id}" is not a valid effect for this slot.` };
     }
     effects[key] = id;
   }
@@ -967,19 +967,19 @@ function parseEffectsInput(input) {
 }
 function parseGrantedEffectsInput(input) {
   if (!Array.isArray(input)) {
-    return { ok: false, error: 'grantedEffects list me bhejo.' };
+    return { ok: false, error: 'Send grantedEffects as a list.' };
   }
   if (input.length > 100) {
-    return { ok: false, error: 'grantedEffects list bahut lambi hai.' };
+    return { ok: false, error: 'The grantedEffects list is too long.' };
   }
   const grantedEffects = [];
   for (const item of input) {
     if (typeof item !== 'string') {
-      return { ok: false, error: 'grantedEffects me sirf effect id bhejo.' };
+      return { ok: false, error: 'Send only effect ids in grantedEffects.' };
     }
     const id = item.trim().toLowerCase();
     if (!ALL_EFFECT_IDS.has(id)) {
-      return { ok: false, error: `"${id}" naam ka effect template nahi hai.` };
+      return { ok: false, error: `"${id}" is not an effect template name.` };
     }
     if (!grantedEffects.includes(id)) grantedEffects.push(id);
   }
@@ -1088,8 +1088,8 @@ async function sendOtpEmail(email, code) {
     return { ok: true };
   }
   const subject = 'OpenTalk login code';
-  const text = `OpenTalk login code: ${code}\n\nYe code 5 minute me expire ho jayega. Kisi ke saath share mat karo.\nAgar tumne ye code nahi manga, to is email ko ignore karo.`;
-  const html = `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">OpenTalk</h2><p>Tumhara login code hai:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>Ye code 5 minute me expire ho jayega. Kisi ke saath share mat karo.</p></div>`;
+  const text = `OpenTalk login code: ${code}\n\nThis code will expire in 5 minutes. Do not share it with anyone.\nIf you did not ask for this code, ignore this email.`;
+  const html = `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">OpenTalk</h2><p>Your login code is:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code will expire in 5 minutes. Do not share it with anyone.</p></div>`;
   // Brevo key lagi ho to wahi pehle — bina domain sabke email par OTP jayega.
   const brevoKey = getBrevoKey();
   if (brevoKey) {
@@ -1097,14 +1097,14 @@ async function sendOtpEmail(email, code) {
     try {
       resp = await sendViaBrevo(brevoKey, { to: email, subject, text, html });
     } catch {
-      return { ok: false, status: 502, error: 'Email service se connect nahi ho paya. Thodi der baad try karo.' };
+      return { ok: false, status: 502, error: 'Could not connect to the email service. Please try again in a little while.' };
     }
     if (resp.ok) return { ok: true };
-    return { ok: false, status: 502, error: 'Code email nahi ja paya. Thodi der baad dobara try karo.' };
+    return { ok: false, status: 502, error: 'The code email could not be sent. Please try again in a little while.' };
   }
   const resendKey = getResendKey();
   if (!resendKey) {
-    return { ok: false, status: 503, error: 'OTP setup baaki hai. Server par email key set nahi hai.' };
+    return { ok: false, status: 503, error: 'OTP setup is not done yet. The email key is not set on the server.' };
   }
   let resp;
   try {
@@ -1124,7 +1124,7 @@ async function sendOtpEmail(email, code) {
       }),
     });
   } catch {
-    return { ok: false, status: 502, error: 'Email service se connect nahi ho paya. Thodi der baad try karo.' };
+    return { ok: false, status: 502, error: 'Could not connect to the email service. Please try again in a little while.' };
   }
   if (resp.ok) return { ok: true };
   let detail = '';
@@ -1134,8 +1134,8 @@ async function sendOtpEmail(email, code) {
     ok: false,
     status: 502,
     error: domainIssue
-      ? 'Abhi OTP sirf app owner ke email par ja sakta hai. Domain setup ke baad sabke email par jayega.'
-      : 'Code email nahi ja paya. Thodi der baad dobara try karo.',
+      ? 'Right now OTP can only go to the app owner email. After domain setup it will go to everyone.'
+      : 'The code email could not be sent. Please try again in a little while.',
   };
 }
 
@@ -1203,16 +1203,16 @@ function emitPresence(userId) {
 
 function requireAuth(req, res, next) {
   const user = userFromRequest(req);
-  if (!user) return res.status(401).json({ ok: false, error: 'Pehle login karo.' });
+  if (!user) return res.status(401).json({ ok: false, error: 'Please log in first.' });
   if (user.suspended && !isAdminUser(user)) {
-    return res.status(403).json({ ok: false, code: 'suspended', error: 'Tumhara account admin ne band (suspend) kar diya hai. Galti lagti hai to support se sampark karo.' });
+    return res.status(403).json({ ok: false, code: 'suspended', error: 'Your account has been suspended by the admin. If this looks like a mistake, contact support.' });
   }
   req.user = user;
   next();
 }
 function requireAdmin(req, res, next) {
   if (!isAdminUser(req.user)) {
-    return res.status(403).json({ ok: false, code: 'not_admin', error: 'Admin access nahi hai. Ye panel sirf app owner ke liye hai.' });
+    return res.status(403).json({ ok: false, code: 'not_admin', error: 'No admin access. This panel is only for the app owner.' });
   }
   next();
 }
@@ -1226,7 +1226,7 @@ function auditAdmin(req, action, targetType, targetId, detail) {
 }
 function requireProfile(req, res, next) {
   if (!req.user.name || !req.user.username) {
-    return res.status(403).json({ ok: false, error: 'Pehle naam aur @username banao.', code: 'profile_incomplete' });
+    return res.status(403).json({ ok: false, error: 'First set your name and @username.', code: 'profile_incomplete' });
   }
   next();
 }
@@ -1234,21 +1234,21 @@ function requireProfile(req, res, next) {
 const limiterMax = (prodMax) => (NODE_ENV === 'test' ? 10000 : prodMax);
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: limiterMax(30), standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut zyada try ho gaya. Thodi der ruk kar try karo.' },
+  message: { ok: false, error: 'Too many tries. Please wait a little and try again.' },
 });
 const otpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: limiterMax(10), standardHeaders: true, legacyHeaders: false,
   keyGenerator: (req) => `${req.ip}:${cleanEmail(req.body && req.body.email) || '?'}`,
-  message: { ok: false, error: 'Bahut zyada code mange gaye. Thodi der ruk kar try karo.' },
+  message: { ok: false, error: 'Too many codes requested. Please wait a little and try again.' },
 });
 const writeLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: limiterMax(600), standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
+  message: { ok: false, error: 'That is too fast. Please wait a little and try again.' },
 });
 // Guest (bina login) sirf public Shorts/Instagram list dekh sakta hai.
 const guestFeedLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: limiterMax(300), standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
+  message: { ok: false, error: 'That is too fast. Please wait a little and try again.' },
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
@@ -1269,7 +1269,7 @@ app.get('/api/site-status', (req, res) => {
 // Setup ho jane ke baad ye rasta hamesha ke liye band ho jata hai.
 const setupLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut zyada try ho gaya. Thodi der ruk kar try karo.' },
+  message: { ok: false, error: 'Too many tries. Please wait a little and try again.' },
 });
 let setupFails = 0;
 let setupLockedUntil = 0;
@@ -1286,12 +1286,12 @@ app.get('/api/admin/setup-status', (req, res) => {
 
 app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
   if (getSetting('setup_done') === '1') {
-    return res.status(410).json({ ok: false, error: 'Setup pehle hi ho chuka hai, ye rasta band hai.' });
+    return res.status(410).json({ ok: false, error: 'Setup is already done, this page is closed.' });
   }
   const t = now();
   if (t < setupLockedUntil) {
     const waitMin = Math.ceil((setupLockedUntil - t) / 60000);
-    return res.status(429).json({ ok: false, error: `Galat code ki wajah se setup band hai. ${waitMin} minute baad try karo.` });
+    return res.status(429).json({ ok: false, error: `Setup is locked because of wrong codes. Try again in ${waitMin} minutes.` });
   }
   const setupCode = String((req.body && req.body.setupCode) || '').trim();
   const apiKey = String((req.body && req.body.apiKey) || '').trim();
@@ -1303,12 +1303,12 @@ app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
     if (setupFails >= 5) {
       setupLockedUntil = t + 15 * 60 * 1000;
       setupFails = 0;
-      return res.status(429).json({ ok: false, error: '5 baar galat code daala. Setup 15 minute ke liye band hai.' });
+      return res.status(429).json({ ok: false, error: 'Wrong code entered 5 times. Setup is locked for 15 minutes.' });
     }
-    return res.status(401).json({ ok: false, error: 'Setup code galat hai. Dhyaan se dobara daalo.' });
+    return res.status(401).json({ ok: false, error: 'The setup code is wrong. Enter it again carefully.' });
   }
   if (!/^re_[A-Za-z0-9_-]{10,200}$/.test(apiKey)) {
-    return res.status(400).json({ ok: false, error: 'Ye Resend key jaisi nahi lag rahi. Key "re_" se shuru hoti hai, poori key copy karke daalo.' });
+    return res.status(400).json({ ok: false, error: 'This does not look like a Resend key. The key starts with "re_", copy and paste the full key.' });
   }
   // Key save karne se pehle Resend se test karo ki key asal me chalti hai.
   if (!(MAILER === 'stub' && NODE_ENV === 'test')) {
@@ -1322,24 +1322,24 @@ app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
           from: OTP_FROM,
           to: [SUPPORT_EMAIL],
           subject: 'OpenTalk setup test',
-          text: 'Badhaai ho! OpenTalk website me email key lag gayi hai. Ab login par OTP aayega.',
+          text: 'Congratulations! The email key is set on the OpenTalk website. OTP will now arrive at login.',
         }),
       });
     } catch {
-      return res.status(502).json({ ok: false, error: 'Resend se connect nahi ho paya. Internet check karke dobara try karo, key save nahi hui hai.' });
+      return res.status(502).json({ ok: false, error: 'Could not connect to Resend. Check the internet and try again, the key was not saved.' });
     }
     if (resp.status === 401) {
-      return res.status(400).json({ ok: false, error: 'Resend ne ye key nahi maani (401). Resend site se nayi key bana kar daalo, key save nahi hui hai.' });
+      return res.status(400).json({ ok: false, error: 'Resend did not accept this key (401). Make a new key on the Resend site and enter it, the key was not saved.' });
     }
     // 403 = sending-only (restricted) key: domains nahi dekh sakti, lekin email bhej sakti hai — ye sahi key hai.
     if (!resp.ok && resp.status !== 403) {
-      return res.status(502).json({ ok: false, error: 'Resend se jawab theek nahi aaya. Thodi der baad dobara try karo, key save nahi hui hai.' });
+      return res.status(502).json({ ok: false, error: 'Resend did not reply properly. Try again in a little while, the key was not saved.' });
     }
   }
   setSetting('resend_api_key', apiKey);
   setSetting('setup_done', '1');
   setupFails = 0;
-  res.json({ ok: true, message: 'Ho gaya! Email key lag gayi hai. Ab login page par apna email daalkar OTP test karo.' });
+  res.json({ ok: true, message: 'Done! The email key is set. Now test OTP by entering your email on the login page.' });
 });
 
 // Brevo setup: Resend setup ho chuka ho tab bhi ye alag one-time code se chalega.
@@ -1347,12 +1347,12 @@ let brevoSetupFails = 0;
 let brevoSetupLockedUntil = 0;
 app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
   if (getSetting('brevo_setup_done') === '1') {
-    return res.status(410).json({ ok: false, error: 'Brevo setup pehle hi ho chuka hai, ye rasta band hai.' });
+    return res.status(410).json({ ok: false, error: 'Brevo setup is already done, this page is closed.' });
   }
   const t = now();
   if (t < brevoSetupLockedUntil) {
     const waitMin = Math.ceil((brevoSetupLockedUntil - t) / 60000);
-    return res.status(429).json({ ok: false, error: `Galat code ki wajah se setup band hai. ${waitMin} minute baad try karo.` });
+    return res.status(429).json({ ok: false, error: `Setup is locked because of wrong codes. Try again in ${waitMin} minutes.` });
   }
   const setupCode = String((req.body && req.body.setupCode) || '').trim();
   const apiKey = String((req.body && req.body.apiKey) || '').trim();
@@ -1364,12 +1364,12 @@ app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
     if (brevoSetupFails >= 5) {
       brevoSetupLockedUntil = t + 15 * 60 * 1000;
       brevoSetupFails = 0;
-      return res.status(429).json({ ok: false, error: '5 baar galat code daala. Setup 15 minute ke liye band hai.' });
+      return res.status(429).json({ ok: false, error: 'Wrong code entered 5 times. Setup is locked for 15 minutes.' });
     }
-    return res.status(401).json({ ok: false, error: 'Setup code galat hai. Dhyaan se dobara daalo.' });
+    return res.status(401).json({ ok: false, error: 'The setup code is wrong. Enter it again carefully.' });
   }
   if (!/^xkeysib-[A-Za-z0-9_-]{10,200}$/.test(apiKey)) {
-    return res.status(400).json({ ok: false, error: 'Ye Brevo key jaisi nahi lag rahi. Key "xkeysib-" se shuru hoti hai, poori key copy karke daalo.' });
+    return res.status(400).json({ ok: false, error: 'This does not look like a Brevo key. The key starts with "xkeysib-", copy and paste the full key.' });
   }
   // Key save karne se pehle asli test email bhejo.
   if (!(MAILER === 'stub' && NODE_ENV === 'test')) {
@@ -1378,22 +1378,22 @@ app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
       resp = await sendViaBrevo(apiKey, {
         to: SUPPORT_EMAIL,
         subject: 'OpenTalk setup test',
-        text: 'Badhaai ho! OpenTalk website me Brevo key lag gayi hai. Ab sabke email par OTP jayega.',
+        text: 'Congratulations! The Brevo key is set on the OpenTalk website. OTP will now go to everyone by email.',
       });
     } catch {
-      return res.status(502).json({ ok: false, error: 'Brevo se connect nahi ho paya. Internet check karke dobara try karo, key save nahi hui hai.' });
+      return res.status(502).json({ ok: false, error: 'Could not connect to Brevo. Check the internet and try again, the key was not saved.' });
     }
     if (resp.status === 401 || resp.status === 403) {
-      return res.status(400).json({ ok: false, error: `Brevo ne ye key nahi maani (${resp.status}). Brevo site se sahi API key bana kar daalo, key save nahi hui hai.` });
+      return res.status(400).json({ ok: false, error: `Brevo did not accept this key (${resp.status}). Make the correct API key on the Brevo site and enter it, the key was not saved.` });
     }
     if (!resp.ok) {
-      return res.status(502).json({ ok: false, error: `Brevo se test email nahi gaya (${resp.status}). Sender email Brevo me verified hai ya nahi check karo, key save nahi hui hai.` });
+      return res.status(502).json({ ok: false, error: `The test email could not be sent through Brevo (${resp.status}). Check whether the sender email is verified in Brevo, the key was not saved.` });
     }
   }
   setSetting('brevo_api_key', apiKey);
   setSetting('brevo_setup_done', '1');
   brevoSetupFails = 0;
-  res.json({ ok: true, message: 'Ho gaya! Brevo key lag gayi hai. Ab sabke email par OTP jayega. Login page par test karo.' });
+  res.json({ ok: true, message: 'Done! The Brevo key is set. OTP will now go to everyone by email. Test it on the login page.' });
 });
 
 // ---------------------------------------------------------------- auth
@@ -1588,16 +1588,16 @@ app.get('/auth/google/callback', authLimiter, async (req, res) => {
 
 app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
   const email = cleanEmail(req.body && req.body.email);
-  if (!email) return res.status(400).json({ ok: false, error: 'Sahi email daalo.' });
+  if (!email) return res.status(400).json({ ok: false, error: 'Enter a valid email.' });
   const botAccount = db.prepare('SELECT id FROM users WHERE email = ? AND is_bot = 1').get(email);
   if (botAccount || email.endsWith('@bots.opentalk.invalid')) {
-    return res.status(403).json({ ok: false, code: 'bot_account', error: 'Ye OpenTalk ka bot account hai. Bot se login nahi hota.' });
+    return res.status(403).json({ ok: false, code: 'bot_account', error: 'This is an OpenTalk bot account. Bots cannot log in.' });
   }
   const existing = db.prepare('SELECT * FROM otp_codes WHERE email = ?').get(email);
   const t = now();
   if (existing && t - existing.last_sent_at < OTP_COOLDOWN_MS) {
     const wait = Math.ceil((OTP_COOLDOWN_MS - (t - existing.last_sent_at)) / 1000);
-    return res.status(429).json({ ok: false, error: `Code abhi bheja hai. ${wait} second ruk kar dobara mango.`, retryAfterSeconds: wait });
+    return res.status(429).json({ ok: false, error: `A code was just sent. Wait ${wait} seconds before asking again.`, retryAfterSeconds: wait });
   }
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const salt = crypto.randomBytes(16).toString('hex');
@@ -1611,24 +1611,24 @@ app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
        salt=excluded.salt, hash=excluded.hash,
        expires_at=excluded.expires_at, attempts=0, last_sent_at=excluded.last_sent_at`
   ).run(email, salt, hash, t + OTP_TTL_MS, t);
-  res.json({ ok: true, message: 'Code tumhare email par bhej diya hai. Inbox dekho, Spam/Promotions bhi.', expiresInSeconds: 300, resendAfterSeconds: 30 });
+  res.json({ ok: true, message: 'The code has been sent to your email. Check your inbox, and Spam/Promotions too.', expiresInSeconds: 300, resendAfterSeconds: 30 });
 });
 
 app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
   const email = cleanEmail(req.body && req.body.email);
   const code = String((req.body && req.body.code) || '').replace(/\D/g, '');
   if (!email || !/^\d{6}$/.test(code)) {
-    return res.status(400).json({ ok: false, error: 'Email aur 6-digit code sahi daalo.' });
+    return res.status(400).json({ ok: false, error: 'Enter the email and 6-digit code correctly.' });
   }
   const row = db.prepare('SELECT * FROM otp_codes WHERE email = ?').get(email);
   const t = now();
-  if (!row) return res.status(400).json({ ok: false, error: 'Pehle code mango, phir daalo.' });
+  if (!row) return res.status(400).json({ ok: false, error: 'First ask for a code, then enter it.' });
   if (row.expires_at <= t) {
     db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
-    return res.status(400).json({ ok: false, error: 'Code expire ho gaya. Naya code mango.' });
+    return res.status(400).json({ ok: false, error: 'The code has expired. Ask for a new code.' });
   }
   if (row.attempts >= OTP_MAX_ATTEMPTS) {
-    return res.status(429).json({ ok: false, error: 'Bahut galat try ho gaye. Naya code mango.' });
+    return res.status(429).json({ ok: false, error: 'Too many wrong tries. Ask for a new code.' });
   }
   const hash = sha256(`${row.salt}:${code}:${SESSION_SECRET}`);
   let codeOk = crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(row.hash));
@@ -1644,32 +1644,32 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
     const left = OTP_MAX_ATTEMPTS - attempts;
     return res.status(400).json({
       ok: false,
-      error: left > 0 ? `Code galat hai. ${left} try aur bache hain.` : 'Code galat hai. Ab naya code mango.',
+      error: left > 0 ? `The code is wrong. ${left} tries left.` : 'The code is wrong. Now ask for a new code.',
       attemptsLeft: left,
     });
   }
   const existingUser = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if ((existingUser && existingUser.is_bot) || email.endsWith('@bots.opentalk.invalid')) {
     db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
-    return res.status(403).json({ ok: false, code: 'bot_account', error: 'Ye OpenTalk ka bot account hai. Bot se login nahi hota.' });
+    return res.status(403).json({ ok: false, code: 'bot_account', error: 'This is an OpenTalk bot account. Bots cannot log in.' });
   }
   const settings = siteSettings();
   if (settings.maintenanceMode && email !== ADMIN_EMAIL) {
     return res.status(403).json({
       ok: false, code: 'maintenance',
-      error: 'App abhi maintenance me hai. Thodi der baad dobara login karo.',
+      error: 'The app is under maintenance right now. Log in again in a little while.',
     });
   }
   if (!settings.registrationOpen && !existingUser && email !== ADMIN_EMAIL) {
     return res.status(403).json({
       ok: false, code: 'registration_closed',
-      error: 'Abhi naye account band hain. Baad me try karo.',
+      error: 'New accounts are closed right now. Try again later.',
     });
   }
   db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
   let user = existingUser;
   if (user && user.suspended && email !== ADMIN_EMAIL) {
-    return res.status(403).json({ ok: false, code: 'suspended', error: 'Tumhara account admin ne band (suspend) kar diya hai. Galti lagti hai to support se sampark karo.' });
+    return res.status(403).json({ ok: false, code: 'suspended', error: 'Your account has been suspended by the admin. If this looks like a mistake, contact support.' });
   }
   if (!user) {
     const info = db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?)').run(email, t);
@@ -1710,21 +1710,21 @@ app.patch('/api/me', requireAuth, (req, res) => {
   const updates = {};
   if (body.name !== undefined) {
     const name = String(body.name).trim();
-    if (name.length < 1 || name.length > 50) return res.status(400).json({ ok: false, error: 'Naam 1 se 50 akshar ka rakho.' });
+    if (name.length < 1 || name.length > 50) return res.status(400).json({ ok: false, error: 'Keep the name between 1 and 50 characters.' });
     updates.name = name;
   }
   if (body.username !== undefined) {
     const username = String(body.username).trim().toLowerCase().replace(/^@/, '');
     if (!USERNAME_RE.test(username)) {
-      return res.status(400).json({ ok: false, error: 'Username 3-20 akshar ka ho, sirf chhote akshar, number aur _ chalega.' });
+      return res.status(400).json({ ok: false, error: 'Username must be 3-20 characters, only small letters, numbers and _ are allowed.' });
     }
     const taken = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(username, req.user.id);
-    if (taken) return res.status(409).json({ ok: false, error: 'Ye @username kisi aur ne le liya hai. Dusra try karo.' });
+    if (taken) return res.status(409).json({ ok: false, error: 'This @username is already taken by someone else. Try another one.' });
     updates.username = username;
   }
   if (body.about !== undefined) {
     const about = String(body.about).trim();
-    if (about.length > 140) return res.status(400).json({ ok: false, error: 'About 140 akshar se chhota rakho.' });
+    if (about.length > 140) return res.status(400).json({ ok: false, error: 'Keep About under 140 characters.' });
     updates.about = about;
   }
   if (body.showLastSeen !== undefined) updates.show_last_seen = body.showLastSeen ? 1 : 0;
@@ -1758,7 +1758,7 @@ app.patch('/api/me/effects', requireAuth, writeLimiter, (req, res) => {
   if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
   const keys = Object.keys(parsed.effects);
   if (!keys.length) {
-    return res.status(400).json({ ok: false, error: 'Koi effect nahi chuna gaya.' });
+    return res.status(400).json({ ok: false, error: 'No effect was chosen.' });
   }
   const granted = grantedEffectsOf(req.user);
   for (const key of keys) {
@@ -1766,7 +1766,7 @@ app.patch('/api/me/effects', requireAuth, writeLimiter, (req, res) => {
     if (id !== 'none' && !granted.includes(id)) {
       return res.status(403).json({
         ok: false, code: 'effect_not_granted',
-        error: 'Ye effect tumhe owner ne nahi diya hai. Owner dega tabhi ye chalega.',
+        error: 'The owner has not given you this effect. It will work only when the owner gives it.',
       });
     }
   }
@@ -1776,7 +1776,7 @@ app.patch('/api/me/effects', requireAuth, writeLimiter, (req, res) => {
   res.json({
     ok: true, user: meUser(fresh),
     effects: effectsOf(fresh), grantedEffects: grantedEffectsOf(fresh),
-    message: 'Effect lag gaya.',
+    message: 'Effect applied.',
   });
 });
 
@@ -1786,7 +1786,7 @@ app.delete('/api/me', requireAuth, (req, res) => {
   db.prepare('DELETE FROM messages WHERE sender_id = ?').run(req.user.id);
   db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
   res.setHeader('Set-Cookie', 'ot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (IS_PROD ? '; Secure' : ''));
-  res.json({ ok: true, message: 'Tumhara account aur data delete ho gaya.' });
+  res.json({ ok: true, message: 'Your account and data have been deleted.' });
 });
 
 
@@ -1798,19 +1798,19 @@ app.post('/api/me/avatar', requireAuth, requireProfile, (req, res) => {
   if (avatar === null || avatar === '') {
     db.prepare('UPDATE users SET avatar = NULL, avatar_updated_at = ? WHERE id = ?').run(now(), req.user.id);
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-    return res.json({ ok: true, user: meUser(user), message: 'Profile photo hat gayi.' });
+    return res.json({ ok: true, user: meUser(user), message: 'Profile photo removed.' });
   }
   if (typeof avatar !== 'string') {
-    return res.status(400).json({ ok: false, error: 'Sahi photo bhejo.' });
+    return res.status(400).json({ ok: false, error: 'Send a valid photo.' });
   }
   const match = AVATAR_RE.exec(avatar.trim());
   if (!match) {
-    return res.status(400).json({ ok: false, error: 'Photo JPEG, PNG ya WebP honi chahiye.' });
+    return res.status(400).json({ ok: false, error: 'The photo must be JPEG, PNG or WebP.' });
   }
   let bytes;
   try { bytes = Buffer.from(match[2], 'base64'); } catch { bytes = null; }
   if (!bytes || bytes.length < 50 || bytes.length > 300 * 1024) {
-    return res.status(400).json({ ok: false, error: 'Photo bahut badi hai. Chhoti photo chuno.' });
+    return res.status(400).json({ ok: false, error: 'The photo is too big. Choose a smaller photo.' });
   }
   const signatures = {
     jpeg: bytes[0] === 0xff && bytes[1] === 0xd8,
@@ -1818,19 +1818,19 @@ app.post('/api/me/avatar', requireAuth, requireProfile, (req, res) => {
     webp: bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP',
   };
   if (!signatures[match[1]]) {
-    return res.status(400).json({ ok: false, error: 'Ye asal photo nahi lag rahi. Dusri photo chuno.' });
+    return res.status(400).json({ ok: false, error: 'This does not look like a real photo. Choose another photo.' });
   }
   db.prepare('UPDATE users SET avatar = ?, avatar_updated_at = ? WHERE id = ?')
     .run(`data:image/${match[1]};base64,${match[2]}`, now(), req.user.id);
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
-  res.json({ ok: true, user: meUser(user), message: 'Profile photo lag gayi.' });
+  res.json({ ok: true, user: meUser(user), message: 'Profile photo set.' });
 });
 
 app.get('/api/users/:username/avatar', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || botHiddenFromViewer(target, req.user) || !target.avatar) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
+  if (!target || botHiddenFromViewer(target, req.user) || !target.avatar) return res.status(404).json({ ok: false, error: 'Photo not found.' });
   const match = /^data:image\/(jpeg|png|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/.exec(target.avatar);
-  if (!match) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
+  if (!match) return res.status(404).json({ ok: false, error: 'Photo not found.' });
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   // Generated bot DP SVG hai; sandbox header se usme script kabhi nahi chalegi.
@@ -1841,7 +1841,7 @@ app.get('/api/users/:username/avatar', requireAuth, requireProfile, (req, res) =
 // Profile QR server par banta hai, kisi bahari QR service ko username nahi jata.
 app.get('/api/users/:username/qr.png', requireAuth, requireProfile, async (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User not found.' });
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = req.get('host');
   const profileUrl = `${proto}://${host}/?u=${encodeURIComponent(target.username)}`;
@@ -1857,7 +1857,7 @@ app.get('/api/users/:username/qr.png', requireAuth, requireProfile, async (req, 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type('image/png').send(png);
   } catch {
-    res.status(500).json({ ok: false, error: 'QR code nahi ban paya. Dobara try karo.' });
+    res.status(500).json({ ok: false, error: 'The QR code could not be made. Please try again.' });
   }
 });
 
@@ -1894,29 +1894,29 @@ function findUserByUsername(username) {
 
 app.post('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User not found.' });
   db.prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)')
     .run(req.user.id, target.id, now());
   db.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)')
     .run(req.user.id, target.id, target.id, req.user.id);
   db.prepare('DELETE FROM close_friends WHERE (owner_id=? AND friend_id=?) OR (owner_id=? AND friend_id=?)')
     .run(req.user.id, target.id, target.id, req.user.id);
-  res.json({ ok: true, message: `@${target.username} block ho gaya.` });
+  res.json({ ok: true, message: `@${target.username} has been blocked.` });
 });
 app.delete('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target) return res.status(404).json({ ok: false, error: 'User not found.' });
   db.prepare('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?').run(req.user.id, target.id);
-  res.json({ ok: true, message: `@${target.username} unblock ho gaya.` });
+  res.json({ ok: true, message: `@${target.username} has been unblocked.` });
 });
 app.post('/api/users/:username/report', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User not found.' });
   const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
-  if (!reason) return res.status(400).json({ ok: false, error: 'Report ki wajah likho.' });
+  if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the report.' });
   db.prepare('INSERT INTO reports (reporter_id, reported_id, reason, created_at) VALUES (?, ?, ?, ?)')
     .run(req.user.id, target.id, reason, now());
-  res.json({ ok: true, message: 'Report mil gayi. Dhanyavaad.' });
+  res.json({ ok: true, message: 'Report received. Thank you.' });
 });
 
 // ---------------------------------------------------------------- chats
@@ -1936,13 +1936,13 @@ function callMessageBody(m, userId) {
     return `${icon} ${label} • ${fmtCallDuration(m.call_duration)}`;
   }
   if (m.call_status === 'rejected') {
-    return isCaller ? `${icon} ${label} reject hui` : `${icon} ${label} reject ki`;
+    return isCaller ? `${icon} ${label} • Rejected` : `${icon} ${label} • You rejected it`;
   }
-  return isCaller ? `${icon} ${label} • Jawab nahi mila` : `${icon} Missed ${video ? 'video' : 'voice'} call`;
+  return isCaller ? `${icon} ${label} • No answer` : `${icon} Missed ${video ? 'video' : 'voice'} call`;
 }
 function messagePreviewBody(m, userId) {
   if (!m) return '';
-  if (m.deleted_everyone) return 'Ye message hata diya gaya';
+  if (m.deleted_everyone) return 'This message was deleted';
   if (m.type === 'call') return callMessageBody(m, userId);
   if (m.body) return m.body;
   if (m.type === 'image') return '📷 Photo';
@@ -2024,11 +2024,11 @@ app.get('/api/chats', requireAuth, requireProfile, (req, res) => {
 
 app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.body && req.body.username);
-  if (!target || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
-  if (target.id === req.user.id) return res.status(400).json({ ok: false, error: 'Khud se chat nahi ho sakti.' });
-  if (target.suspended) return res.status(403).json({ ok: false, error: 'Ye user abhi band (suspend) hai.' });
+  if (!target || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'No user with this @username was found.' });
+  if (target.id === req.user.id) return res.status(400).json({ ok: false, error: 'You cannot chat with yourself.' });
+  if (target.suspended) return res.status(403).json({ ok: false, error: 'This user is suspended right now.' });
   if (isBlockedEither(req.user.id, target.id)) {
-    return res.status(403).json({ ok: false, error: 'Is user se chat nahi ho sakti.' });
+    return res.status(403).json({ ok: false, error: 'You cannot chat with this user.' });
   }
   const existing = db.prepare(
     `SELECT c.* FROM chats c
@@ -2050,12 +2050,12 @@ app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
 
 app.post('/api/chats/group', requireAuth, requireProfile, (req, res) => {
   const name = String((req.body && req.body.name) || '').trim();
-  if (name.length < 1 || name.length > 60) return res.status(400).json({ ok: false, error: 'Group ka naam 1-60 akshar ka rakho.' });
+  if (name.length < 1 || name.length > 60) return res.status(400).json({ ok: false, error: 'Keep the group name between 1 and 60 characters.' });
   const usernames = Array.isArray(req.body && req.body.usernames) ? req.body.usernames : [];
   const members = [];
   for (const un of usernames.slice(0, 100)) {
     const u = findUserByUsername(un);
-    if (!u || botHiddenFromViewer(u, req.user)) return res.status(404).json({ ok: false, error: `@${String(un).replace(/^@/, '')} wala user nahi mila.` });
+    if (!u || botHiddenFromViewer(u, req.user)) return res.status(404).json({ ok: false, error: `@${String(un).replace(/^@/, '')} user was not found.` });
     if (u.id !== req.user.id && !members.find(m => m.id === u.id)) members.push(u);
   }
   const t = now();
@@ -2091,7 +2091,7 @@ function messageView(m, userId) {
         ? db.prepare('SELECT name FROM users WHERE id = ?').get(r.sender_id) : null;
       replyTo = {
         id: r.id,
-        body: r.deleted_everyone ? 'Ye message hata diya gaya' : messagePreviewBody(r, userId),
+        body: r.deleted_everyone ? 'This message was deleted' : messagePreviewBody(r, userId),
         senderName: rs ? rs.name : 'Deleted user',
         type: r.type || 'text',
       };
@@ -2116,7 +2116,7 @@ function messageView(m, userId) {
     callKind: m.call_kind || null,
     callStatus: m.call_status || null,
     callDuration: m.call_duration || 0,
-    body: deleted ? 'Ye message hata diya gaya'
+    body: deleted ? 'This message was deleted'
       : (m.type === 'call' ? callMessageBody(m, userId) : m.body),
     caption: deleted ? '' : (m.body || ''),
     mediaUrl: !deleted && m.media_path ? `/api/messages/${m.id}/media` : null,
@@ -2139,13 +2139,13 @@ function messageView(m, userId) {
 app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
   const chatId = Number(req.params.id);
   if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Chat not found.' });
   }
   const chatRow = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
   if (chatRow && chatRow.type === 'dm' && !isAdminUser(req.user)) {
     const otherId = chatMembers(chatId).find((uid) => uid !== req.user.id);
     if (botHiddenFromViewer(otherId, req.user)) {
-      return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+      return res.status(404).json({ ok: false, error: 'Chat not found.' });
     }
   }
   const before = Number(req.query.before) || null;
@@ -2198,9 +2198,9 @@ function insertMessage(chatId, senderId, body, opts = {}) {
 function validateReplyTo(chatId, replyToId) {
   if (replyToId === undefined || replyToId === null || replyToId === '') return { ok: true, id: null };
   const id = Number(replyToId);
-  if (!Number.isInteger(id)) return { ok: false, error: 'Reply wala message sahi nahi hai.' };
+  if (!Number.isInteger(id)) return { ok: false, error: 'The message you are replying to is not valid.' };
   const r = db.prepare('SELECT id FROM messages WHERE id = ? AND chat_id = ?').get(id, chatId);
-  if (!r) return { ok: false, error: 'Reply wala message is chat me nahi mila.' };
+  if (!r) return { ok: false, error: 'The message you are replying to was not found in this chat.' };
   return { ok: true, id };
 }
 function broadcastMessage(m) {
@@ -2260,17 +2260,17 @@ function validateBody(body) {
 function canSend(chatId, userId) {
   const sender = db.prepare('SELECT suspended, email FROM users WHERE id = ?').get(userId);
   if (sender && sender.suspended && sender.email !== ADMIN_EMAIL) {
-    return { ok: false, error: 'Tumhara account band (suspend) hai, message nahi ja sakta.' };
+    return { ok: false, error: 'Your account is suspended, the message cannot be sent.' };
   }
   const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
-  if (!chat || !isMember(chatId, userId)) return { ok: false, error: 'Chat nahi mili.' };
+  if (!chat || !isMember(chatId, userId)) return { ok: false, error: 'Chat not found.' };
   if (chat.type === 'dm') {
     const other = chatMembers(chatId).find(uid => uid !== userId);
-    if (other && botHiddenFromViewer(other, userId)) return { ok: false, error: 'Chat nahi mili.' };
-    if (other && isBlockedEither(userId, other)) return { ok: false, error: 'Is user ko message nahi ja sakta.' };
+    if (other && botHiddenFromViewer(other, userId)) return { ok: false, error: 'Chat not found.' };
+    if (other && isBlockedEither(userId, other)) return { ok: false, error: 'Messages cannot be sent to this user.' };
     if (other) {
       const o = db.prepare('SELECT suspended FROM users WHERE id = ?').get(other);
-      if (o && o.suspended) return { ok: false, error: 'Ye user abhi band (suspend) hai, message nahi ja sakta.' };
+      if (o && o.suspended) return { ok: false, error: 'This user is suspended right now, the message cannot be sent.' };
     }
   }
   return { ok: true, chat };
@@ -2292,7 +2292,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
       'SELECT 1 FROM message_deletions WHERE message_id = ? AND user_id = ?').get(src.id, req.user.id);
     if (!src || src.deleted_everyone || srcHidden || !isMember(src.chat_id, req.user.id)
         || (src.sender_id && src.sender_id !== req.user.id && isBlockedEither(req.user.id, src.sender_id))) {
-      return res.status(404).json({ ok: false, error: 'Forward wala message nahi mila.' });
+      return res.status(404).json({ ok: false, error: 'The message to forward was not found.' });
     }
     opts.forwarded = true;
     if (!body) body = src.body || '';
@@ -2303,7 +2303,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
         fs.copyFileSync(path.join(CHAT_MEDIA_DIR, path.basename(src.media_path)),
           path.join(CHAT_MEDIA_DIR, copiedFile));
       } catch {
-        return res.status(404).json({ ok: false, error: 'Forward wala media nahi mila.' });
+        return res.status(404).json({ ok: false, error: 'The media to forward was not found.' });
       }
       opts.type = src.type;
       opts.mediaMime = src.media_mime;
@@ -2317,10 +2317,10 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
   }
   if (!body && !opts.mediaPath) {
     if (copiedFile) { try { fs.unlinkSync(path.join(CHAT_MEDIA_DIR, copiedFile)); } catch { /* ignore */ } }
-    return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+    return res.status(400).json({ ok: false, error: 'The message is empty or too long.' });
   }
-  if (body && body.length > 4000) return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
-  if (body && wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (body && body.length > 4000) return res.status(400).json({ ok: false, error: 'The message is empty or too long.' });
+  if (body && wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const m = insertMessage(chatId, req.user.id, body || '', opts);
   broadcastMessage(m);
   // LifeVerse: dusri taraf AI Citizen ho to saaf AI likh kar jawab aata hai.
@@ -2330,7 +2330,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
 
 app.post('/api/chats/:id/read', requireAuth, requireProfile, (req, res) => {
   const chatId = Number(req.params.id);
-  if (!isMember(chatId, req.user.id)) return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+  if (!isMember(chatId, req.user.id)) return res.status(404).json({ ok: false, error: 'Chat not found.' });
   const last = db.prepare('SELECT MAX(id) AS id FROM messages WHERE chat_id=?').get(chatId);
   const upTo = Math.min(Number(req.body && req.body.messageId) || (last.id || 0), last.id || 0);
   db.prepare('UPDATE chat_members SET last_read_message_id = MAX(last_read_message_id, ?) WHERE chat_id=? AND user_id=?')
@@ -2385,20 +2385,20 @@ function statusVisibleTo(status, userId) {
 function parseAudienceSticker(body) {
   const audience = body && body.audience !== undefined ? String(body.audience) : 'public';
   if (!['public', 'close'].includes(audience)) {
-    return { ok: false, error: 'Status audience public ya close rakho.' };
+    return { ok: false, error: 'Keep the status audience as public or close.' };
   }
   const raw = body && body.sticker;
   if (raw === undefined || raw === null) return { ok: true, audience, sticker: null };
-  if (typeof raw !== 'object') return { ok: false, error: 'Sticker sahi bhejo.' };
+  if (typeof raw !== 'object') return { ok: false, error: 'Send a valid sticker.' };
   const question = String(raw.question || '').trim();
   if (!question || question.length > 120) {
-    return { ok: false, error: 'Sticker ka sawaal 1-120 akshar ka rakho.' };
+    return { ok: false, error: 'Keep the sticker question between 1 and 120 characters.' };
   }
   if (raw.type === 'poll') {
     const optionA = String(raw.optionA || '').trim();
     const optionB = String(raw.optionB || '').trim();
     if (!optionA || optionA.length > 40 || !optionB || optionB.length > 40) {
-      return { ok: false, error: 'Poll ke dono option 1-40 akshar ke rakho.' };
+      return { ok: false, error: 'Keep both poll options between 1 and 40 characters.' };
     }
     return { ok: true, audience, sticker: { type: 'poll', question, optionA, optionB, emoji: null } };
   }
@@ -2409,7 +2409,7 @@ function parseAudienceSticker(body) {
     const emoji = String(raw.emoji || '🔥').trim().slice(0, 8) || '🔥';
     return { ok: true, audience, sticker: { type: 'slider', question, optionA: null, optionB: null, emoji } };
   }
-  return { ok: false, error: 'Sticker type poll, question ya slider rakho.' };
+  return { ok: false, error: 'Keep the sticker type as poll, question or slider.' };
 }
 function stickerView(s, userId) {
   if (!s.sticker_type) return null;
@@ -2472,8 +2472,8 @@ app.post('/api/status', requireAuth, requireProfile, writeLimiter, (req, res) =>
   const body = String((req.body && req.body.body) || '').trim();
   const parsed = parseAudienceSticker(req.body || {});
   if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
-  if ((!body && !parsed.sticker) || body.length > 280) return res.status(400).json({ ok: false, error: 'Status 1-280 akshar ka rakho.' });
-  if (wordFilterHit(body) || (parsed.sticker && wordFilterHit(parsed.sticker.question))) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if ((!body && !parsed.sticker) || body.length > 280) return res.status(400).json({ ok: false, error: 'Keep the status between 1 and 280 characters.' });
+  if (wordFilterHit(body) || (parsed.sticker && wordFilterHit(parsed.sticker.question))) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const t = now();
   const st = parsed.sticker;
   const info = db.prepare(
@@ -2491,29 +2491,29 @@ app.post('/api/status', requireAuth, requireProfile, writeLimiter, (req, res) =>
 app.post('/api/status/media', requireAuth, requireProfile, writeLimiter, (req, res) => {
   cleanupExpiredStatuses();
   const caption = String((req.body && req.body.caption) || '').trim();
-  if (caption.length > 280) return res.status(400).json({ ok: false, error: 'Caption 280 akshar se chhota rakho.' });
+  if (caption.length > 280) return res.status(400).json({ ok: false, error: 'Keep the caption under 280 characters.' });
   const parsed = parseAudienceSticker(req.body || {});
   if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
-  if (wordFilterHit(caption) || (parsed.sticker && wordFilterHit(parsed.sticker.question))) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (wordFilterHit(caption) || (parsed.sticker && wordFilterHit(parsed.sticker.question))) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const dataUrl = String((req.body && req.body.media) || '');
   const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
   if (!match || !STATUS_MEDIA_TYPES[match[1]]) {
-    return res.status(400).json({ ok: false, error: 'Status me sirf photo (JPEG/PNG/WebP) ya video (MP4/WebM/MOV) chalega.' });
+    return res.status(400).json({ ok: false, error: 'Only a photo (JPEG/PNG/WebP) or video (MP4/WebM/MOV) works in status.' });
   }
   const mime = match[1];
   const meta = STATUS_MEDIA_TYPES[mime];
   let bytes;
   try { bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64'); } catch { bytes = null; }
   if (!bytes || bytes.length < 50) {
-    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dusri photo/video chuno.' });
+    return res.status(400).json({ ok: false, error: 'This file does not look right. Choose another photo/video.' });
   }
   const maxBytes = meta.type === 'video' ? STATUS_VIDEO_MAX : STATUS_IMAGE_MAX;
   if (bytes.length > maxBytes) {
     return res.status(413).json({
       ok: false,
       error: meta.type === 'video'
-        ? 'Video bahut bada hai. 10 MB se chhota, 30 second tak ka video chuno.'
-        : 'Photo bahut badi hai. 2 MB se chhoti photo chuno.',
+        ? 'The video is too big. Choose a video under 10 MB and up to 30 seconds.'
+        : 'The photo is too big. Choose a photo under 2 MB.',
     });
   }
   const signatures = {
@@ -2525,14 +2525,14 @@ app.post('/api/status/media', requireAuth, requireProfile, writeLimiter, (req, r
     'video/webm': bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3,
   };
   if (!signatures[mime]) {
-    return res.status(400).json({ ok: false, error: 'Ye asal photo/video nahi lag raha. Dusri file chuno.' });
+    return res.status(400).json({ ok: false, error: 'This does not look like a real photo/video. Choose another file.' });
   }
   let duration = null;
   if (meta.type === 'video') {
     duration = Number(req.body && req.body.durationSeconds);
     if (!Number.isFinite(duration) || duration <= 0) duration = null;
     if (duration !== null && duration > STATUS_VIDEO_MAX_SECONDS + 0.5) {
-      return res.status(400).json({ ok: false, error: 'Video 30 second se lamba hai. Chhota video chuno.' });
+      return res.status(400).json({ ok: false, error: 'The video is longer than 30 seconds. Choose a shorter video.' });
     }
   }
   const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
@@ -2540,7 +2540,7 @@ app.post('/api/status/media', requireAuth, requireProfile, writeLimiter, (req, r
   try {
     fs.writeFileSync(filePath, bytes);
   } catch {
-    return res.status(500).json({ ok: false, error: 'Status save nahi ho paya. Dobara try karo.' });
+    return res.status(500).json({ ok: false, error: 'The status could not be saved. Please try again.' });
   }
   const t = now();
   try {
@@ -2556,7 +2556,7 @@ app.post('/api/status/media', requireAuth, requireProfile, writeLimiter, (req, r
       st ? st.optionA : null, st ? st.optionB : null, st ? st.emoji : null,
       t, t + STATUS_TTL_MS);
     const row = getStatusRow(Number(info.lastInsertRowid));
-    res.json({ ok: true, status: statusView(row, req.user.id), message: 'Status lag gaya.' });
+    res.json({ ok: true, status: statusView(row, req.user.id), message: 'Status posted.' });
   } catch (e) {
     try { fs.unlinkSync(filePath); } catch { /* ignore */ }
     throw e;
@@ -2587,10 +2587,10 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
 app.get('/api/statuses/:id/media', requireAuth, requireProfile, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || !row.media_path || !statusVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   const filePath = path.join(STATUS_MEDIA_DIR, path.basename(row.media_path));
-  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Status media nahi mila.' });
+  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Status media not found.' });
   res.setHeader('Cache-Control', 'private, max-age=3600');
   res.setHeader('Content-Disposition', 'inline');
   res.type(row.media_mime || 'application/octet-stream');
@@ -2599,7 +2599,7 @@ app.get('/api/statuses/:id/media', requireAuth, requireProfile, (req, res) => {
 app.post('/api/statuses/:id/view', requireAuth, requireProfile, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || !statusVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   if (row.user_id !== req.user.id) {
     db.prepare(
@@ -2612,14 +2612,14 @@ app.post('/api/statuses/:id/view', requireAuth, requireProfile, (req, res) => {
 app.post('/api/statuses/:id/reply', requireAuth, requireProfile, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || row.user_id === req.user.id || !statusVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   const text = validateBody(req.body && req.body.body);
-  if (!text) return res.status(400).json({ ok: false, error: 'Reply khaali ya bahut lamba hai.' });
-  if (wordFilterHit(text)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (!text) return res.status(400).json({ ok: false, error: 'The reply is empty or too long.' });
+  if (wordFilterHit(text)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const label = row.type === 'image' ? 'photo status' : row.type === 'video' ? 'video status' : 'status';
   const quoted = row.body ? ` "${row.body.slice(0, 120)}"` : '';
-  const body = validateBody(`Status par reply (${label}${quoted}): ${text}`);
+  const body = validateBody(`Reply to status (${label}${quoted}): ${text}`);
   const chat = findOrCreateDm(req.user.id, row.user_id);
   const m = insertMessage(chat.id, req.user.id, body);
   broadcastMessage(m);
@@ -2634,11 +2634,11 @@ app.post('/api/statuses/:id/reply', requireAuth, requireProfile, (req, res) => {
 app.delete('/api/statuses/:id', requireAuth, requireProfile, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || row.user_id !== req.user.id) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   deleteStatusFile(row);
   db.prepare('DELETE FROM statuses WHERE id = ?').run(row.id);
-  res.json({ ok: true, message: 'Status hat gaya.' });
+  res.json({ ok: true, message: 'Status removed.' });
 });
 
 // ---------------------------------------------------------------- calls
@@ -2683,11 +2683,11 @@ const POST_VIDEO_MAX = 20 * 1024 * 1024;
 const POST_VIDEO_MAX_SECONDS = 60;
 const postLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, max: limiterMax(60), standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut zyada post ho gaya. Ek ghante baad try karo.' },
+  message: { ok: false, error: 'Too many posts. Try again after one hour.' },
 });
 const socialLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: limiterMax(300), standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
+  message: { ok: false, error: 'That is too fast. Please wait a little and try again.' },
 });
 function notify(userId, actorId, type, postId, commentId, body, channelId, channelPostId, reelId, reelCommentId) {
   if (!userId || userId === actorId) return;
@@ -2723,7 +2723,7 @@ function notifyMentions(actorId, text, postId, commentId, whereLabel, reelId, re
     if (!target || target.id === actorId || target.suspended) continue;
     if (isBlockedEither(actorId, target.id)) continue;
     notify(target.id, actorId, 'mention', postId, commentId,
-      `ne tumhe ${whereLabel} me mention kiya`, null, null, reelId, reelCommentId);
+      `mentioned you in ${whereLabel}`, null, null, reelId, reelCommentId);
   }
 }
 function notificationView(n) {
@@ -2880,29 +2880,29 @@ function parseDataUrl(dataUrl) {
 
 app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
   const caption = String((req.body && req.body.caption) || '').trim();
-  if (caption.length > 2200) return res.status(400).json({ ok: false, error: 'Caption 2200 akshar se chhota rakho.' });
-  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (caption.length > 2200) return res.status(400).json({ ok: false, error: 'Keep the caption under 2200 characters.' });
+  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   // Carousel: mediaArray me 2-10 photo (sirf image, har photo 5 MB tak)
   if (req.body && req.body.mediaArray !== undefined) {
     const arr = req.body.mediaArray;
     if (!Array.isArray(arr) || arr.length < 2 || arr.length > 10) {
-      return res.status(400).json({ ok: false, error: 'Carousel me 2 se 10 photo rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep 2 to 10 photos in the carousel.' });
     }
     const parsedItems = [];
     for (const item of arr) {
       const parsed = parseDataUrl(item);
       const meta = parsed && STATUS_MEDIA_TYPES[parsed.mime];
       if (!parsed || !meta || meta.type !== 'image') {
-        return res.status(400).json({ ok: false, error: 'Carousel me sirf photo (JPEG/PNG/WebP) chalegi, video nahi.' });
+        return res.status(400).json({ ok: false, error: 'Only photos (JPEG/PNG/WebP) work in the carousel, not video.' });
       }
       if (!parsed.bytes || parsed.bytes.length < 50) {
-        return res.status(400).json({ ok: false, error: 'Ek photo sahi nahi lag rahi. Dusri photo chuno.' });
+        return res.status(400).json({ ok: false, error: 'One photo does not look right. Choose another photo.' });
       }
       if (parsed.bytes.length > POST_IMAGE_MAX) {
-        return res.status(413).json({ ok: false, error: 'Har photo 5 MB se chhoti rakho.' });
+        return res.status(413).json({ ok: false, error: 'Keep each photo under 5 MB.' });
       }
       if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
-        return res.status(400).json({ ok: false, error: 'Ye asal photo nahi lag rahi. Dusri photo chuno.' });
+        return res.status(400).json({ ok: false, error: 'This does not look like a real photo. Choose another photo.' });
       }
       parsedItems.push({ ...parsed, ext: meta.ext });
     }
@@ -2930,46 +2930,46 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
       for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
         emitToUser(f.follower_id, 'post:new', { postId: post.id, username: req.user.username });
       }
-      return res.json({ ok: true, post, message: 'Post lag gaya.' });
+      return res.json({ ok: true, post, message: 'Post published.' });
     } catch (e) {
       for (const item of written) {
         try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, item.fileName)); } catch { /* ignore */ }
       }
       if (e && e.code && String(e.code).startsWith('E')) {
-        return res.status(500).json({ ok: false, error: 'Post save nahi ho paya. Dobara try karo.' });
+        return res.status(500).json({ ok: false, error: 'The post could not be saved. Please try again.' });
       }
       throw e;
     }
   }
   const media = req.body && req.body.media;
   if (!media) {
-    if (!caption) return res.status(400).json({ ok: false, error: 'Post me kuch likho ya photo/video lagao.' });
+    if (!caption) return res.status(400).json({ ok: false, error: 'Write something in the post or add a photo/video.' });
     const info = db.prepare(
       "INSERT INTO posts (user_id, type, caption, created_at) VALUES (?, 'text', ?, ?)"
     ).run(req.user.id, caption, now());
     const textPostId = Number(info.lastInsertRowid);
     enqueueCitizenEngine('post', textPostId);
     notifyMentions(req.user.id, caption, textPostId, null, 'post caption');
-    return res.json({ ok: true, post: postView(getPostRow(textPostId), req.user.id), message: 'Post lag gaya.' });
+    return res.json({ ok: true, post: postView(getPostRow(textPostId), req.user.id), message: 'Post published.' });
   }
   const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(media));
   if (!match || !STATUS_MEDIA_TYPES[match[1]]) {
-    return res.status(400).json({ ok: false, error: 'Post me sirf photo (JPEG/PNG/WebP) ya video (MP4/WebM/MOV) chalega.' });
+    return res.status(400).json({ ok: false, error: 'Only a photo (JPEG/PNG/WebP) or video (MP4/WebM/MOV) works in a post.' });
   }
   const mime = match[1];
   const meta = STATUS_MEDIA_TYPES[mime];
   let bytes;
   try { bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64'); } catch { bytes = null; }
   if (!bytes || bytes.length < 50) {
-    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dusri photo/video chuno.' });
+    return res.status(400).json({ ok: false, error: 'This file does not look right. Choose another photo/video.' });
   }
   const maxBytes = meta.type === 'video' ? POST_VIDEO_MAX : POST_IMAGE_MAX;
   if (bytes.length > maxBytes) {
     return res.status(413).json({
       ok: false,
       error: meta.type === 'video'
-        ? 'Video bahut bada hai. 20 MB se chhota, 60 second tak ka video chuno.'
-        : 'Photo bahut badi hai. 5 MB se chhoti photo chuno.',
+        ? 'The video is too big. Choose a video under 20 MB and up to 60 seconds.'
+        : 'The photo is too big. Choose a photo under 5 MB.',
     });
   }
   const signatures = {
@@ -2981,20 +2981,20 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
     'video/webm': bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3,
   };
   if (!signatures[mime]) {
-    return res.status(400).json({ ok: false, error: 'Ye asal photo/video nahi lag raha. Dusri file chuno.' });
+    return res.status(400).json({ ok: false, error: 'This does not look like a real photo/video. Choose another file.' });
   }
   let duration = null;
   if (meta.type === 'video') {
     duration = Number(req.body && req.body.durationSeconds);
     if (!Number.isFinite(duration) || duration <= 0) duration = null;
     if (duration !== null && duration > POST_VIDEO_MAX_SECONDS + 0.5) {
-      return res.status(400).json({ ok: false, error: 'Video 60 second se lamba hai. Chhota video chuno.' });
+      return res.status(400).json({ ok: false, error: 'The video is longer than 60 seconds. Choose a shorter video.' });
     }
   }
   const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
   const filePath = path.join(POSTS_MEDIA_DIR, fileName);
   try { fs.writeFileSync(filePath, bytes); } catch {
-    return res.status(500).json({ ok: false, error: 'Post save nahi ho paya. Dobara try karo.' });
+    return res.status(500).json({ ok: false, error: 'The post could not be saved. Please try again.' });
   }
   try {
     const info = db.prepare(
@@ -3013,7 +3013,7 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
     for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
       emitToUser(f.follower_id, 'post:new', { postId: post.id, username: req.user.username });
     }
-    res.json({ ok: true, post, message: 'Post lag gaya.' });
+    res.json({ ok: true, post, message: 'Post published.' });
   } catch (e) {
     try { fs.unlinkSync(filePath); } catch { /* ignore */ }
     throw e;
@@ -3084,16 +3084,16 @@ app.get('/api/me/saved', requireAuth, requireProfile, (req, res) => {
 });
 app.get('/api/posts/:id', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post not found.' });
   res.json({ ok: true, post: postView(row, req.user.id) });
 });
 app.get('/api/posts/:id/media', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
   if (!row || !row.media_path || !postVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Post not found.' });
   }
   const filePath = path.join(POSTS_MEDIA_DIR, path.basename(row.media_path));
-  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Post media nahi mila.' });
+  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Post media not found.' });
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('Content-Disposition', 'inline');
   res.type(row.media_mime || 'application/octet-stream');
@@ -3103,16 +3103,16 @@ app.get('/api/posts/:id/media/:index', requireAuth, requireProfile, (req, res) =
   const row = getPostRow(Number(req.params.id));
   const index = Number(req.params.index);
   if (!row || !Number.isInteger(index) || index < 0 || !postVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Post not found.' });
   }
   const item = db.prepare(
     'SELECT * FROM post_media WHERE post_id = ? ORDER BY sort_order ASC LIMIT 1 OFFSET ?'
   ).get(row.id, index);
   const mediaPath = item ? item.media_path : (index === 0 ? row.media_path : null);
   const mediaMime = item ? item.media_mime : row.media_mime;
-  if (!mediaPath) return res.status(404).json({ ok: false, error: 'Post media nahi mila.' });
+  if (!mediaPath) return res.status(404).json({ ok: false, error: 'Post media not found.' });
   const filePath = path.join(POSTS_MEDIA_DIR, path.basename(mediaPath));
-  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Post media nahi mila.' });
+  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Post media not found.' });
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('Content-Disposition', 'inline');
   res.type(mediaMime || 'application/octet-stream');
@@ -3120,14 +3120,14 @@ app.get('/api/posts/:id/media/:index', requireAuth, requireProfile, (req, res) =
 });
 app.delete('/api/posts/:id', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!row || row.user_id !== req.user.id) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!row || row.user_id !== req.user.id) return res.status(404).json({ ok: false, error: 'Post not found.' });
   deletePostFile(row);
   db.prepare('DELETE FROM posts WHERE id = ?').run(row.id);
-  res.json({ ok: true, message: 'Post hat gaya.' });
+  res.json({ ok: true, message: 'Post removed.' });
 });
 app.post('/api/posts/:id/like', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post not found.' });
   const existing = db.prepare('SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?').get(row.id, req.user.id);
   let liked;
   if (existing) {
@@ -3136,19 +3136,19 @@ app.post('/api/posts/:id/like', requireAuth, requireProfile, socialLimiter, (req
   } else {
     db.prepare('INSERT INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?)').run(row.id, req.user.id, now());
     liked = true;
-    notify(row.user_id, req.user.id, 'like', row.id, null, 'ne tumhari post like ki');
+    notify(row.user_id, req.user.id, 'like', row.id, null, 'liked your post');
   }
   const likeCount = db.prepare('SELECT COUNT(*) AS c FROM post_likes WHERE post_id=?').get(row.id).c;
   res.json({ ok: true, liked, likeCount });
 });
 app.post('/api/posts/:id/save', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post not found.' });
   const hasCollection = req.body && req.body.collection !== undefined;
   const collection = hasCollection
     ? (String(req.body.collection || '').trim().slice(0, 60) || null) : undefined;
   if (hasCollection && String(req.body.collection || '').trim().length > 60) {
-    return res.status(400).json({ ok: false, error: 'Collection ka naam 60 akshar se chhota rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the collection name under 60 characters.' });
   }
   const existing = db.prepare('SELECT collection FROM saved_posts WHERE post_id=? AND user_id=?')
     .get(row.id, req.user.id);
@@ -3158,18 +3158,18 @@ app.post('/api/posts/:id/save', requireAuth, requireProfile, socialLimiter, (req
       .run(collection, row.id, req.user.id);
     return res.json({
       ok: true, saved: true, savedCollection: collection,
-      message: collection ? `Post "${collection}" collection me save ho gaya.` : 'Post save ho gaya.',
+      message: collection ? `Post saved to the "${collection}" collection.` : 'Post saved.',
     });
   }
   if (existing) {
     db.prepare('DELETE FROM saved_posts WHERE post_id=? AND user_id=?').run(row.id, req.user.id);
-    return res.json({ ok: true, saved: false, savedCollection: null, message: 'Save hat gaya.' });
+    return res.json({ ok: true, saved: false, savedCollection: null, message: 'Removed from saved.' });
   }
   db.prepare('INSERT INTO saved_posts (post_id, user_id, collection, created_at) VALUES (?, ?, ?, ?)')
     .run(row.id, req.user.id, collection || null, now());
   res.json({
     ok: true, saved: true, savedCollection: collection || null,
-    message: collection ? `Post "${collection}" collection me save ho gaya.` : 'Post save ho gaya.',
+    message: collection ? `Post saved to the "${collection}" collection.` : 'Post saved.',
   });
 });
 function commentView(c, userId) {
@@ -3191,7 +3191,7 @@ const COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updat
   FROM post_comments c JOIN users u ON u.id = c.user_id`;
 app.get('/api/posts/:id/comments', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post not found.' });
   const rows = db.prepare(
     `${COMMENT_SELECT} WHERE c.post_id = ?
        AND (? = 1 OR c.user_id = ? OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = c.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1))
@@ -3209,41 +3209,41 @@ app.get('/api/posts/:id/comments', requireAuth, requireProfile, (req, res) => {
 });
 app.post('/api/posts/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post not found.' });
   const body = String((req.body && req.body.body) || '').trim();
-  if (!body || body.length > 1000) return res.status(400).json({ ok: false, error: 'Comment 1-1000 akshar ka rakho.' });
-  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (!body || body.length > 1000) return res.status(400).json({ ok: false, error: 'Keep the comment between 1 and 1000 characters.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const info = db.prepare(
     'INSERT INTO post_comments (post_id, user_id, body, created_at) VALUES (?, ?, ?, ?)'
   ).run(row.id, req.user.id, body, now());
   const comment = db.prepare(`${COMMENT_SELECT} WHERE c.id = ?`).get(Number(info.lastInsertRowid));
-  notify(row.user_id, req.user.id, 'comment', row.id, comment.id, `ne comment kiya: ${body.slice(0, 120)}`);
+  notify(row.user_id, req.user.id, 'comment', row.id, comment.id, `commented: ${body.slice(0, 120)}`);
   notifyMentions(req.user.id, body, row.id, comment.id, 'comment');
   const commentCount = db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE post_id=?').get(row.id).c;
   res.json({ ok: true, comment: commentView(comment, req.user.id), commentCount });
 });
 app.delete('/api/comments/:id', requireAuth, requireProfile, (req, res) => {
   const comment = db.prepare('SELECT * FROM post_comments WHERE id = ?').get(Number(req.params.id));
-  if (!comment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+  if (!comment) return res.status(404).json({ ok: false, error: 'Comment not found.' });
   const post = getPostRow(comment.post_id);
   if (comment.user_id !== req.user.id && (!post || post.user_id !== req.user.id)) {
-    return res.status(403).json({ ok: false, error: 'Ye comment tum nahi hata sakte.' });
+    return res.status(403).json({ ok: false, error: 'You cannot delete this comment.' });
   }
   db.prepare('DELETE FROM post_comments WHERE id = ?').run(comment.id);
-  res.json({ ok: true, message: 'Comment hat gaya.' });
+  res.json({ ok: true, message: 'Comment removed.' });
 });
 app.post('/api/comments/:id/like', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const comment = db.prepare('SELECT * FROM post_comments WHERE id = ?').get(Number(req.params.id));
-  if (!comment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+  if (!comment) return res.status(404).json({ ok: false, error: 'Comment not found.' });
   const post = getPostRow(comment.post_id);
   if (!postVisibleTo(post, req.user.id) || botHiddenFromViewer(comment.user_id, req.user) || isBlockedEither(req.user.id, comment.user_id)) {
-    return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Comment not found.' });
   }
   const existing = db.prepare('SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?').get(comment.id, req.user.id);
   if (existing) db.prepare('DELETE FROM comment_likes WHERE comment_id=? AND user_id=?').run(comment.id, req.user.id);
   else {
     db.prepare('INSERT INTO comment_likes (comment_id, user_id, created_at) VALUES (?, ?, ?)').run(comment.id, req.user.id, now());
-    notify(comment.user_id, req.user.id, 'comment_like', comment.post_id, comment.id, 'ne tumhara comment like kiya');
+    notify(comment.user_id, req.user.id, 'comment_like', comment.post_id, comment.id, 'liked your comment');
   }
   const likeCount = db.prepare('SELECT COUNT(*) AS c FROM comment_likes WHERE comment_id=?').get(comment.id).c;
   res.json({ ok: true, liked: !existing, likeCount });
@@ -3251,59 +3251,59 @@ app.post('/api/comments/:id/like', requireAuth, requireProfile, socialLimiter, (
 app.post('/api/posts/:id/report', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
   if (!postVisibleTo(row, req.user.id) || row.user_id === req.user.id) {
-    return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Post not found.' });
   }
   const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
-  if (!reason) return res.status(400).json({ ok: false, error: 'Report ki wajah likho.' });
+  if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the report.' });
   db.prepare('INSERT INTO reports (reporter_id, reported_id, reason, post_id, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(req.user.id, row.user_id, reason, row.id, now());
-  res.json({ ok: true, message: 'Report mil gayi. Dhanyavaad.' });
+  res.json({ ok: true, message: 'Report received. Thank you.' });
 });
 app.post('/api/posts/:id/share', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post not found.' });
   const target = findUserByUsername(req.body && req.body.username);
-  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'No user with this @username was found.' });
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
-    return res.status(403).json({ ok: false, error: 'Is user ko post nahi bhej sakte.' });
+    return res.status(403).json({ ok: false, error: 'You cannot send a post to this user.' });
   }
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const link = `${proto}://${req.get('host')}/?p=${row.id}`;
   const captionBit = row.caption ? ` "${row.caption.slice(0, 100)}"` : '';
   const chat = findOrCreateDm(req.user.id, target.id);
-  const m = insertMessage(chat.id, req.user.id, `Post bheja (@${row.username} ka${captionBit}): ${link}`);
+  const m = insertMessage(chat.id, req.user.id, `Shared a post by @${row.username}${captionBit}: ${link}`);
   broadcastMessage(m);
   for (const uid of [req.user.id, target.id]) emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
-  res.json({ ok: true, chatId: chat.id, message: `@${target.username} ko post bhej diya.` });
+  res.json({ ok: true, chatId: chat.id, message: `Post sent to @${target.username}.` });
 });
 
 // follow / profile
 app.post('/api/users/:username/follow', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User not found.' });
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
-    return res.status(403).json({ ok: false, error: 'Is user ko follow nahi kar sakte.' });
+    return res.status(403).json({ ok: false, error: 'You cannot follow this user.' });
   }
   const info = db.prepare(
     'INSERT OR IGNORE INTO follows (follower_id, following_id, created_at) VALUES (?, ?, ?)'
   ).run(req.user.id, target.id, now());
-  if (info.changes > 0) notify(target.id, req.user.id, 'follow', null, null, 'ne tumhe follow kiya');
+  if (info.changes > 0) notify(target.id, req.user.id, 'follow', null, null, 'started following you');
   const fc = followCounts(target.id);
   res.json({ ok: true, following: true, followers: fc.followers, followingCount: fc.following, posts: fc.posts });
 });
 app.delete('/api/users/:username/follow', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target) return res.status(404).json({ ok: false, error: 'User not found.' });
   db.prepare('DELETE FROM follows WHERE follower_id=? AND following_id=?').run(req.user.id, target.id);
   const fc = followCounts(target.id);
   res.json({ ok: true, following: false, followers: fc.followers, followingCount: fc.following, posts: fc.posts });
 });
 app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User not found.' });
   const mine = target.id === req.user.id;
   if (!mine && (target.suspended || isBlockedEither(req.user.id, target.id))) {
-    return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'User not found.' });
   }
   const posts = db.prepare(
     `${POST_SELECT} WHERE p.user_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT 100`
@@ -3336,9 +3336,9 @@ app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) 
 function followList(kind) {
   return (req, res) => {
     const target = findUserByUsername(req.params.username);
-    if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+    if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User not found.' });
     if (target.id !== req.user.id && (target.suspended || isBlockedEither(req.user.id, target.id))) {
-      return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+      return res.status(404).json({ ok: false, error: 'User not found.' });
     }
     const joinCol = kind === 'followers' ? 'f.follower_id' : 'f.following_id';
     const whereCol = kind === 'followers' ? 'f.following_id' : 'f.follower_id';
@@ -3450,36 +3450,36 @@ app.get('/api/me/close-friends', requireAuth, requireProfile, (req, res) => {
 app.post('/api/me/close-friends', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const target = findUserByUsername(req.body && req.body.username);
   if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) {
-    return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'User not found.' });
   }
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
-    return res.status(403).json({ ok: false, error: 'Is user ko close friends me nahi jod sakte.' });
+    return res.status(403).json({ ok: false, error: 'You cannot add this user to close friends.' });
   }
   db.prepare(
     'INSERT OR IGNORE INTO close_friends (owner_id, friend_id, created_at) VALUES (?, ?, ?)'
   ).run(req.user.id, target.id, now());
-  res.json({ ok: true, user: publicUser(target), message: `@${target.username} close friends me jud gaya.` });
+  res.json({ ok: true, user: publicUser(target), message: `@${target.username} added to close friends.` });
 });
 app.delete('/api/me/close-friends/:username', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target) return res.status(404).json({ ok: false, error: 'User not found.' });
   db.prepare('DELETE FROM close_friends WHERE owner_id = ? AND friend_id = ?')
     .run(req.user.id, target.id);
-  res.json({ ok: true, message: `@${target.username} close friends se hat gaya.` });
+  res.json({ ok: true, message: `@${target.username} removed from close friends.` });
 });
 
 // ---------------------------------------------------------- status stickers
 app.post('/api/statuses/:id/poll-vote', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || !statusVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   if (row.sticker_type !== 'poll') {
-    return res.status(400).json({ ok: false, error: 'Is status me poll nahi hai.' });
+    return res.status(400).json({ ok: false, error: 'This status has no poll.' });
   }
   const option = String((req.body && req.body.option) || '').toLowerCase();
   if (!['a', 'b'].includes(option)) {
-    return res.status(400).json({ ok: false, error: 'Poll me option a ya b chuno.' });
+    return res.status(400).json({ ok: false, error: 'Choose option a or b in the poll.' });
   }
   db.prepare(
     `INSERT INTO status_poll_votes (status_id, user_id, option, created_at) VALUES (?, ?, ?, ?)
@@ -3491,14 +3491,14 @@ app.post('/api/statuses/:id/poll-vote', requireAuth, requireProfile, writeLimite
 app.post('/api/statuses/:id/slider-vote', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || !statusVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   if (row.sticker_type !== 'slider') {
-    return res.status(400).json({ ok: false, error: 'Is status me slider nahi hai.' });
+    return res.status(400).json({ ok: false, error: 'This status has no slider.' });
   }
   const value = Number(req.body && req.body.value);
   if (!Number.isFinite(value) || value < 0 || value > 100) {
-    return res.status(400).json({ ok: false, error: 'Slider value 0 se 100 ke beech rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the slider value between 0 and 100.' });
   }
   db.prepare(
     `INSERT INTO status_slider_votes (status_id, user_id, value, created_at) VALUES (?, ?, ?, ?)
@@ -3510,16 +3510,16 @@ app.post('/api/statuses/:id/slider-vote', requireAuth, requireProfile, writeLimi
 app.post('/api/statuses/:id/question-answer', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const row = getStatusRow(Number(req.params.id));
   if (!row || row.user_id === req.user.id || !statusVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Status not found.' });
   }
   if (row.sticker_type !== 'question') {
-    return res.status(400).json({ ok: false, error: 'Is status me sawaal sticker nahi hai.' });
+    return res.status(400).json({ ok: false, error: 'This status has no question sticker.' });
   }
   const text = validateBody(req.body && req.body.body);
-  if (!text) return res.status(400).json({ ok: false, error: 'Jawab khaali ya bahut lamba hai.' });
-  if (wordFilterHit(text)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (!text) return res.status(400).json({ ok: false, error: 'The answer is empty or too long.' });
+  if (wordFilterHit(text)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const body = validateBody(
-    `Status ke sawaal "${String(row.sticker_question || '').slice(0, 120)}" ka jawab: ${text}`);
+    `Answer to the status question "${String(row.sticker_question || '').slice(0, 120)}": ${text}`);
   const chat = findOrCreateDm(req.user.id, row.user_id);
   const m = insertMessage(chat.id, req.user.id, body);
   broadcastMessage(m);
@@ -3576,18 +3576,18 @@ function highlightVisibleTo(h, userId) {
 app.post('/api/me/highlights', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const title = String((req.body && req.body.title) || '').trim();
   if (!title || title.length > 50) {
-    return res.status(400).json({ ok: false, error: 'Highlight ka naam 1-50 akshar ka rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the highlight name between 1 and 50 characters.' });
   }
   const ids = Array.isArray(req.body && req.body.statusIds)
     ? [...new Set(req.body.statusIds.map(Number).filter(Number.isInteger))] : [];
   if (!ids.length || ids.length > 50) {
-    return res.status(400).json({ ok: false, error: 'Highlight ke liye 1-50 apne status chuno.' });
+    return res.status(400).json({ ok: false, error: 'Choose 1 to 50 of your own statuses for the highlight.' });
   }
   const statuses = ids.map((id) => db.prepare(
     'SELECT * FROM statuses WHERE id = ? AND user_id = ? AND expires_at > ?'
   ).get(id, req.user.id, now()));
   if (statuses.some((st) => !st)) {
-    return res.status(400).json({ ok: false, error: 'Sirf apne chalte hue (24 ghante ke andar wale) status highlight me jod sakte ho.' });
+    return res.status(400).json({ ok: false, error: 'You can only add your own live statuses (within 24 hours) to a highlight.' });
   }
   const written = [];
   try {
@@ -3615,27 +3615,27 @@ app.post('/api/me/highlights', requireAuth, requireProfile, writeLimiter, (req, 
         st.duration_seconds || null, st.created_at);
     });
     const summary = highlightSummaries(req.user.id).find((h) => h.id === highlightId);
-    res.json({ ok: true, highlight: summary, message: 'Highlight ban gaya.' });
+    res.json({ ok: true, highlight: summary, message: 'Highlight created.' });
   } catch (e) {
     for (const name of written) unlinkInDir(HIGHLIGHTS_MEDIA_DIR, name);
     if (e && e.code && String(e.code).startsWith('E')) {
-      return res.status(500).json({ ok: false, error: 'Highlight save nahi ho paya. Dobara try karo.' });
+      return res.status(500).json({ ok: false, error: 'The highlight could not be saved. Please try again.' });
     }
     throw e;
   }
 });
 app.get('/api/users/:username/highlights', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User not found.' });
   if (target.id !== req.user.id && (target.suspended || isBlockedEither(req.user.id, target.id))) {
-    return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'User not found.' });
   }
   res.json({ ok: true, highlights: highlightSummaries(target.id) });
 });
 app.get('/api/highlights/:id', requireAuth, requireProfile, (req, res) => {
   const h = getHighlightRow(Number(req.params.id));
   if (!highlightVisibleTo(h, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Highlight nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Highlight not found.' });
   }
   const items = db.prepare(
     'SELECT * FROM highlight_items WHERE highlight_id = ? ORDER BY sort_order ASC'
@@ -3658,17 +3658,17 @@ app.get('/api/highlights/:id', requireAuth, requireProfile, (req, res) => {
 app.get('/api/highlights/:id/items/:itemId/media', requireAuth, requireProfile, (req, res) => {
   const h = getHighlightRow(Number(req.params.id));
   if (!highlightVisibleTo(h, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Highlight nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Highlight not found.' });
   }
   const item = db.prepare(
     'SELECT * FROM highlight_items WHERE id = ? AND highlight_id = ?'
   ).get(Number(req.params.itemId), h.id);
   if (!item || !item.media_path) {
-    return res.status(404).json({ ok: false, error: 'Highlight media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Highlight media not found.' });
   }
   const filePath = path.join(HIGHLIGHTS_MEDIA_DIR, path.basename(item.media_path));
   if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ ok: false, error: 'Highlight media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Highlight media not found.' });
   }
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('Content-Disposition', 'inline');
@@ -3678,12 +3678,12 @@ app.get('/api/highlights/:id/items/:itemId/media', requireAuth, requireProfile, 
 app.delete('/api/me/highlights/:id', requireAuth, requireProfile, (req, res) => {
   const h = db.prepare('SELECT * FROM highlights WHERE id = ? AND user_id = ?')
     .get(Number(req.params.id), req.user.id);
-  if (!h) return res.status(404).json({ ok: false, error: 'Highlight nahi mila.' });
+  if (!h) return res.status(404).json({ ok: false, error: 'Highlight not found.' });
   for (const row of db.prepare(
     'SELECT media_path FROM highlight_items WHERE highlight_id = ? AND media_path IS NOT NULL'
   ).all(h.id)) unlinkInDir(HIGHLIGHTS_MEDIA_DIR, row.media_path);
   db.prepare('DELETE FROM highlights WHERE id = ?').run(h.id);
-  res.json({ ok: true, message: 'Highlight hat gaya.' });
+  res.json({ ok: true, message: 'Highlight removed.' });
 });
 
 // ---------------------------------------------------------- notes (24h)
@@ -3691,7 +3691,7 @@ const NOTE_TTL_MS = 24 * 3600 * 1000;
 app.post('/api/me/note', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const body = String((req.body && req.body.body) || '').trim();
   if (!body || [...body].length > 60) {
-    return res.status(400).json({ ok: false, error: 'Note 1-60 akshar ka rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the note between 1 and 60 characters.' });
   }
   const t = now();
   db.prepare(
@@ -3702,12 +3702,12 @@ app.post('/api/me/note', requireAuth, requireProfile, writeLimiter, (req, res) =
   res.json({
     ok: true,
     note: { body, createdAt: t, expiresAt: t + NOTE_TTL_MS, mine: true },
-    message: 'Note lag gaya, 24 ghante rahega.',
+    message: 'Note posted, it will stay for 24 hours.',
   });
 });
 app.delete('/api/me/note', requireAuth, requireProfile, (req, res) => {
   db.prepare('DELETE FROM user_notes WHERE user_id = ?').run(req.user.id);
-  res.json({ ok: true, message: 'Note hat gaya.' });
+  res.json({ ok: true, message: 'Note removed.' });
 });
 app.get('/api/notes', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
@@ -3787,9 +3787,9 @@ app.post('/api/chats/:id/media', requireAuth, requireProfile, writeLimiter, (req
   if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
   const caption = String((req.body && req.body.caption) || '').trim();
   if (caption.length > 4000) {
-    return res.status(400).json({ ok: false, error: 'Caption bahut lamba hai.' });
+    return res.status(400).json({ ok: false, error: 'The caption is too long.' });
   }
-  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
   if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
   const parsed = parseDataUrl(req.body && req.body.media);
@@ -3797,30 +3797,30 @@ app.post('/api/chats/:id/media', requireAuth, requireProfile, writeLimiter, (req
   if (!parsed || !meta) {
     return res.status(400).json({
       ok: false,
-      error: 'Chat me sirf photo (JPEG/PNG/WebP) ya voice (WebM/OGG/MP4/MP3/WAV) chalega.',
+      error: 'Only a photo (JPEG/PNG/WebP) or voice (WebM/OGG/MP4/MP3/WAV) works in chat.',
     });
   }
   if (!parsed.bytes || parsed.bytes.length < 50) {
-    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dobara bhejo.' });
+    return res.status(400).json({ ok: false, error: 'This file does not look right. Send it again.' });
   }
   if (parsed.bytes.length > CHAT_MEDIA_MAX) {
-    return res.status(413).json({ ok: false, error: 'Photo/voice 5 MB se chhota rakho.' });
+    return res.status(413).json({ ok: false, error: 'Keep the photo/voice under 5 MB.' });
   }
   if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
-    return res.status(400).json({ ok: false, error: 'Ye asal photo/voice nahi lag raha. Dobara bhejo.' });
+    return res.status(400).json({ ok: false, error: 'This does not look like a real photo/voice. Send it again.' });
   }
   let duration = null;
   if (meta.type === 'audio') {
     duration = Number(req.body && req.body.durationSeconds);
     if (!Number.isFinite(duration) || duration <= 0) duration = null;
     if (duration !== null && duration > CHAT_AUDIO_MAX_SECONDS + 0.5) {
-      return res.status(400).json({ ok: false, error: 'Voice message 5 minute se lamba hai. Chhota bhejo.' });
+      return res.status(400).json({ ok: false, error: 'The voice message is longer than 5 minutes. Send a shorter one.' });
     }
   }
   const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
   const filePath = path.join(CHAT_MEDIA_DIR, fileName);
   try { fs.writeFileSync(filePath, parsed.bytes); } catch {
-    return res.status(500).json({ ok: false, error: 'Media save nahi ho paya. Dobara try karo.' });
+    return res.status(500).json({ ok: false, error: 'The media could not be saved. Please try again.' });
   }
   try {
     const m = insertMessage(chatId, req.user.id, caption, {
@@ -3884,17 +3884,17 @@ function fileSignatureOk(ext, bytes) {
 app.post('/api/chats/:id/file', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const settings = siteSettings();
   if (!settings.fileSharingEnabled) {
-    return res.status(403).json({ ok: false, code: 'file_sharing_off', error: 'Admin ne file bhejna band kiya hai.' });
+    return res.status(403).json({ ok: false, code: 'file_sharing_off', error: 'The admin has turned off file sending.' });
   }
   const chatId = Number(req.params.id);
   const check = canSend(chatId, req.user.id);
   if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
   const caption = String((req.body && req.body.caption) || '').trim();
   if (caption.length > 4000) {
-    return res.status(400).json({ ok: false, error: 'Caption bahut lamba hai.' });
+    return res.status(400).json({ ok: false, error: 'The caption is too long.' });
   }
   if (wordFilterHit(caption)) {
-    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   }
   const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
   if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
@@ -3904,29 +3904,29 @@ app.post('/api/chats/:id/file', requireAuth, requireProfile, writeLimiter, (req,
   if (!type) {
     return res.status(400).json({
       ok: false,
-      error: 'Ye file type nahi chalega. PDF, doc, zip, audio, video, photo ya APK bhejo.',
+      error: 'This file type will not work. Send a PDF, doc, zip, audio, video, photo or APK.',
     });
   }
   const parsed = parseDataUrl(req.body && req.body.media);
   if (!parsed || !parsed.bytes || parsed.bytes.length < 10) {
-    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dobara bhejo.' });
+    return res.status(400).json({ ok: false, error: 'This file does not look right. Send it again.' });
   }
   const maxBytes = settings.fileMaxMb * 1024 * 1024;
   if (parsed.bytes.length > maxBytes) {
     return res.status(413).json({
       ok: false,
-      error: `File bahut badi hai. ${settings.fileMaxMb} MB se chhoti file bhejo.`,
+      error: `The file is too big. Send a file under ${settings.fileMaxMb} MB.`,
     });
   }
   if (!fileSignatureOk(ext, parsed.bytes)) {
-    return res.status(400).json({ ok: false, error: 'File ka naam aur andar ka data mel nahi kha raha. Asli file bhejo.' });
+    return res.status(400).json({ ok: false, error: 'The file name and the data inside do not match. Send the real file.' });
   }
   const mime = parsed.mime && parsed.mime !== 'application/octet-stream'
     ? parsed.mime : 'application/octet-stream';
   const storedName = `${crypto.randomBytes(16).toString('hex')}.${ext}`;
   const filePath = path.join(CHAT_MEDIA_DIR, storedName);
   try { fs.writeFileSync(filePath, parsed.bytes); } catch {
-    return res.status(500).json({ ok: false, error: 'File save nahi ho payi. Dobara try karo.' });
+    return res.status(500).json({ ok: false, error: 'The file could not be saved. Please try again.' });
   }
   try {
     const m = insertMessage(chatId, req.user.id, caption, {
@@ -3939,7 +3939,7 @@ app.post('/api/chats/:id/file', requireAuth, requireProfile, writeLimiter, (req,
       ok: true, message: messageView(m, req.user.id),
       dangerous: isDangerousFileName(fileName),
       warning: isDangerousFileName(fileName)
-        ? 'Ye app/program wali file hai. Sirf bharosemand dost ki file hi kholo.'
+        ? 'This is an app/program file. Only open files from a trusted friend.'
         : null,
     });
   } catch (e) {
@@ -3958,15 +3958,15 @@ function getMessageForMember(messageId, userId) {
 app.get('/api/messages/:id/media', requireAuth, requireProfile, (req, res) => {
   const m = getMessageForMember(req.params.id, req.user.id);
   if (!m || !m.media_path || m.deleted_everyone) {
-    return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Media not found.' });
   }
   if (m.sender_id && m.sender_id !== req.user.id
       && isBlockedEither(req.user.id, m.sender_id)) {
-    return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Media not found.' });
   }
   const filePath = path.join(CHAT_MEDIA_DIR, path.basename(m.media_path));
   if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Media not found.' });
   }
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -3982,15 +3982,15 @@ app.get('/api/messages/:id/media', requireAuth, requireProfile, (req, res) => {
 app.get('/api/messages/:id/download', requireAuth, requireProfile, (req, res) => {
   const m = getMessageForMember(req.params.id, req.user.id);
   if (!m || !m.media_path || m.deleted_everyone) {
-    return res.status(404).json({ ok: false, error: 'File nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'File not found.' });
   }
   if (m.sender_id && m.sender_id !== req.user.id
       && isBlockedEither(req.user.id, m.sender_id)) {
-    return res.status(404).json({ ok: false, error: 'File nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'File not found.' });
   }
   const filePath = path.join(CHAT_MEDIA_DIR, path.basename(m.media_path));
   if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ ok: false, error: 'File nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'File not found.' });
   }
   const safeName = cleanFileName(m.media_name || `file.${fileExtOf(m.media_path) || 'bin'}`)
     .replace(/[^\w.\- ]+/g, '_');
@@ -4012,11 +4012,11 @@ function emitMessageUpdate(m, event) {
 app.post('/api/messages/:id/reaction', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const m = getMessageForMember(req.params.id, req.user.id);
   if (!m || m.deleted_everyone || m.type === 'call') {
-    return res.status(404).json({ ok: false, error: 'Message nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Message not found.' });
   }
   const emoji = String((req.body && req.body.emoji) || '').trim();
   if (!ALLOWED_REACTIONS.includes(emoji)) {
-    return res.status(400).json({ ok: false, error: 'Ye reaction nahi chalega. Diye gaye emoji me se chuno.' });
+    return res.status(400).json({ ok: false, error: 'This reaction will not work. Choose from the given emojis.' });
   }
   const existing = db.prepare(
     'SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?'
@@ -4039,20 +4039,20 @@ app.post('/api/messages/:id/reaction', requireAuth, requireProfile, writeLimiter
 app.patch('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const m = getMessageForMember(req.params.id, req.user.id);
   if (!m || m.deleted_everyone) {
-    return res.status(404).json({ ok: false, error: 'Message nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Message not found.' });
   }
   if (m.sender_id !== req.user.id) {
-    return res.status(403).json({ ok: false, error: 'Sirf apna message badal sakte ho.' });
+    return res.status(403).json({ ok: false, error: 'You can only edit your own message.' });
   }
   if ((m.type || 'text') !== 'text') {
-    return res.status(400).json({ ok: false, error: 'Sirf text message badal sakta hai.' });
+    return res.status(400).json({ ok: false, error: 'Only a text message can be edited.' });
   }
   if (now() - m.created_at > 15 * 60 * 1000) {
-    return res.status(400).json({ ok: false, error: '15 minute ho gaye, ab message nahi badal sakta.' });
+    return res.status(400).json({ ok: false, error: '15 minutes have passed, the message cannot be edited now.' });
   }
   const body = validateBody(req.body && req.body.body);
-  if (!body) return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
-  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (!body) return res.status(400).json({ ok: false, error: 'The message is empty or too long.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   db.prepare('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?')
     .run(body, now(), m.id);
   const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
@@ -4061,14 +4061,14 @@ app.patch('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req, 
 });
 app.delete('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const m = getMessageForMember(req.params.id, req.user.id);
-  if (!m) return res.status(404).json({ ok: false, error: 'Message nahi mila.' });
+  if (!m) return res.status(404).json({ ok: false, error: 'Message not found.' });
   const scope = String(req.query.scope || (req.body && req.body.scope) || 'me');
   if (!['everyone', 'me'].includes(scope)) {
-    return res.status(400).json({ ok: false, error: 'Delete scope everyone ya me rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the delete scope as everyone or me.' });
   }
   if (scope === 'everyone') {
     if (m.sender_id !== req.user.id) {
-      return res.status(403).json({ ok: false, error: 'Sirf apna message sabke liye hata sakte ho.' });
+      return res.status(403).json({ ok: false, error: 'You can only delete your own message for everyone.' });
     }
     if (m.media_path) unlinkInDir(CHAT_MEDIA_DIR, m.media_path);
     db.prepare(
@@ -4091,7 +4091,7 @@ app.delete('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req,
 app.patch('/api/chats/:id/prefs', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const chatId = Number(req.params.id);
   if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Chat not found.' });
   }
   const body = req.body || {};
   const updates = {};
@@ -4099,7 +4099,7 @@ app.patch('/api/chats/:id/prefs', requireAuth, requireProfile, writeLimiter, (re
   if (body.archived !== undefined) updates.archived = body.archived ? 1 : 0;
   if (body.muted !== undefined) updates.muted = body.muted ? 1 : 0;
   if (!Object.keys(updates).length) {
-    return res.status(400).json({ ok: false, error: 'Pinned, archived ya muted me se kuch bhejo.' });
+    return res.status(400).json({ ok: false, error: 'Send one of pinned, archived or muted.' });
   }
   const keys = Object.keys(updates);
   db.prepare(
@@ -4116,7 +4116,7 @@ app.patch('/api/chats/:id/prefs', requireAuth, requireProfile, writeLimiter, (re
 app.get('/api/chats/:id/search', requireAuth, requireProfile, (req, res) => {
   const chatId = Number(req.params.id);
   if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Chat not found.' });
   }
   const q = String(req.query.q || '').trim();
   if (!q) return res.json({ ok: true, messages: [] });
@@ -4183,22 +4183,22 @@ app.post('/api/channels', requireAuth, requireProfile, writeLimiter, (req, res) 
   if (!isAdminUser(req.user) && !verifiedOf(req.user)) {
     return res.status(403).json({
       ok: false, code: 'not_verified',
-      error: 'Channel sirf admin ya blue tick wale user bana sakte hain.',
+      error: 'Only the admin or a blue tick user can create a channel.',
     });
   }
   const name = String((req.body && req.body.name) || '').trim();
   const description = String((req.body && req.body.description) || '').trim();
   if (!name || name.length > 60) {
-    return res.status(400).json({ ok: false, error: 'Channel ka naam 1-60 akshar ka rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the channel name between 1 and 60 characters.' });
   }
   if (description.length > 500) {
-    return res.status(400).json({ ok: false, error: 'Channel ki jaankari 500 akshar se chhoti rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the channel info under 500 characters.' });
   }
   const info = db.prepare(
     'INSERT INTO channels (owner_id, name, description, created_at) VALUES (?, ?, ?, ?)'
   ).run(req.user.id, name, description, now());
   const channel = getChannelRow(Number(info.lastInsertRowid));
-  res.json({ ok: true, channel: channelView(channel, req.user.id), message: 'Channel ban gaya.' });
+  res.json({ ok: true, channel: channelView(channel, req.user.id), message: 'Channel created.' });
 });
 app.get('/api/channels', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
@@ -4216,7 +4216,7 @@ app.get('/api/channels', requireAuth, requireProfile, (req, res) => {
 app.get('/api/channels/:id', requireAuth, requireProfile, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channelVisibleTo(channel, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Channel not found.' });
   }
   const posts = db.prepare(
     'SELECT * FROM channel_posts WHERE channel_id = ? ORDER BY id DESC LIMIT 100'
@@ -4230,7 +4230,7 @@ app.get('/api/channels/:id', requireAuth, requireProfile, (req, res) => {
 app.post('/api/channels/:id/follow', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channelVisibleTo(channel, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Channel not found.' });
   }
   if (channel.owner_id !== req.user.id) {
     db.prepare(
@@ -4242,7 +4242,7 @@ app.post('/api/channels/:id/follow', requireAuth, requireProfile, writeLimiter, 
 app.delete('/api/channels/:id/follow', requireAuth, requireProfile, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channelVisibleTo(channel, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Channel not found.' });
   }
   db.prepare('DELETE FROM channel_followers WHERE channel_id = ? AND user_id = ?')
     .run(channel.id, req.user.id);
@@ -4251,15 +4251,15 @@ app.delete('/api/channels/:id/follow', requireAuth, requireProfile, (req, res) =
 });
 app.post('/api/channels/:id/posts', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const channel = getChannelRow(req.params.id);
-  if (!channel) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  if (!channel) return res.status(404).json({ ok: false, error: 'Channel not found.' });
   if (channel.owner_id !== req.user.id) {
-    return res.status(403).json({ ok: false, error: 'Channel me sirf owner post kar sakta hai.' });
+    return res.status(403).json({ ok: false, error: 'Only the owner can post in the channel.' });
   }
   const body = String((req.body && req.body.body) || '').trim();
   if (body.length > 4000) {
-    return res.status(400).json({ ok: false, error: 'Channel post 4000 akshar se chhota rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the channel post under 4000 characters.' });
   }
-  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   let fileName = null;
   let mime = null;
   let size = null;
@@ -4267,26 +4267,26 @@ app.post('/api/channels/:id/posts', requireAuth, requireProfile, writeLimiter, (
     const parsed = parseDataUrl(req.body.media);
     const meta = parsed && STATUS_MEDIA_TYPES[parsed.mime];
     if (!parsed || !meta || meta.type !== 'image') {
-      return res.status(400).json({ ok: false, error: 'Channel post me sirf photo (JPEG/PNG/WebP) chalegi.' });
+      return res.status(400).json({ ok: false, error: 'Only a photo (JPEG/PNG/WebP) works in a channel post.' });
     }
     if (!parsed.bytes || parsed.bytes.length < 50) {
-      return res.status(400).json({ ok: false, error: 'Photo sahi nahi lag rahi. Dusri photo chuno.' });
+      return res.status(400).json({ ok: false, error: 'The photo does not look right. Choose another photo.' });
     }
     if (parsed.bytes.length > POST_IMAGE_MAX) {
-      return res.status(413).json({ ok: false, error: 'Photo 5 MB se chhoti rakho.' });
+      return res.status(413).json({ ok: false, error: 'Keep the photo under 5 MB.' });
     }
     if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
-      return res.status(400).json({ ok: false, error: 'Ye asal photo nahi lag rahi. Dusri photo chuno.' });
+      return res.status(400).json({ ok: false, error: 'This does not look like a real photo. Choose another photo.' });
     }
     mime = parsed.mime;
     size = parsed.bytes.length;
     fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
     try { fs.writeFileSync(path.join(CHANNELS_MEDIA_DIR, fileName), parsed.bytes); } catch {
-      return res.status(500).json({ ok: false, error: 'Channel post save nahi ho paya. Dobara try karo.' });
+      return res.status(500).json({ ok: false, error: 'The channel post could not be saved. Please try again.' });
     }
   }
   if (!body && !fileName) {
-    return res.status(400).json({ ok: false, error: 'Channel post me kuch likho ya photo lagao.' });
+    return res.status(400).json({ ok: false, error: 'Write something in the channel post or add a photo.' });
   }
   try {
     const info = db.prepare(
@@ -4300,11 +4300,11 @@ app.post('/api/channels/:id/posts', requireAuth, requireProfile, writeLimiter, (
       'SELECT user_id FROM channel_followers WHERE channel_id = ?').all(channel.id)) {
       if (isBlockedEither(req.user.id, f.user_id)) continue;
       notify(f.user_id, req.user.id, 'channel', null, null,
-        `ne "${channel.name}" channel me naya post kiya: ${body.slice(0, 120)}`,
+        `posted something new in the "${channel.name}" channel: ${body.slice(0, 120)}`,
         channel.id, post.id);
       emitToUser(f.user_id, 'channel:post', { channelId: channel.id, post: view });
     }
-    res.json({ ok: true, post: view, message: 'Channel post lag gaya.' });
+    res.json({ ok: true, post: view, message: 'Channel post published.' });
   } catch (e) {
     if (fileName) unlinkInDir(CHANNELS_MEDIA_DIR, fileName);
     throw e;
@@ -4313,17 +4313,17 @@ app.post('/api/channels/:id/posts', requireAuth, requireProfile, writeLimiter, (
 app.get('/api/channels/:id/posts/:postId/media', requireAuth, requireProfile, (req, res) => {
   const channel = getChannelRow(req.params.id);
   if (!channelVisibleTo(channel, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Channel not found.' });
   }
   const post = db.prepare(
     'SELECT * FROM channel_posts WHERE id = ? AND channel_id = ?'
   ).get(Number(req.params.postId), channel.id);
   if (!post || !post.media_path) {
-    return res.status(404).json({ ok: false, error: 'Channel post media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Channel post media not found.' });
   }
   const filePath = path.join(CHANNELS_MEDIA_DIR, path.basename(post.media_path));
   if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ ok: false, error: 'Channel post media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Channel post media not found.' });
   }
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('Content-Disposition', 'inline');
@@ -4332,15 +4332,15 @@ app.get('/api/channels/:id/posts/:postId/media', requireAuth, requireProfile, (r
 });
 app.delete('/api/channels/:id', requireAuth, requireProfile, (req, res) => {
   const channel = getChannelRow(req.params.id);
-  if (!channel) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  if (!channel) return res.status(404).json({ ok: false, error: 'Channel not found.' });
   if (channel.owner_id !== req.user.id && !isAdminUser(req.user)) {
-    return res.status(403).json({ ok: false, error: 'Channel sirf owner ya admin hata sakta hai.' });
+    return res.status(403).json({ ok: false, error: 'Only the owner or admin can delete the channel.' });
   }
   for (const row of db.prepare(
     'SELECT media_path FROM channel_posts WHERE channel_id = ? AND media_path IS NOT NULL'
   ).all(channel.id)) unlinkInDir(CHANNELS_MEDIA_DIR, row.media_path);
   db.prepare('DELETE FROM channels WHERE id = ?').run(channel.id);
-  res.json({ ok: true, message: 'Channel hat gaya.' });
+  res.json({ ok: true, message: 'Channel removed.' });
 });
 
 
@@ -4423,7 +4423,7 @@ app.post('/api/reels', requireAuth, requireProfile, (req, res) => {
   return res.status(410).json({
     ok: false,
     code: 'reel_upload_disabled',
-    error: 'OpenTalk reel upload band hai. Reels tab me YouTube Shorts aur Instagram reel app ke andar hi dekho.',
+    error: 'OpenTalk reel upload is turned off. Watch YouTube Shorts and Instagram reels inside the app in the Reels tab.',
   });
 });
 
@@ -4432,7 +4432,7 @@ app.post('/api/reels', requireAuth, requireProfile, (req, res) => {
 // view asal channel ko jata hai. List owner admin panel se sambhalta hai.
 const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const YT_CATEGORIES = ['comedy','facts','news','tech','study','sports','motivation','mix'];
-const YT_CATEGORY_LABELS = { comedy:'😂 Comedy', facts:'🧠 Facts', news:'📰 News', tech:'💻 Tech', study:'📚 Study', sports:'🏏 Sports', motivation:'🔥 Motivation', mix:'🎲 Sab (mix)' };
+const YT_CATEGORY_LABELS = { comedy:'😂 Comedy', facts:'🧠 Facts', news:'📰 News', tech:'💻 Tech', study:'📚 Study', sports:'🏏 Sports', motivation:'🔥 Motivation', mix:'🎲 All (mix)' };
 function normalizeYtCategory(v, fallback='mix') {
   const c = String(v || '').trim().toLowerCase();
   return YT_CATEGORIES.includes(c) ? c : fallback;
@@ -4440,7 +4440,7 @@ function normalizeYtCategory(v, fallback='mix') {
 // Creator size tag: bada creator feed me sirf ~5%, medium sabse zyada,
 // chhota beech me. Admin har channel/Short ka tag badal sakta hai.
 const YT_CREATOR_SIZES = ['bada', 'medium', 'chhota'];
-const YT_CREATOR_SIZE_LABELS = { bada: '⭐ Bada creator', medium: '👤 Medium creator', chhota: '🌱 Chhota creator' };
+const YT_CREATOR_SIZE_LABELS = { bada: '⭐ Big creator', medium: '👤 Medium creator', chhota: '🌱 Small creator' };
 function normalizeCreatorSize(v, fallback='medium') {
   const c = String(v || '').trim().toLowerCase();
   return YT_CREATOR_SIZES.includes(c) ? c : fallback;
@@ -4450,7 +4450,7 @@ function normalizeCreatorSize(v, fallback='medium') {
 // pehchante hain: /shorts/ link ya #shorts => short; watch/youtu.be
 // link bina shorts nishan ke => long. Admin tag badal sakta hai.
 const YT_VIDEO_KINDS = ['short', 'long'];
-const YT_VIDEO_KIND_LABELS = { short: '📱 Short', long: '🎬 Lambi video' };
+const YT_VIDEO_KIND_LABELS = { short: '📱 Short', long: '🎬 Long video' };
 function normalizeVideoKind(v, fallback='short') {
   const c = String(v || '').trim().toLowerCase();
   return YT_VIDEO_KINDS.includes(c) ? c : fallback;
@@ -4801,9 +4801,9 @@ async function refreshYouTubeAutoFeed(force = false) {
             Accept: 'application/atom+xml, application/xml, text/xml',
           } }
         );
-        if (!resp || !resp.ok) throw new Error(`YouTube RSS jawab nahi de raha (${resp ? resp.status : 'network'})`);
+        if (!resp || !resp.ok) throw new Error(`YouTube RSS is not responding (${resp ? resp.status : 'network'})`);
         const text = await resp.text();
-        if (text.length > 1024 * 1024) throw new Error('RSS jawab bahut bada hai');
+        if (text.length > 1024 * 1024) throw new Error('RSS response is too big');
         const items = parseYouTubeRss(text);
         const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM youtube_shorts').get();
         let order = maxRow.m;
@@ -5260,7 +5260,7 @@ async function youtubeApiSearch(query) {
     const resp = await trendFetch(
       `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
       { signal: controller.signal, headers: { Accept: 'application/json' } });
-    if (!resp || !resp.ok) throw new Error(`YouTube API jawab nahi de raha (${resp ? resp.status : 'network'})`);
+    if (!resp || !resp.ok) throw new Error(`YouTube API is not responding (${resp ? resp.status : 'network'})`);
     const data = JSON.parse(await resp.text());
     const found = (Array.isArray(data.items) ? data.items : [])
       .filter((it) => it && it.id && YT_VIDEO_ID_RE.test(it.id.videoId || ''));
@@ -5312,7 +5312,7 @@ app.get('/api/youtube-home', guestFeedLimiter, async (req, res) => {
 });
 app.get('/api/youtube-watch/:videoId', guestFeedLimiter, (req, res) => {
   const videoId = parseYouTubeVideoId(req.params.videoId);
-  if (!videoId) return res.status(400).json({ ok: false, error: 'Video link sahi nahi hai.' });
+  if (!videoId) return res.status(400).json({ ok: false, error: 'The video link is not valid.' });
   const watch = youtubeWatch(videoId);
   res.json({ ok: true, guest: !userFromRequest(req), ...watch });
 });
@@ -5321,13 +5321,13 @@ app.get('/api/youtube-channel', guestFeedLimiter, (req, res) => {
     channelId: req.query.channelId, handle: req.query.handle, name: req.query.name,
   });
   if (!page) return res.status(404).json({ ok: false,
-    error: 'Ye channel OpenTalk ke pool me nahi mila.' });
+    error: 'This channel was not found in the OpenTalk pool.' });
   res.json({ ok: true, guest: !userFromRequest(req), ...page });
 });
 app.get('/api/youtube-search', guestFeedLimiter, async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 80);
   if (q.length < 2) return res.status(400).json({ ok: false,
-    error: 'Kam se kam 2 akshar likho.' });
+    error: 'Write at least 2 characters.' });
   const found = searchYouTubeShorts(q);
   const poolVideos = found.shorts;
   let apiVideos = null; let apiError = '';
@@ -5345,8 +5345,8 @@ app.get('/api/youtube-search', guestFeedLimiter, async (req, res) => {
     suggestions: found.suggestions,
     searchScope: youtubeApiKey() ? 'youtube' : 'pool',
     scopeNote: youtubeApiKey()
-      ? 'Poori YouTube me khoj ho rahi hai (official API).'
-      : 'Abhi khoj OpenTalk ke channel pool me hi hoti hai. Poori YouTube khoj ke liye server me YOUTUBE_API_KEY lagana hoga.',
+      ? 'Searching all of YouTube (official API).'
+      : 'Right now search only happens in the OpenTalk channel pool. For full YouTube search, YOUTUBE_API_KEY must be set on the server.',
     apiError });
 });
 app.get('/api/youtube-shorts', guestFeedLimiter, async (req, res) => {
@@ -5383,21 +5383,21 @@ app.post('/api/admin/youtube-auto', requireAuth, requireAdmin, async (req, res) 
   res.json({ ok: true, ...youtubeAutoState(),
     channels: listYouTubeChannels(), shorts: listYouTubeShorts(), refresh,
     message: refresh && refresh.paused
-      ? '⏸️ Auto feed paused hai — RSS se nayi video nahi aayengi. Pool ki purani video dikhti rahengi; resume karne ke liye switch chalu karo.'
-      : body.refresh ? 'Auto feed taaza ho gaya.'
-      : body.enabled === true ? 'Auto feed resume ho gaya — RSS se nayi video phir aayengi.'
-      : body.enabled === false ? '⏸️ Auto feed paused — pool ki purani video dikhti rahengi.'
-      : 'Setting save ho gayi.' });
+      ? '⏸️ Auto feed is paused — new videos will not come from RSS. Old videos in the pool will stay visible; turn the switch on to resume.'
+      : body.refresh ? 'Auto feed refreshed.'
+      : body.enabled === true ? 'Auto feed resumed — new videos will come from RSS again.'
+      : body.enabled === false ? '⏸️ Auto feed paused — old videos in the pool will stay visible.'
+      : 'Setting saved.' });
 });
 app.post('/api/admin/youtube-auto/channels', requireAuth, requireAdmin, async (req, res) => {
   const body = req.body || {};
   const channelId = parseYouTubeChannelId(body.url || body.channelId);
   if (!channelId) {
     return res.status(400).json({ ok: false,
-      error: 'Channel link sahi nahi laga. youtube.com/channel/UC… wala link ya UC se shuru channel ID dalo. (@handle wale link se ID nahi milti.)' });
+      error: 'The channel link does not look right. Enter a youtube.com/channel/UC… link or a channel ID starting with UC. (An @handle link does not give the ID.)' });
   }
   const exists = db.prepare('SELECT id FROM youtube_auto_channels WHERE channel_id=?').get(channelId);
-  if (exists) return res.status(409).json({ ok: false, error: 'Ye channel pehle se auto list me hai.' });
+  if (exists) return res.status(409).json({ ok: false, error: 'This channel is already in the auto list.' });
   const info = db.prepare(
     `INSERT INTO youtube_auto_channels (channel_id, name, handle, enabled, category, creator_size, created_at)
      VALUES (?, ?, ?, 1, ?, ?, ?)`
@@ -5409,14 +5409,14 @@ app.post('/api/admin/youtube-auto/channels', requireAuth, requireAdmin, async (r
   res.status(201).json({ ok: true, ...youtubeAutoState(), channels: listYouTubeChannels(),
     shorts: listYouTubeShorts(), refresh,
     message: refresh && refresh.paused
-      ? 'Channel jud gaya, lekin auto feed paused hai — resume karne par uski video aayengi.'
-      : 'Channel jud gaya, uski taaza video khud aayengi.' });
+      ? 'Channel added, but auto feed is paused — its videos will come when you resume.'
+      : 'Channel added, its latest videos will come on their own.' });
 });
 app.patch('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (req, res) => {
   ensureYouTubeColumns();
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM youtube_auto_channels WHERE id=?').get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Channel not found.' });
   const body = req.body || {};
   const category = body.category !== undefined
     ? normalizeYtCategory(body.category) : normalizeYtCategory(row.category);
@@ -5430,26 +5430,26 @@ app.patch('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (re
   auditAdmin(req, 'youtube_auto.channel_edit', 'youtube_channel', id,
     `${row.channel_id} category=${category} size=${creatorSize}`);
   res.json({ ok: true, ...youtubeAutoState(), channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
-    message: 'Channel tag badal gaya.' });
+    message: 'Channel tag changed.' });
 });
 app.delete('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM youtube_auto_channels WHERE id=?').get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Channel not found.' });
   db.prepare("DELETE FROM youtube_shorts WHERE source='auto' AND channel_id=?").run(row.channel_id);
   db.prepare('DELETE FROM youtube_auto_channels WHERE id=?').run(id);
   auditAdmin(req, 'youtube_auto.channel_delete', 'youtube_channel', id, row.channel_id);
   res.json({ ok: true, ...youtubeAutoState(), channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
-    message: 'Channel aur uski auto video hat gayi.' });
+    message: 'Channel and its auto videos removed.' });
 });
 app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   const body = req.body || {};
   const videoId = parseYouTubeVideoId(body.url || body.videoId);
   if (!videoId) {
-    return res.status(400).json({ ok: false, error: 'YouTube link sahi nahi laga. Shorts/watch link ya 11 akshar ki video ID dalo.' });
+    return res.status(400).json({ ok: false, error: 'The YouTube link does not look right. Enter a Shorts/watch link or an 11-character video ID.' });
   }
   const exists = db.prepare('SELECT id FROM youtube_shorts WHERE video_id = ?').get(videoId);
-  if (exists) return res.status(409).json({ ok: false, error: 'Ye Short pehle se list me hai.' });
+  if (exists) return res.status(409).json({ ok: false, error: 'This Short is already in the list.' });
   const title = String(body.title || '').trim().slice(0, 160);
   const channelName = String(body.channelName || '').trim().slice(0, 80);
   const channelHandle = String(body.channelHandle || '').trim().slice(0, 40);
@@ -5468,12 +5468,12 @@ app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
     videoKind, publishedAt, now());
   auditAdmin(req, 'youtube_shorts.add', 'youtube_short', Number(info.lastInsertRowid), videoId);
   const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(Number(info.lastInsertRowid));
-  res.status(201).json({ ok: true, short: youtubeShortView(row), shorts: listYouTubeShorts(), message: 'Short list me jud gaya.' });
+  res.status(201).json({ ok: true, short: youtubeShortView(row), shorts: listYouTubeShorts(), message: 'Short added to the list.' });
 });
 app.patch('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Short nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Short not found.' });
   const body = req.body || {};
   if (body.direction === 'up' || body.direction === 'down') {
     const other = body.direction === 'up'
@@ -5489,7 +5489,7 @@ app.patch('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res)
       }
     }
     auditAdmin(req, 'youtube_shorts.reorder', 'youtube_short', id, body.direction);
-    return res.json({ ok: true, shorts: listYouTubeShorts(), message: 'Order badal gaya.' });
+    return res.json({ ok: true, shorts: listYouTubeShorts(), message: 'Order changed.' });
   }
   const title = body.title !== undefined ? String(body.title).trim().slice(0, 160) : row.title;
   const channelName = body.channelName !== undefined ? String(body.channelName).trim().slice(0, 80) : row.channel_name;
@@ -5511,15 +5511,15 @@ app.patch('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res)
   ).run(title, channelName, channelHandle, sortOrder, category, creatorSize, videoKind, publishedAt, id);
   auditAdmin(req, 'youtube_shorts.edit', 'youtube_short', id, row.video_id);
   const updated = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
-  res.json({ ok: true, short: youtubeShortView(updated), shorts: listYouTubeShorts(), message: 'Short update ho gaya.' });
+  res.json({ ok: true, short: youtubeShortView(updated), shorts: listYouTubeShorts(), message: 'Short updated.' });
 });
 app.delete('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Short nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Short not found.' });
   db.prepare('DELETE FROM youtube_shorts WHERE id = ?').run(id);
   auditAdmin(req, 'youtube_shorts.delete', 'youtube_short', id, row.video_id);
-  res.json({ ok: true, shorts: listYouTubeShorts(), message: 'Short list se hat gaya.' });
+  res.json({ ok: true, shorts: listYouTubeShorts(), message: 'Short removed from the list.' });
 });
 
 
@@ -5729,8 +5729,8 @@ function igLinkBotSettings() {
     lastDiscoveryAt: Number(getSetting('ig_link_bot_last_discovery_at')) || 0,
     lastMessage: getSetting('ig_link_bot_last_message') || '',
     lastError: getSetting('ig_link_bot_last_error') || '',
-    discoverySource: 'Bing public search, phir DuckDuckGo public search (ek band ho to dusra)',
-    popularityNote: 'Popular ka andaza: jo reel kai jagah dikhe aur haal me lagi ho, wo pehle/upar aati hai. Instagram ke asal view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate.',
+    discoverySource: 'Bing public search, then DuckDuckGo public search (if one is down, the other)',
+    popularityNote: 'Popularity guess: a reel that shows up in many places and was added recently comes first/on top. There is no official way to count real Instagram views/likes, so we do not show fake numbers.',
   };
 }
 // Rao ka order (2026-12-22): Instagram Link Bot aur YouTube Shorts ka
@@ -5745,7 +5745,7 @@ function applyReelAutoPauseMigration() {
     setSetting('ig_link_bot_enabled', '0');
     setSetting('ig_link_bot_paused_by_rao_20261222', '1');
     setSetting('ig_link_bot_last_message',
-      '🗑️ Saare Instagram Link Bot delete ho gaye hain. Feed ki reel dikhti rahengi; queue ki reel admin panel se haath se lagayi ja sakti hai.');
+      '🗑️ All Instagram Link Bots have been deleted. Reels in the feed will stay visible; queued reels can be added by hand from the admin panel.');
     result.instagramPaused = true;
   }
   if (getSetting('youtube_auto_paused_by_rao_20261222') !== '1') {
@@ -5769,7 +5769,7 @@ function igLinkBotState() {
   ).all().map(igQueueView);
   return {
     ...igLinkBotSettings(),
-    label: 'Instagram reel (bot delete ho gaye)',
+    label: 'Instagram reels (bots deleted)',
     pendingCount: counts.pending || 0,
     queuedCount: counts.queued || 0,
     doneCount: counts.done || 0,
@@ -5939,7 +5939,7 @@ function seedInstagramReels() {
   const insert = db.prepare(
     `INSERT OR IGNORE INTO instagram_link_queue
        (shortcode, permalink, kind, title, account_name, account_handle, category, source, status, created_at, bot_id, seen_count)
-     VALUES (?, ?, 'reel', ?, ?, ?, ?, 'seed (public search se verified)', 'queued', ?, 0, 1)`
+     VALUES (?, ?, 'reel', ?, ?, ?, ?, 'seed (verified from public search)', 'queued', ?, 0, 1)`
   );
   for (const [code, category, handle, author, title] of IG_SEED_REELS) {
     const inFeed = db.prepare('SELECT id FROM instagram_embeds WHERE shortcode=?').get(code);
@@ -5960,7 +5960,7 @@ function seedInstagramReels() {
     if (activated) {
       setSetting('ig_link_bot_first_batch_done', '1');
       setSetting('ig_link_bot_last_message',
-        `Seed se pehla batch laga: ${activated} reel. Baaki queue me hain — admin panel se haath se lagayi ja sakti hain (bot delete ho gaye hain).`);
+        `First batch added from seed: ${activated} reels. The rest are in the queue — they can be added by hand from the admin panel (bots have been deleted).`);
     }
   }
   return { seeded, activated };
@@ -5988,7 +5988,7 @@ function runInstagramLinkBot({ force = false } = {}) {
       const activated = activateQueuedInstagramLinks(Math.min(10, queuedCount));
       setSetting('ig_link_bot_first_batch_done', '1');
       setSetting('ig_link_bot_last_message',
-        `Bot ne pehla batch lagaya: ${activated} reel. Ab har lagbhag ${Math.round(1440 / cfg.perDay)} minute me 1 nayi reel aayegi (din me lagbhag ${cfg.perDay}).`);
+        `The bot added the first batch: ${activated} reels. Now 1 new reel will come about every ${Math.round(1440 / cfg.perDay)} minutes (about ${cfg.perDay} a day).`);
       return { activated, firstBatch: true };
     }
     return { activated: 0, skipped: 'queue-empty' };
@@ -6007,8 +6007,8 @@ function runInstagramLinkBot({ force = false } = {}) {
   }
   const activated = activateQueuedInstagramLinks(count);
   setSetting('ig_link_bot_last_message', activated
-    ? `Admin ne queue se ${activated} link feed me lagaya.`
-    : 'Queue khaali hai — lagane ko koi link nahi.');
+    ? `The admin added ${activated} links from the queue to the feed.`
+    : 'The queue is empty — no link to add.');
   return { activated };
 }
 // Public search result page se reel link nikaalo (Instagram ki site ko
@@ -6102,7 +6102,7 @@ async function discoverInstagramLinks({ force = false } = {}) {
       }
     }
     if (!bot) {
-      setSetting('ig_link_bot_last_error', 'Saare 100 bot band hain — khoj ruki hai.');
+      setSetting('ig_link_bot_last_error', 'All 100 bots are off — search is stopped.');
       return { found: 0, skipped: 'all-bots-off' };
     }
     const category = bot.category;
@@ -6136,17 +6136,17 @@ async function discoverInstagramLinks({ force = false } = {}) {
               'Accept-Language': 'hi-IN,hi;q=0.9,en;q=0.8',
             } });
           if (!resp || !resp.ok) {
-            sourceErrors.push(`${source.name}: jawab nahi (${resp ? resp.status : 'network'})`);
+            sourceErrors.push(`${source.name}: no response (${resp ? resp.status : 'network'})`);
             continue;
           }
           const text = await resp.text();
           if (text.length > 2 * 1024 * 1024) {
-            sourceErrors.push(`${source.name}: jawab bahut bada`);
+            sourceErrors.push(`${source.name}: response too big`);
             continue;
           }
           const found = extractInstagramLinksFromPublicPage(text).slice(0, 10);
           if (!found.length) {
-            sourceErrors.push(`${source.name}: is baar koi reel link nahi mila`);
+            sourceErrors.push(`${source.name}: no reel link found this time`);
             continue;
           }
           links = found;
@@ -6157,7 +6157,7 @@ async function discoverInstagramLinks({ force = false } = {}) {
         } finally { clearTimeout(timer); }
       }
       if (!links.length) {
-        throw new Error(`Sab public source band/khaali hain (${sourceErrors.join('; ')}) — bot thodi der me phir koshish karega, haath se link dal sakte ho.`);
+        throw new Error(`All public sources are off/empty (${sourceErrors.join('; ')}) — the bot will try again in a little while, you can add a link by hand.`);
       }
       // Auto-approve (default ON) sirf surakshit reel/post link ke liye:
       // gande/adult/spam shabd wala ya tv link manzoori hisse me jayega,
@@ -6177,7 +6177,7 @@ async function discoverInstagramLinks({ force = false } = {}) {
       };
       setSetting('ig_link_bot_last_error', '');
       setSetting('ig_link_bot_last_message',
-        `Bot ne ${usedSource} se ${category} ke ${result.added} naye link dhundhe (${queuedResult.added} auto-approve queue me, ${pendingResult.added} manzoori ke intezaar me), ${result.duplicates} duplicate chhode.`);
+        `The bot found ${result.added} new ${category} links from ${usedSource} (${queuedResult.added} in the auto-approve queue, ${pendingResult.added} waiting for approval), ${result.duplicates} duplicates skipped.`);
       return { found: result.added, botId: bot.id, botName: bot.name, autoApproved: queuedResult.added,
         pending: pendingResult.added, duplicates: result.duplicates, category,
         source: usedSource,
@@ -6243,7 +6243,7 @@ app.post('/api/admin/instagram-link-bot', requireAuth, requireAdmin, async (req,
   if (body.perDay !== undefined) {
     const perDay = Math.floor(Number(body.perDay));
     if (!Number.isFinite(perDay) || perDay < 1 || perDay > 500) {
-      return res.status(400).json({ ok: false, error: 'Roz ke link 1 se 500 ke beech rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep daily links between 1 and 500.' });
     }
     setSetting('ig_link_bot_per_day', String(perDay));
     auditAdmin(req, 'instagram_link_bot.per_day', 'instagram_link_bot', 0, String(perDay));
@@ -6298,18 +6298,18 @@ app.post('/api/admin/instagram-link-bot', requireAuth, requireAdmin, async (req,
     auditAdmin(req, 'instagram_link_bot.run_now', 'instagram_link_bot', 0, JSON.stringify(run));
   }
   const bot = igLinkBotState();
-  let message = '🗑️ Saare Instagram Link Bot delete ho gaye hain. Feed ki reel dikhti rahengi; queue ki reel yahi se haath se lagayi ja sakti hai.';
+  let message = '🗑️ All Instagram Link Bots have been deleted. Reels in the feed will stay visible; queued reels can be added by hand from here.';
   if (discovery) {
     message = discovery.paused
-      ? '🗑️ Bot delete ho gaye hain — discovery band hai.'
+      ? '🗑️ Bots have been deleted — discovery is off.'
       : discovery.error
-      ? `Bot link nahi dhundh paya: ${discovery.error}`
-      : `Bot ne ${discovery.found} naye link dhundhe (${discovery.category}).`;
+      ? `The bot could not find a link: ${discovery.error}`
+      : `The bot found ${discovery.found} new links (${discovery.category}).`;
   } else if (run) {
     message = run.deleted
-      ? '🗑️ Bot delete ho gaye hain — apne aap kuch nahi lagega. Queue ki reel haath se lagao.'
-      : run.activated ? `Queue se ${run.activated} link feed me lag gaya.`
-        : 'Queue khaali hai — haath se link dalo.';
+      ? '🗑️ Bots have been deleted — nothing will be added on its own. Add queued reels by hand.'
+      : run.activated ? `${run.activated} links from the queue were added to the feed.`
+        : 'The queue is empty — add a link by hand.';
   }
   res.json({ ok: true, bot, embeds: listInstagramEmbeds(true), discovery, run, message });
 });
@@ -6317,7 +6317,7 @@ app.get('/api/admin/instagram-link-bot/bots/:id', requireAuth, requireAdmin, (re
   ensureInstagramBotTables();
   const bot = db.prepare('SELECT * FROM instagram_link_bots WHERE id=?')
     .get(Number(req.params.id));
-  if (!bot) return res.status(404).json({ ok: false, error: 'Bot nahi mila.' });
+  if (!bot) return res.status(404).json({ ok: false, error: 'Bot not found.' });
   const reels = db.prepare(
     'SELECT * FROM instagram_embeds WHERE bot_id=? ORDER BY id DESC LIMIT 100'
   ).all(bot.id).map((row) => instagramEmbedView(row));
@@ -6339,15 +6339,15 @@ app.post('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) =>
     return res.status(201).json({
       ok: true, queued: result.added, duplicates: result.duplicates, invalid: result.invalid,
       embeds: listInstagramEmbeds(true), bot: igLinkBotState(),
-      message: `${result.added} link queue me gaya — admin panel se haath se feed me lagaya jayega (bot delete ho gaye hain).${result.duplicates ? ` ${result.duplicates} duplicate chhoda.` : ''}${result.invalid ? ` ${result.invalid} galat link chhoda.` : ''}`,
+      message: `${result.added} links went to the queue — they will be added to the feed by hand from the admin panel (bots have been deleted).${result.duplicates ? ` ${result.duplicates} duplicates skipped.` : ''}${result.invalid ? ` ${result.invalid} wrong links skipped.` : ''}`,
     });
   }
   const parsed = parseInstagramLink(body.url);
   if (!parsed) {
-    return res.status(400).json({ ok: false, error: 'Instagram link sahi nahi laga. Reel ya post ka poora link dalo, jaise https://www.instagram.com/reel/…' });
+    return res.status(400).json({ ok: false, error: 'The Instagram link does not look right. Enter the full reel or post link, like https://www.instagram.com/reel/…' });
   }
   const exists = db.prepare('SELECT id FROM instagram_embeds WHERE shortcode = ?').get(parsed.shortcode);
-  if (exists) return res.status(409).json({ ok: false, error: 'Ye Instagram reel/post pehle se list me hai.' });
+  if (exists) return res.status(409).json({ ok: false, error: 'This Instagram reel/post is already in the list.' });
   const title = String(body.title || '').trim().slice(0, 160);
   const accountName = String(body.accountName || '').trim().slice(0, 80);
   let accountHandle = String(body.accountHandle || '').trim().slice(0, 40);
@@ -6360,12 +6360,12 @@ app.post('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) =>
   ).run(parsed.shortcode, parsed.permalink, parsed.kind, title, accountName, accountHandle, maxRow.m + 1, now());
   auditAdmin(req, 'instagram_embeds.add', 'instagram_embed', Number(info.lastInsertRowid), parsed.shortcode);
   const row = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(Number(info.lastInsertRowid));
-  res.status(201).json({ ok: true, embed: instagramEmbedView(row), embeds: listInstagramEmbeds(), message: 'Instagram reel/post list me jud gaya.' });
+  res.status(201).json({ ok: true, embed: instagramEmbedView(row), embeds: listInstagramEmbeds(), message: 'Instagram reel/post added to the list.' });
 });
 app.patch('/api/admin/instagram-embeds/:id', requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Instagram item nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Instagram item not found.' });
   const body = req.body || {};
   if (body.direction === 'up' || body.direction === 'down') {
     const other = body.direction === 'up'
@@ -6380,7 +6380,7 @@ app.patch('/api/admin/instagram-embeds/:id', requireAuth, requireAdmin, (req, re
       }
     }
     auditAdmin(req, 'instagram_embeds.reorder', 'instagram_embed', id, body.direction);
-    return res.json({ ok: true, embeds: listInstagramEmbeds(), message: 'Order badal gaya.' });
+    return res.json({ ok: true, embeds: listInstagramEmbeds(), message: 'Order changed.' });
   }
   const title = body.title !== undefined ? String(body.title).trim().slice(0, 160) : row.title;
   const accountName = body.accountName !== undefined ? String(body.accountName).trim().slice(0, 80) : row.account_name;
@@ -6390,15 +6390,15 @@ app.patch('/api/admin/instagram-embeds/:id', requireAuth, requireAdmin, (req, re
   ).run(title, accountName, accountHandle, id);
   auditAdmin(req, 'instagram_embeds.edit', 'instagram_embed', id, row.shortcode);
   const updated = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(id);
-  res.json({ ok: true, embed: instagramEmbedView(updated), embeds: listInstagramEmbeds(), message: 'Instagram item update ho gaya.' });
+  res.json({ ok: true, embed: instagramEmbedView(updated), embeds: listInstagramEmbeds(), message: 'Instagram item updated.' });
 });
 app.delete('/api/admin/instagram-embeds/:id', requireAuth, requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   const row = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Instagram item nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Instagram item not found.' });
   db.prepare('DELETE FROM instagram_embeds WHERE id = ?').run(id);
   auditAdmin(req, 'instagram_embeds.delete', 'instagram_embed', id, row.shortcode);
-  res.json({ ok: true, embeds: listInstagramEmbeds(), message: 'Instagram item list se hat gaya.' });
+  res.json({ ok: true, embeds: listInstagramEmbeds(), message: 'Instagram item removed from the list.' });
 });
 
 app.get('/api/reels', requireAuth, requireProfile, (req, res) => {
@@ -6430,18 +6430,18 @@ app.get('/api/me/saved-reels', requireAuth, requireProfile, (req, res) => {
 app.get('/api/reels/:id', requireAuth, requireProfile, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   res.json({ ok: true, reel: reelView(row, req.user.id) });
 });
 app.get('/api/reels/:id/media', requireAuth, requireProfile, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!row || !row.media_path || !reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const filePath = path.join(REELS_MEDIA_DIR, path.basename(row.media_path));
   if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ ok: false, error: 'Reel media nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'Reel media not found.' });
   }
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('Content-Disposition', 'inline');
@@ -6452,16 +6452,16 @@ app.get('/api/reels/:id/media', requireAuth, requireProfile, (req, res) => {
 app.delete('/api/reels/:id', requireAuth, requireProfile, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!row || row.user_id !== req.user.id) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   deleteReelFile(row);
   db.prepare('DELETE FROM reels WHERE id = ?').run(row.id);
-  res.json({ ok: true, message: 'Reel hat gayi.' });
+  res.json({ ok: true, message: 'Reel removed.' });
 });
 app.post('/api/reels/:id/like', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const existing = db.prepare('SELECT 1 FROM reel_likes WHERE reel_id=? AND user_id=?')
     .get(row.id, req.user.id);
@@ -6474,7 +6474,7 @@ app.post('/api/reels/:id/like', requireAuth, requireProfile, socialLimiter, (req
       .run(row.id, req.user.id, now());
     liked = true;
     notify(row.user_id, req.user.id, 'reel_like', null, null,
-      'ne tumhari reel like ki', null, null, row.id, null);
+      'liked your reel', null, null, row.id, null);
   }
   const likeCount = db.prepare('SELECT COUNT(*) AS c FROM reel_likes WHERE reel_id=?').get(row.id).c;
   res.json({ ok: true, liked, likeCount });
@@ -6482,13 +6482,13 @@ app.post('/api/reels/:id/like', requireAuth, requireProfile, socialLimiter, (req
 app.post('/api/reels/:id/save', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const existing = db.prepare('SELECT 1 FROM saved_reels WHERE reel_id=? AND user_id=?')
     .get(row.id, req.user.id);
   if (existing) db.prepare('DELETE FROM saved_reels WHERE reel_id=? AND user_id=?').run(row.id, req.user.id);
   else db.prepare('INSERT INTO saved_reels (reel_id, user_id, created_at) VALUES (?, ?, ?)').run(row.id, req.user.id, now());
-  res.json({ ok: true, saved: !existing, message: existing ? 'Save hat gaya.' : 'Reel save ho gayi.' });
+  res.json({ ok: true, saved: !existing, message: existing ? 'Removed from saved.' : 'Reel saved.' });
 });
 function reelCommentView(c, userId) {
   return {
@@ -6508,7 +6508,7 @@ const REEL_COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_
 app.get('/api/reels/:id/comments', requireAuth, requireProfile, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const rows = db.prepare(
     `${REEL_COMMENT_SELECT} WHERE c.reel_id = ?
@@ -6526,14 +6526,14 @@ app.get('/api/reels/:id/comments', requireAuth, requireProfile, (req, res) => {
 app.post('/api/reels/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const body = String((req.body && req.body.body) || '').trim();
   if (!body || body.length > 1000) {
-    return res.status(400).json({ ok: false, error: 'Comment 1-1000 akshar ka rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the comment between 1 and 1000 characters.' });
   }
   if (wordFilterHit(body)) {
-    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   }
   const info = db.prepare(
     'INSERT INTO reel_comments (reel_id, user_id, body, created_at) VALUES (?, ?, ?, ?)'
@@ -6541,7 +6541,7 @@ app.post('/api/reels/:id/comments', requireAuth, requireProfile, socialLimiter, 
   const comment = db.prepare(`${REEL_COMMENT_SELECT} WHERE c.id = ?`)
     .get(Number(info.lastInsertRowid));
   notify(row.user_id, req.user.id, 'reel_comment', null, null,
-    `ne reel par comment kiya: ${body.slice(0, 120)}`, null, null, row.id, comment.id);
+    `commented on your reel: ${body.slice(0, 120)}`, null, null, row.id, comment.id);
   notifyMentions(req.user.id, body, null, null, 'reel comment', row.id, comment.id);
   const commentCount = db.prepare(
     'SELECT COUNT(*) AS c FROM reel_comments WHERE reel_id=?').get(row.id).c;
@@ -6549,53 +6549,53 @@ app.post('/api/reels/:id/comments', requireAuth, requireProfile, socialLimiter, 
 });
 app.delete('/api/reels/comments/:id', requireAuth, requireProfile, (req, res) => {
   const comment = db.prepare('SELECT * FROM reel_comments WHERE id = ?').get(Number(req.params.id));
-  if (!comment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+  if (!comment) return res.status(404).json({ ok: false, error: 'Comment not found.' });
   const reel = getReelRow(comment.reel_id);
   if (comment.user_id !== req.user.id && (!reel || reel.user_id !== req.user.id)) {
-    return res.status(403).json({ ok: false, error: 'Ye comment tum nahi hata sakte.' });
+    return res.status(403).json({ ok: false, error: 'You cannot delete this comment.' });
   }
   db.prepare('DELETE FROM reel_comments WHERE id = ?').run(comment.id);
-  res.json({ ok: true, message: 'Comment hat gaya.' });
+  res.json({ ok: true, message: 'Comment removed.' });
 });
 app.post('/api/reels/:id/report', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id) || row.user_id === req.user.id) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
-  if (!reason) return res.status(400).json({ ok: false, error: 'Report ki wajah likho.' });
+  if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the report.' });
   db.prepare(
     'INSERT INTO reports (reporter_id, reported_id, reason, reel_id, created_at) VALUES (?, ?, ?, ?, ?)'
   ).run(req.user.id, row.user_id, reason, row.id, now());
-  res.json({ ok: true, message: 'Report mil gayi. Dhanyavaad.' });
+  res.json({ ok: true, message: 'Report received. Thank you.' });
 });
 app.post('/api/reels/:id/share', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
   if (!reelVisibleTo(row, req.user.id)) {
-    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    return res.status(404).json({ ok: false, error: 'Reel not found.' });
   }
   const target = findUserByUsername(req.body && req.body.username);
   if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) {
-    return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'No user with this @username was found.' });
   }
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
-    return res.status(403).json({ ok: false, error: 'Is user ko reel nahi bhej sakte.' });
+    return res.status(403).json({ ok: false, error: 'You cannot send a reel to this user.' });
   }
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const link = `${proto}://${req.get('host')}/?r=${row.id}`;
   const captionBit = row.caption ? ` "${row.caption.slice(0, 100)}"` : '';
   const chat = findOrCreateDm(req.user.id, target.id);
-  const m = insertMessage(chat.id, req.user.id, `Reel bheji (@${row.username} ki${captionBit}): ${link}`);
+  const m = insertMessage(chat.id, req.user.id, `Shared a reel by @${row.username}${captionBit}: ${link}`);
   broadcastMessage(m);
   for (const uid of [req.user.id, target.id]) emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
-  res.json({ ok: true, chatId: chat.id, message: `@${target.username} ko reel bhej di.` });
+  res.json({ ok: true, chatId: chat.id, message: `Reel sent to @${target.username}.` });
 });
 
 // ---------------------------------------------------------- admin: analytics/content/featured/settings
 app.get('/api/admin/analytics', requireAuth, requireAdmin, (req, res) => {
   const days = Number(req.query.days || 7);
   if (![7, 30].includes(days)) {
-    return res.status(400).json({ ok: false, error: 'Analytics ke liye days 7 ya 30 rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep days as 7 or 30 for analytics.' });
   }
   const IST = 5.5 * 3600 * 1000;
   const todayStart = istDayStart(now());
@@ -6634,7 +6634,7 @@ app.get('/api/admin/analytics', requireAuth, requireAdmin, (req, res) => {
 app.get('/api/admin/content', requireAuth, requireAdmin, (req, res) => {
   const type = String(req.query.type || 'posts') === 'status' ? 'statuses' : String(req.query.type || 'posts');
   if (!['posts', 'reels', 'statuses', 'comments'].includes(type)) {
-    return res.status(400).json({ ok: false, error: 'Content type posts, reels, statuses ya comments rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the content type as posts, reels, statuses or comments.' });
   }
   const q = String(req.query.q || '').trim().toLowerCase();
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
@@ -6693,23 +6693,23 @@ app.delete('/api/admin/content/:type/:id', requireAuth, requireAdmin, (req, res)
   const type = String(req.params.type) === 'status' ? 'statuses' : String(req.params.type);
   const id = Number(req.params.id);
   if (!['posts', 'reels', 'statuses', 'comments'].includes(type) || !Number.isInteger(id)) {
-    return res.status(400).json({ ok: false, error: 'Content type/id sahi bhejo.' });
+    return res.status(400).json({ ok: false, error: 'Send a valid content type/id.' });
   }
   if (type === 'posts') {
     const row = getPostRow(id);
-    if (!row) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+    if (!row) return res.status(404).json({ ok: false, error: 'Post not found.' });
     deletePostFile(row);
     db.prepare('DELETE FROM posts WHERE id = ?').run(id);
     auditAdmin(req, 'content.post.delete', 'post', id, `@${row.username}`);
   } else if (type === 'reels') {
     const row = getReelRow(id);
-    if (!row) return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    if (!row) return res.status(404).json({ ok: false, error: 'Reel not found.' });
     deleteReelFile(row);
     db.prepare('DELETE FROM reels WHERE id = ?').run(id);
     auditAdmin(req, 'content.reel.delete', 'reel', id, `@${row.username}`);
   } else if (type === 'statuses') {
     const row = getStatusRow(id);
-    if (!row) return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    if (!row) return res.status(404).json({ ok: false, error: 'Status not found.' });
     deleteStatusFile(row);
     db.prepare('DELETE FROM statuses WHERE id = ?').run(id);
     auditAdmin(req, 'content.status.delete', 'status', id, `@${row.username}`);
@@ -6720,55 +6720,55 @@ app.delete('/api/admin/content/:type/:id', requireAuth, requireAdmin, (req, res)
     if (!kind && postComment && reelComment) {
       return res.status(400).json({
         ok: false,
-        error: 'Ye comment id post aur reel dono me hai. ?kind=post ya ?kind=reel bhejo.',
+        error: 'This comment id is in both post and reel. Send ?kind=post or ?kind=reel.',
       });
     }
     if (kind === 'reel' || (!kind && reelComment && !postComment)) {
-      if (!reelComment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+      if (!reelComment) return res.status(404).json({ ok: false, error: 'Comment not found.' });
       db.prepare('DELETE FROM reel_comments WHERE id = ?').run(id);
       auditAdmin(req, 'content.reel_comment.delete', 'reel_comment', id, '');
     } else {
-      if (!postComment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+      if (!postComment) return res.status(404).json({ ok: false, error: 'Comment not found.' });
       db.prepare('DELETE FROM post_comments WHERE id = ?').run(id);
       auditAdmin(req, 'content.comment.delete', 'comment', id, '');
     }
   }
-  res.json({ ok: true, message: 'Content delete ho gaya.' });
+  res.json({ ok: true, message: 'Content deleted.' });
 });
 app.delete('/api/admin/reels/:id', requireAuth, requireAdmin, (req, res) => {
   const row = getReelRow(req.params.id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Reel not found.' });
   deleteReelFile(row);
   db.prepare('DELETE FROM reels WHERE id = ?').run(row.id);
   auditAdmin(req, 'reel.delete', 'reel', row.id, `@${row.username}: ${(row.caption || '').slice(0, 120)}`);
-  res.json({ ok: true, message: 'Reel delete ho gayi.' });
+  res.json({ ok: true, message: 'Reel deleted.' });
 });
 app.patch('/api/admin/content/:type/:id', requireAuth, requireAdmin, (req, res) => {
   const typeMap = { posts: 'post', reels: 'reel' };
   const type = typeMap[String(req.params.type)];
   const id = Number(req.params.id);
   if (!type || !Number.isInteger(id) || (req.body && req.body.featured) === undefined) {
-    return res.status(400).json({ ok: false, error: 'Featured sirf post/reel par lagta hai.' });
+    return res.status(400).json({ ok: false, error: 'Featured only applies to a post/reel.' });
   }
   const featured = req.body.featured ? 1 : 0;
   const table = type === 'post' ? 'posts' : 'reels';
   const row = db.prepare(`SELECT id FROM ${table} WHERE id = ?`).get(id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Content nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Content not found.' });
   db.prepare(`UPDATE ${table} SET featured = ? WHERE id = ?`).run(featured, id);
   auditAdmin(req, featured ? `${type}.feature` : `${type}.unfeature`, type, id, '');
-  res.json({ ok: true, featured: !!featured, message: featured ? 'Featured lag gaya.' : 'Featured hat gaya.' });
+  res.json({ ok: true, featured: !!featured, message: featured ? 'Featured applied.' : 'Featured removed.' });
 });
 app.post('/api/admin/featured', requireAuth, requireAdmin, (req, res) => {
   const type = String((req.body && req.body.type) || '');
   const id = Number(req.body && req.body.id);
   if (!['post', 'reel'].includes(type) || !Number.isInteger(id)
       || (req.body && req.body.featured) === undefined) {
-    return res.status(400).json({ ok: false, error: 'Type post/reel, id aur featured bhejo.' });
+    return res.status(400).json({ ok: false, error: 'Send type post/reel, id and featured.' });
   }
   const featured = req.body.featured ? 1 : 0;
   const table = type === 'post' ? 'posts' : 'reels';
   const row = db.prepare(`SELECT id FROM ${table} WHERE id = ?`).get(id);
-  if (!row) return res.status(404).json({ ok: false, error: type === 'post' ? 'Post nahi mila.' : 'Reel nahi mili.' });
+  if (!row) return res.status(404).json({ ok: false, error: type === 'post' ? 'Post not found.' : 'Reel not found.' });
   db.prepare(`UPDATE ${table} SET featured = ? WHERE id = ?`).run(featured, id);
   auditAdmin(req, featured ? `${type}.feature` : `${type}.unfeature`, type, id, '');
   const item = type === 'post'
@@ -6776,7 +6776,7 @@ app.post('/api/admin/featured', requireAuth, requireAdmin, (req, res) => {
     : reelView(getReelRow(id), req.user.id);
   res.json({
     ok: true, type, id, featured: !!featured, item,
-    message: featured ? 'Featured lag gaya, explore/feed me upar dikhega.' : 'Featured hat gaya.',
+    message: featured ? 'Featured applied, it will show on top in explore/feed.' : 'Featured removed.',
   });
 });
 function settingsView() {
@@ -6812,13 +6812,13 @@ app.patch('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
     : body.registration_open;
   if (registration !== undefined) {
     setSetting('registration_open', registration ? '1' : '0');
-    changed.push(registration ? 'registration open' : 'registration band');
+    changed.push(registration ? 'registration open' : 'registration off');
   }
   const wordFilter = body.wordFilter !== undefined ? body.wordFilter : body.word_filter;
   if (wordFilter !== undefined) {
     if (!Array.isArray(wordFilter) || wordFilter.length > 200
         || wordFilter.some((w) => typeof w !== 'string' || !w.trim() || w.trim().length > 60)) {
-      return res.status(400).json({ ok: false, error: 'Word filter me 200 tak shabd rakho, har shabd 1-60 akshar ka.' });
+      return res.status(400).json({ ok: false, error: 'Keep up to 200 words in the word filter, each word 1-60 characters.' });
     }
     const cleaned = [...new Set(wordFilter.map((w) => w.trim().toLowerCase()))];
     setSetting('word_filter', JSON.stringify(cleaned));
@@ -6826,41 +6826,41 @@ app.patch('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
   }
   if (body.fileSharingEnabled !== undefined) {
     setSetting('file_sharing_enabled', body.fileSharingEnabled ? '1' : '0');
-    changed.push(body.fileSharingEnabled ? 'file sharing on' : 'file sharing band');
+    changed.push(body.fileSharingEnabled ? 'file sharing on' : 'file sharing off');
   }
   if (body.fileMaxMb !== undefined) {
     const mb = Number(body.fileMaxMb);
     if (!Number.isFinite(mb) || mb < 1 || mb > 25) {
-      return res.status(400).json({ ok: false, error: 'File size limit 1 se 25 MB ke beech rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep the file size limit between 1 and 25 MB.' });
     }
     setSetting('file_max_mb', String(Math.floor(mb)));
     changed.push(`file limit ${Math.floor(mb)} MB`);
   }
   if (!changed.length) {
-    return res.status(400).json({ ok: false, error: 'Koi setting nahi bheji gayi.' });
+    return res.status(400).json({ ok: false, error: 'No setting was sent.' });
   }
   auditAdmin(req, 'settings.update', 'settings', null, changed.join(', '));
-  res.json({ ok: true, settings: settingsView(), message: `Setting badal gayi: ${changed.join(', ')}.` });
+  res.json({ ok: true, settings: settingsView(), message: `Setting changed: ${changed.join(', ')}.` });
 });
 
 
 // ---------------------------------------------------------------- feedback + announcements (user)
 const feedbackLimiter = rateLimit({
   windowMs: 60 * 60 * 1000, max: limiterMax(10), standardHeaders: true, legacyHeaders: false,
-  message: { ok: false, error: 'Bahut zyada feedback bhej diya. Ek ghante baad try karo.' },
+  message: { ok: false, error: 'Too much feedback sent. Try again after one hour.' },
 });
 const FEEDBACK_CATEGORIES = ['bug', 'feature', 'account', 'other'];
 app.post('/api/feedback', requireAuth, requireProfile, feedbackLimiter, (req, res) => {
   const category = FEEDBACK_CATEGORIES.includes(req.body && req.body.category) ? req.body.category : 'other';
   const message = String((req.body && req.body.message) || '').trim();
   if (message.length < 3 || message.length > 1000) {
-    return res.status(400).json({ ok: false, error: 'Feedback 3 se 1000 akshar me likho.' });
+    return res.status(400).json({ ok: false, error: 'Write feedback in 3 to 1000 characters.' });
   }
   const t = now();
   const info = db.prepare(
     "INSERT INTO feedback (user_id, category, message, status, created_at, updated_at) VALUES (?, ?, ?, 'new', ?, ?)"
   ).run(req.user.id, category, message, t, t);
-  res.json({ ok: true, id: Number(info.lastInsertRowid), message: 'Feedback mil gaya, dhanyavaad! Admin jald dekhega.' });
+  res.json({ ok: true, id: Number(info.lastInsertRowid), message: 'Feedback received, thank you! The admin will look at it soon.' });
 });
 app.get('/api/announcements', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
@@ -6909,7 +6909,7 @@ const BOT_FREQUENCIES = {
 const BOT_DEFS = [
   {
     username: 'comedybot', name: 'Comedy Bot', category: 'comedy',
-    about: 'OpenTalk ka official bot — original content. Roz halki-phulki comedy. Bot jawab nahi deta, bas hasata hai.',
+    about: 'OpenTalk official bot — original content. Light comedy every day. The bot does not reply, it just makes you laugh.',
     effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'sunset',
     tags: '#comedy #hindi #hasna #opentalk',
     lines: [
@@ -6949,7 +6949,7 @@ const BOT_DEFS = [
   },
   {
     username: 'lovebot', name: 'Love Bot', category: 'love',
-    about: 'OpenTalk ka official bot — original content. Pyar bhari original lines. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Original lines full of love. The bot does not reply.',
     effectFrame: 'flame', effectName: 'fire', effectBg: 'sunset',
     tags: '#love #pyar #hindi #opentalk',
     lines: [
@@ -6989,7 +6989,7 @@ const BOT_DEFS = [
   },
   {
     username: 'shayaribot', name: 'Shayari Bot', category: 'shayari',
-    about: 'OpenTalk ka official bot — original content. Khud likhi hui Hindi shayari. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Self-written Hindi poetry. The bot does not reply.',
     effectFrame: 'vip-shine', effectName: 'gold', effectBg: 'galaxy',
     tags: '#shayari #hindi #dilse #opentalk',
     lines: [
@@ -7029,7 +7029,7 @@ const BOT_DEFS = [
   },
   {
     username: 'factsbot', name: 'Facts Bot', category: 'facts',
-    about: 'OpenTalk ka official bot — original content. Roz ek sahi aur mazedaar jaankari. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. One true and fun fact every day. The bot does not reply.',
     effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#facts #jaankari #hindi #opentalk',
     lines: [
@@ -7069,7 +7069,7 @@ const BOT_DEFS = [
   },
   {
     username: 'motivationbot', name: 'Motivation Bot', category: 'motivation',
-    about: 'OpenTalk ka official bot — original content. Roz ek hausla badhane wali baat. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. One encouraging thought every day. The bot does not reply.',
     effectFrame: 'golden-glow', effectName: 'gold', effectBg: 'dark-royal',
     tags: '#motivation #hausla #hindi #opentalk',
     lines: [
@@ -7112,7 +7112,7 @@ const BOT_DEFS = [
 const BOT_EXTRA_DEFS = [
   {
     username: 'studybot', name: 'Study Bot', category: 'study',
-    about: 'OpenTalk ka official bot — original content. Padhai ki chhoti-chhoti kaam ki baatein. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Small useful study tips. The bot does not reply.',
     effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#study #padhai #student #opentalk',
     lines: [
@@ -7142,7 +7142,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'techbot', name: 'Tech Bot', category: 'tech',
-    about: 'OpenTalk ka official bot — original content. Mobile aur internet ki kaam ki jaankari. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Useful mobile and internet information. The bot does not reply.',
     effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'galaxy',
     tags: '#tech #mobile #internet #opentalk',
     lines: [
@@ -7172,7 +7172,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'sportsbot', name: 'Sports Bot', category: 'sports',
-    about: 'OpenTalk ka official bot — original content. Khel aur sehat ki baatein. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Sports and health talk. The bot does not reply.',
     effectFrame: 'flame', effectName: 'fire', effectBg: 'forest',
     tags: '#sports #khel #sehat #opentalk',
     lines: [
@@ -7202,7 +7202,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'foodbot', name: 'Food Bot', category: 'food',
-    about: 'OpenTalk ka official bot — original content. Khane-peene ki mazedaar baatein. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Fun food and drink talk. The bot does not reply.',
     effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'peach',
     tags: '#food #khana #swad #opentalk',
     lines: [
@@ -7232,7 +7232,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'travelbot', name: 'Travel Bot', category: 'travel',
-    about: 'OpenTalk ka official bot — original content. Ghumne-phirne ki baatein. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. Travel talk. The bot does not reply.',
     effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#travel #ghumna #safar #opentalk',
     lines: [
@@ -7262,7 +7262,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'quotesbot', name: 'Quotes Bot', category: 'quotes',
-    about: 'OpenTalk ka official bot — original content. Roz ek gehri baat, apne shabdon me. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — original content. One deep thought every day, in its own words. The bot does not reply.',
     effectFrame: 'vip-shine', effectName: 'gold', effectBg: 'dark-royal',
     tags: '#quotes #soch #zindagi #opentalk',
     lines: [
@@ -7294,7 +7294,7 @@ const BOT_EXTRA_DEFS = [
 // Dedicated Reel Bot: ab reel nahi banata, sirf post/status dalta hai.
 const REEL_BOT_DEF = {
   username: 'reelbot', name: 'Reel Bot', category: 'reels',
-  about: 'OpenTalk ka official bot — original content. Post aur status dalta hai. Bot jawab nahi deta.',
+  about: 'OpenTalk official bot — original content. Publishes posts and statuses. The bot does not reply.',
   effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'galaxy',
   tags: '#reel #hindi #shorts #opentalk',
   lines: [
@@ -7329,54 +7329,54 @@ const REEL_BOT_DEF = {
 // copy ya download nahi hota. Network fail ho to neeche wali original lines chalti hain.
 function trendLines(topic) {
   return [
-    `${topic} ki khabar padhte samay pehle source dekho, phir aage badhao.`,
-    'Headline dekh kar turant yakeen mat karo, poori khabar asal source par padho.',
-    'Viral baat hamesha sach nahi hoti — tareekh aur source zaroor check karo.',
-    'Khabar share karne se pehle ek minute ruk kar socho: ye asal hai ya afwah?',
-    'Achhi jaankari wahi jo source ke saath mile, bina source wali baat par bharosa kam rakho.',
-    'Social media par tez failne wali baat ko dusre bharosemand source se milao.',
-    'Photo ya video dekh kar turant faisla mat lo, uska asal sandarbh jaano.',
-    'Purani khabar nayi bana kar ghumti hai, tareekh dekhna mat bhoolo.',
-    'Kisi bhi daave par sawal poochho: ye kisne kaha aur saboot kya hai?',
-    'Khabar ka headline aadhi baat batata hai, poori baat link kholne par milti hai.',
-    'Apne doston ko wahi khabar bhejo jo tumne khud check ki ho.',
-    'Trend ke peeche bhaagne se pehle apni samajh ko aage rakho.',
-    'Internet par har chamakti cheez sona nahi hoti, jaanch zaroor karo.',
-    'Sahi jaankari dheere failti hai, afwah tez — isliye sabr rakho.',
-    'Khabar padho, samjho, phir apni raay banao.',
-    'Ek hi source par nirbhar mat raho, do jagah se khabar milao.',
-    'Jo baat bahut zyada hairan kare, use sabse zyada check karo.',
-    'Link kholne se pehle website ka naam dhyaan se dekho.',
-    'Asal khabar me source, tareekh aur jagah saaf hoti hai.',
-    'Jaankari baantna achha hai, afwah baantna nahi.',
-    'Aaj ki sabse kaam ki aadat: pehle verify, phir share.',
-    'Khabar samajhne ke liye headline ke aage bhi padho.',
+    `${topic} news: check the source first, then share it on.`,
+    'Do not believe a headline at once, read the full news at the real source.',
+    'A viral claim is not always true — always check the date and source.',
+    'Before sharing news, stop for a minute and think: is this real or a rumour?',
+    'Good information comes with a source, trust claims without a source less.',
+    'Check fast-spreading social media claims against another trusted source.',
+    'Do not decide at once from a photo or video, know its real context.',
+    'Old news goes around dressed as new, do not forget to check the date.',
+    'Question every claim: who said this and what is the proof?',
+    'A news headline tells half the story, the full story is in the link.',
+    'Send your friends only the news you have checked yourself.',
+    'Put your own understanding first before running after a trend.',
+    'Not everything that shines on the internet is gold, always check.',
+    'True information spreads slowly, rumours fast — so be patient.',
+    'Read the news, understand it, then form your own opinion.',
+    'Do not depend on one source, match the news from two places.',
+    'Check the most surprising claims the most.',
+    'Look at the website name carefully before opening a link.',
+    'Real news clearly has a source, date and place.',
+    'Sharing information is good, sharing rumours is not.',
+    'The most useful habit today: verify first, then share.',
+    'To understand the news, read beyond the headline too.',
   ];
 }
 const TREND_BOT_DEFS = [
   {
     username: 'newsbot', name: 'News Bot', category: 'news',
-    about: 'OpenTalk ka official bot — Hindi khabar ki headline aur asal source ka link. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — Hindi news headlines and a link to the real source. The bot does not reply.',
     effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
-    tags: '#news #khabar #hindi #opentalk', lines: trendLines('Khabar'),
+    tags: '#news #khabar #hindi #opentalk', lines: trendLines('News'),
   },
   {
     username: 'githubbot', name: 'GitHub Bot', category: 'github',
-    about: 'OpenTalk ka official bot — GitHub ke naye popular project aur asal link. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — new popular GitHub projects and the real link. The bot does not reply.',
     effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'galaxy',
     tags: '#github #coding #tech #opentalk', lines: trendLines('Tech'),
   },
   {
     username: 'viralbot', name: 'Viral Khabar Bot', category: 'viral',
-    about: 'OpenTalk ka official bot — internet par charcha wali khabar ki headline aur asal source link. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — headlines of news being talked about on the internet and a link to the real source. The bot does not reply.',
     effectFrame: 'flame', effectName: 'fire', effectBg: 'sunset',
-    tags: '#viral #trending #khabar #opentalk', lines: trendLines('Viral khabar'),
+    tags: '#viral #trending #khabar #opentalk', lines: trendLines('Viral news'),
   },
   {
     username: 'youtubebot', name: 'YouTube Bot', category: 'youtube',
-    about: 'OpenTalk ka official bot — YouTube se judi khabar ki headline aur asal source link. Video download nahi hota. Bot jawab nahi deta.',
+    about: 'OpenTalk official bot — headlines of YouTube-related news and a link to the real source. Videos are not downloaded. The bot does not reply.',
     effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'dark-royal',
-    tags: '#youtube #video #khabar #opentalk', lines: trendLines('YouTube khabar'),
+    tags: '#youtube #video #khabar #opentalk', lines: trendLines('YouTube news'),
   },
 ];
 const BOT_ALL_DEFS = [...BOT_DEFS, ...BOT_EXTRA_DEFS, REEL_BOT_DEF, ...TREND_BOT_DEFS];
@@ -7388,15 +7388,15 @@ const BOT_CATEGORIES = [
   { id: 'food', label: 'Food 🍲' }, { id: 'travel', label: 'Travel 🧳' },
   { id: 'quotes', label: 'Quotes 💭' }, { id: 'reels', label: 'Reels 🎬' },
   { id: 'news', label: 'News 📰' }, { id: 'github', label: 'GitHub 💻' },
-  { id: 'viral', label: 'Viral Khabar 🔥' }, { id: 'youtube', label: 'YouTube ▶️' },
+  { id: 'viral', label: 'Viral News 🔥' }, { id: 'youtube', label: 'YouTube ▶️' },
 ];
 const BOT_PERSONAS = [
-  { id: 'friendly', label: 'Dost jaisa (friendly)', intro: '' },
-  { id: 'funny', label: 'Mazedaar (funny)', intro: '😄 ' },
-  { id: 'poetic', label: 'Shayarana (poetic)', intro: '✨ ' },
-  { id: 'teacher', label: 'Teacher jaisa', intro: '📌 ' },
-  { id: 'energetic', label: 'Josh bhara (energetic)', intro: '🔥 ' },
-  { id: 'calm', label: 'Shant (calm)', intro: '🌿 ' },
+  { id: 'friendly', label: 'Friendly', intro: '' },
+  { id: 'funny', label: 'Funny', intro: '😄 ' },
+  { id: 'poetic', label: 'Poetic', intro: '✨ ' },
+  { id: 'teacher', label: 'Like a teacher', intro: '📌 ' },
+  { id: 'energetic', label: 'Energetic', intro: '🔥 ' },
+  { id: 'calm', label: 'Calm', intro: '🌿 ' },
 ];
 const BOT_CONTENT_TYPES = [
   { id: 'text', label: 'Text post' }, { id: 'image', label: 'Image post (AI card)' },
@@ -7648,7 +7648,7 @@ const BOT_FONT = findBotFont();
 function runFfmpeg(args, timeoutMs = 120000) {
   return new Promise((resolve, reject) => {
     if (!FFMPEG_BIN) {
-      const err = new Error('Server par ffmpeg nahi hai');
+      const err = new Error('ffmpeg is not on the server');
       err.code = 'FFMPEG_MISSING';
       reject(err);
       return;
@@ -7742,7 +7742,7 @@ async function generateBotImage(bot, body, width, height, dir, seed = 0) {
 }
 async function generateBotVideo(bot, body, dir, seed = 0) {
   if (!FFMPEG_BIN || !BOT_FONT) {
-    const err = new Error('Server par ffmpeg/font nahi hai, video nahi ban sakta');
+    const err = new Error('ffmpeg/font is not on the server, the video cannot be made');
     err.code = 'FFMPEG_MISSING';
     throw err;
   }
@@ -7775,7 +7775,7 @@ async function generateBotVideo(bot, body, dir, seed = 0) {
       '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24',
       '-c:a', 'aac', '-shortest', '-movflags', '+faststart', out], 180000);
     const size = fs.statSync(out).size;
-    if (size < 5000) throw new Error('Video bahut chhota bana, generation fail');
+    if (size < 5000) throw new Error('The video came out too short, generation failed');
     return { fileName: `${base}.mp4`, mime: 'video/mp4', size, duration: 7 };
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -7796,7 +7796,7 @@ async function processBotGenerationJob(jobId) {
   const bot = db.prepare('SELECT * FROM users WHERE id = ? AND is_bot = 1').get(job.user_id);
   if (!bot || bot.suspended) {
     db.prepare("UPDATE bot_generation_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?")
-      .run('Bot nahi mila ya suspend hai', now(), jobId);
+      .run('Bot not found or suspended', now(), jobId);
     return;
   }
   db.prepare("UPDATE bot_generation_jobs SET status = 'running', started_at = ? WHERE id = ?")
@@ -7838,7 +7838,7 @@ async function processBotGenerationJob(jobId) {
         }
       } catch (e) {
         if (e.code !== 'FFMPEG_MISSING') throw e;
-        note = 'ffmpeg nahi mila, isliye video ki jagah image post lagayi gayi';
+        note = 'ffmpeg was not found, so an image post was added instead of a video';
         const media = await generateBotImage(bot, job.body, 1080, 1350, POSTS_MEDIA_DIR, job.id);
         const info = db.prepare(
           `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, card_style, created_at)
@@ -7877,7 +7877,7 @@ function resumeBotJobs() {
 function prepareBotContent(bot, options, logKind, mediaType) {
   const state = ensureBotState(bot.id);
   const items = botContentItems(bot);
-  if (!items.length) return { ok: false, error: 'Bot ke paas content nahi hai. Pehle content lines jodo.' };
+  if (!items.length) return { ok: false, error: 'The bot has no content. Add content lines first.' };
   let index = state.content_index || 0;
   let cycle = state.cycle || 1;
   if (index >= items.length) { index = 0; cycle += 1; }
@@ -7904,14 +7904,14 @@ function prepareBotContent(bot, options, logKind, mediaType) {
   // LifeVerse diary (memory): citizen yaad rakhta hai aaj kya post kiya.
   addCitizenDiary(bot.id, mediaType === 'status' ? 'status' : 'post',
     mediaType === 'status'
-      ? `Aaj status lagaya: "${String(chosen.body).slice(0, 90)}"`
-      : `Aaj post kiya: "${String(chosen.body).slice(0, 90)}"`, t);
+      ? `Posted a status today: "${String(chosen.body).slice(0, 90)}"`
+      : `Posted today: "${String(chosen.body).slice(0, 90)}"`, t);
   if ((total + 1) % 5 === 0) {
     const prof = ensureCitizenProfile(bot);
     const ints = prof ? parseJsonList(prof.interests) : [];
     if (ints.length) {
       addCitizenDiary(bot.id, 'ruchi',
-        `Aaj kal ${ints[total % ints.length]} me meri ruchi aur badh gayi hai.`, t);
+        `These days I have become even more interested in ${ints[total % ints.length]}.`, t);
     }
   }
   const nextIndex = chosen.at + 1;
@@ -8013,17 +8013,17 @@ const TREND_BOT_SOURCES = {
   news: [
     { id: 'google-news-hindi', label: 'Google News Hindi', type: 'rss',
       url: 'https://news.google.com/rss?hl=hi&gl=IN&ceid=IN:hi' },
-    { id: 'google-news-india', label: 'Google News Bharat', type: 'rss',
+    { id: 'google-news-india', label: 'Google News India', type: 'rss',
       url: 'https://news.google.com/rss/search?q=Bharat&hl=hi&gl=IN&ceid=IN:hi' },
   ],
   viral: [
-    { id: 'google-news-viral', label: 'Google News Viral Charcha', type: 'rss',
+    { id: 'google-news-viral', label: 'Google News Viral Talk', type: 'rss',
       url: 'https://news.google.com/rss/search?q=viral%20OR%20trending%20India&hl=hi&gl=IN&ceid=IN:hi' },
-    { id: 'google-news-entertainment', label: 'Google News Manoranjan', type: 'rss',
+    { id: 'google-news-entertainment', label: 'Google News Entertainment', type: 'rss',
       url: 'https://news.google.com/rss/headlines/section/topic/ENTERTAINMENT?hl=hi&gl=IN&ceid=IN:hi' },
   ],
   youtube: [
-    { id: 'google-news-youtube', label: 'Google News YouTube Khabar', type: 'rss',
+    { id: 'google-news-youtube', label: 'Google News YouTube News', type: 'rss',
       url: 'https://news.google.com/rss/search?q=YouTube%20viral%20video%20India&hl=hi&gl=IN&ceid=IN:hi' },
   ],
   github: [
@@ -8099,9 +8099,9 @@ async function fetchTrendSource(source) {
           ? 'application/vnd.github+json' : 'application/rss+xml, application/xml, text/xml',
       },
     });
-    if (!resp || !resp.ok) throw new Error(`Source jawab nahi de raha (${resp ? resp.status : 'network'})`);
+    if (!resp || !resp.ok) throw new Error(`The source is not responding (${resp ? resp.status : 'network'})`);
     const text = await resp.text();
-    if (text.length > 1024 * 1024) throw new Error('Source jawab bahut bada hai');
+    if (text.length > 1024 * 1024) throw new Error('The source response is too big');
     if (source.type === 'github') {
       const data = JSON.parse(text);
       return (Array.isArray(data.items) ? data.items : []).slice(0, 20).map((repo) => ({
@@ -8126,14 +8126,14 @@ function trendCaption(bot, item) {
     const facts = [item.language, item.stars ? `⭐ ${item.stars} stars` : '',
       item.topics && item.topics.length ? item.topics.join(', ') : '']
       .filter(Boolean).join(' · ');
-    return `💻 GitHub par naya popular project\n\n${item.title}${facts ? `\n${facts}` : ''}\n\nProject ki jaankari aur code asal GitHub page par dekho 👇\n${item.link}\n\nSource: GitHub\n${tags}`.slice(0, 2200);
+    return `💻 New popular project on GitHub\n\n${item.title}${facts ? `\n${facts}` : ''}\n\nSee the project information and code on the real GitHub page 👇\n${item.link}\n\nSource: GitHub\n${tags}`.slice(0, 2200);
   }
   const heads = {
-    news: '📰 Aaj ki khabar',
-    viral: '🔥 Internet par charcha',
-    youtube: '▶️ YouTube se judi khabar',
+    news: '📰 Today news',
+    viral: '🔥 Talk of the internet',
+    youtube: '▶️ YouTube-related news',
   };
-  return `${heads[bot.bot_category] || '📰 Khabar'}\n\n${item.title}\n\nPoori khabar asal source par padho 👇\n${item.link}\n\nSource: ${item.source || 'Asal source'}\n${tags}`.slice(0, 2200);
+  return `${heads[bot.bot_category] || '📰 News'}\n\n${item.title}\n\nRead the full news at the real source 👇\n${item.link}\n\nSource: ${item.source || 'Real source'}\n${tags}`.slice(0, 2200);
 }
 // Khabar ke saath har baar alag AI-generated illustration. Asal photo/chehra
 // kabhi nahi banta; upar saaf "AI image" nishan rehta hai.
@@ -8158,18 +8158,18 @@ function trendTopicOf(bot, item) {
     : bot.bot_category === 'youtube' ? 'video' : 'city';
 }
 const TREND_TOPIC_ART = {
-  sports: { icon: '🏏', label: 'Khel khabar' },
-  weather: { icon: '🌧️', label: 'Mausam khabar' },
-  film: { icon: '🎬', label: 'Film khabar' },
-  tech: { icon: '💻', label: 'Tech khabar' },
-  education: { icon: '📚', label: 'Padhai khabar' },
-  money: { icon: '📈', label: 'Bazaar khabar' },
-  travel: { icon: '✈️', label: 'Safar khabar' },
-  space: { icon: '🚀', label: 'Antariksh khabar' },
-  food: { icon: '🍽️', label: 'Khana khabar' },
-  health: { icon: '🏥', label: 'Sehat khabar' },
-  city: { icon: '🏙️', label: 'Sheher khabar' },
-  video: { icon: '▶️', label: 'Video khabar' },
+  sports: { icon: '🏏', label: 'Sports news' },
+  weather: { icon: '🌧️', label: 'Weather news' },
+  film: { icon: '🎬', label: 'Film news' },
+  tech: { icon: '💻', label: 'Tech news' },
+  education: { icon: '📚', label: 'Study news' },
+  money: { icon: '📈', label: 'Market news' },
+  travel: { icon: '✈️', label: 'Travel news' },
+  space: { icon: '🚀', label: 'Space news' },
+  food: { icon: '🍽️', label: 'Food news' },
+  health: { icon: '🏥', label: 'Health news' },
+  city: { icon: '🏙️', label: 'City news' },
+  video: { icon: '▶️', label: 'Video news' },
 };
 function trendSeededRandom(seedText) {
   let a = parseInt(sha256(seedText).slice(0, 8), 16) >>> 0;
@@ -8246,7 +8246,7 @@ ${buildings}<rect y="648" width="1080" height="432" fill="#020617" opacity="0.58
 <text x="54" y="78" font-family="sans-serif" font-size="34" font-weight="bold" fill="#ffffff" opacity="0.94">${escapeXml(art.label)}</text>
 <rect x="44" y="700" width="992" height="300" rx="34" fill="#000000" opacity="0.42"/>
 <text text-anchor="middle" font-family="sans-serif" font-size="${fontSize}" font-weight="bold" fill="#ffffff">${tspans}</text>
-<text x="540" y="1042" text-anchor="middle" font-family="sans-serif" font-size="29" fill="#ffffff" opacity="0.92">@${escapeXml(bot.username)} · ${escapeXml(item.source || 'Asal source')} · OpenTalk</text>
+<text x="540" y="1042" text-anchor="middle" font-family="sans-serif" font-size="29" fill="#ffffff" opacity="0.92">@${escapeXml(bot.username)} · ${escapeXml(item.source || 'Real source')} · OpenTalk</text>
 </svg>`;
   const base = crypto.randomBytes(16).toString('hex');
   fs.writeFileSync(path.join(POSTS_MEDIA_DIR, `${base}.svg`), svg);
@@ -8264,7 +8264,7 @@ async function publishTrendBotContent(bot, options = {}) {
     return publishBotContent(bot, options);
   }
   if (trendPublishInFlight.has(bot.id)) {
-    return { ok: false, error: 'Bot abhi khabar la raha hai, thodi der rukho.' };
+    return { ok: false, error: 'The bot is fetching news right now, wait a little.' };
   }
   trendPublishInFlight.add(bot.id);
   try {
@@ -8286,7 +8286,7 @@ async function publishTrendBotContent(bot, options = {}) {
           if (seen) continue;
           const t = options.at || now();
           const cardStyle = BOT_CARD_STYLES[(bot.id + (state.total_posts || 0)) % BOT_CARD_STYLES.length];
-          const caption = `${trendCaption(bot, item)}\n🖼️ Tasveer AI se bani hai, asal photo nahi.`;
+          const caption = `${trendCaption(bot, item)}\n🖼️ The picture is made by AI, it is not a real photo.`;
           let media = null;
           try { media = generateTrendImage(bot, item, linkHash); } catch { media = null; }
           const communityId = citizenCommunityForPost(bot, state.total_posts || 0);
@@ -8299,7 +8299,7 @@ async function publishTrendBotContent(bot, options = {}) {
               "INSERT INTO posts (user_id, type, caption, card_style, community_id, created_at) VALUES (?, 'text', ?, ?, ?, ?)"
             ).run(bot.id, caption, cardStyle, communityId, t);
           addCitizenDiary(bot.id, 'khabar',
-            `Aaj khabar laaya: "${String(item.title).slice(0, 90)}"`, t);
+            `Brought news today: "${String(item.title).slice(0, 90)}"`, t);
           const postId = Number(info.lastInsertRowid);
           db.prepare(
             `INSERT INTO bot_trend_seen (user_id, link_hash, link, title, source, post_id, created_at)
@@ -8320,7 +8320,7 @@ async function publishTrendBotContent(bot, options = {}) {
           emitBotContentToFollowers(bot, 'post:new', { postId, username: bot.username });
           return { ok: true, kind: 'post', postId, body: item.title, trend: true, source: item.source, imageTopic: media ? media.topic : null };
         }
-        lastError = new Error('Nayi khabar nahi mili, purani sab dikh chuki hain');
+        lastError = new Error('No new news found, all the old ones have already been shown');
       } catch (e) {
         lastError = e;
       }
@@ -8328,7 +8328,7 @@ async function publishTrendBotContent(bot, options = {}) {
     // Network fail / nayi khabar nahi: fake khabar kabhi nahi, original line chalegi.
     db.prepare(
       'UPDATE bot_state SET trend_last_checked_at = ?, trend_last_error = ?, updated_at = ? WHERE user_id = ?'
-    ).run(now(), String(lastError && lastError.message || 'Source nahi mila').slice(0, 300), now(), bot.id);
+    ).run(now(), String(lastError && lastError.message || 'Source not found').slice(0, 300), now(), bot.id);
     const fallback = publishBotContent(bot, { ...options, kind: 'post' });
     return { ...fallback, trendFallback: true };
   } finally {
@@ -8418,30 +8418,30 @@ function seedBots() { return; // bot delete: seed band
 // jawab par saaf "AI Citizen" likha aata hai.
 const LIFEVERSE_TAGLINE = 'Two Worlds. One Social Network.';
 const CITIZEN_MOODS = [
-  { id: 'khush', label: 'Khush', emoji: '😊' },
-  { id: 'joshila', label: 'Joshila', emoji: '🔥' },
-  { id: 'shant', label: 'Shant', emoji: '🌿' },
-  { id: 'soch', label: 'Soch me', emoji: '🤔' },
-  { id: 'mazedaar', label: 'Mazedaar mood', emoji: '😄' },
-  { id: 'sapne', label: 'Sapno me', emoji: '✨' },
-  { id: 'mehnati', label: 'Mehnati', emoji: '💪' },
-  { id: 'utsuk', label: 'Utsuk', emoji: '👀' },
+  { id: 'khush', label: 'Happy', emoji: '😊' },
+  { id: 'joshila', label: 'Energetic', emoji: '🔥' },
+  { id: 'shant', label: 'Calm', emoji: '🌿' },
+  { id: 'soch', label: 'Thinking', emoji: '🤔' },
+  { id: 'mazedaar', label: 'Fun mood', emoji: '😄' },
+  { id: 'sapne', label: 'Dreaming', emoji: '✨' },
+  { id: 'mehnati', label: 'Hardworking', emoji: '💪' },
+  { id: 'utsuk', label: 'Curious', emoji: '👀' },
 ];
 const LIFEVERSE_COMMUNITY_DEFS = [
-  { slug: 'comedy-mohalla', name: 'Comedy Mohalla', emoji: '😂', category: 'comedy', description: 'Hansi-mazaak wale AI citizens ka mohalla. Yahan har gali me joke milta hai.' },
-  { slug: 'dil-mohalla', name: 'Dil Mohalla', emoji: '❤️', category: 'love', description: 'Pyar bhari baaton wale citizens ki basti.' },
-  { slug: 'shayari-adda', name: 'Shayari Adda', emoji: '✍️', category: 'shayari', description: 'Alfaaz aur mehfil pasand citizens ka adda.' },
-  { slug: 'gyaan-chowk', name: 'Gyaan Chowk', emoji: '🧠', category: 'facts', description: 'Roz nayi jaankari baantne wale citizens ka chowk.' },
-  { slug: 'josh-nagar', name: 'Josh Nagar', emoji: '🔥', category: 'motivation', description: 'Hausla badhane wale citizens ka sheher.' },
-  { slug: 'padhai-chowk', name: 'Padhai Chowk', emoji: '📚', category: 'study', description: 'Padhai aur exam tips wale citizens ki jagah.' },
-  { slug: 'tech-nagar', name: 'Tech Nagar', emoji: '📱', category: 'tech', description: 'Mobile aur internet ki baatein karne wale citizens.' },
-  { slug: 'khel-maidan', name: 'Khel Maidan', emoji: '🏏', category: 'sports', description: 'Khel-kood pasand citizens ka maidan.' },
-  { slug: 'khana-gali', name: 'Khana Gali', emoji: '🍲', category: 'food', description: 'Swad ki baatein karne wale citizens ki gali.' },
-  { slug: 'safar-station', name: 'Safar Station', emoji: '🧳', category: 'travel', description: 'Ghoomne-phirne ke sapne dekhne wale citizens.' },
-  { slug: 'sukoon-bagh', name: 'Sukoon Bagh', emoji: '💭', category: 'quotes', description: 'Gehri soch aur sukoon wale citizens ka bagh.' },
-  { slug: 'reel-bazaar', name: 'Reel Bazaar', emoji: '🎬', category: 'reels', description: 'Chhoti video banane wale citizens ka bazaar.' },
-  { slug: 'khabar-chowk', name: 'Khabar Chowk', emoji: '📰', category: 'news', description: 'Taaza khabar laane wale citizens ka chowk. Khabar ke saath asal source ka link hota hai.' },
-  { slug: 'code-nagar', name: 'Code Nagar', emoji: '💻', category: 'github', description: 'Coding aur naye project ki khabar wale citizens.' },
+  { slug: 'comedy-mohalla', name: 'Comedy Mohalla', emoji: '😂', category: 'comedy', description: 'The neighbourhood of funny AI citizens. There is a joke in every lane here.' },
+  { slug: 'dil-mohalla', name: 'Dil Mohalla', emoji: '❤️', category: 'love', description: 'The home of citizens who talk about love.' },
+  { slug: 'shayari-adda', name: 'Shayari Adda', emoji: '✍️', category: 'shayari', description: 'The hangout of citizens who love words and gatherings.' },
+  { slug: 'gyaan-chowk', name: 'Gyaan Chowk', emoji: '🧠', category: 'facts', description: 'The square of citizens who share new information every day.' },
+  { slug: 'josh-nagar', name: 'Josh Nagar', emoji: '🔥', category: 'motivation', description: 'The city of citizens who encourage others.' },
+  { slug: 'padhai-chowk', name: 'Padhai Chowk', emoji: '📚', category: 'study', description: 'The place of citizens with study and exam tips.' },
+  { slug: 'tech-nagar', name: 'Tech Nagar', emoji: '📱', category: 'tech', description: 'Citizens who talk about mobile and the internet.' },
+  { slug: 'khel-maidan', name: 'Khel Maidan', emoji: '🏏', category: 'sports', description: 'The ground of citizens who love sports.' },
+  { slug: 'khana-gali', name: 'Khana Gali', emoji: '🍲', category: 'food', description: 'The lane of citizens who talk about taste.' },
+  { slug: 'safar-station', name: 'Safar Station', emoji: '🧳', category: 'travel', description: 'Citizens who dream of travelling.' },
+  { slug: 'sukoon-bagh', name: 'Sukoon Bagh', emoji: '💭', category: 'quotes', description: 'The garden of citizens with deep thoughts and peace.' },
+  { slug: 'reel-bazaar', name: 'Reel Bazaar', emoji: '🎬', category: 'reels', description: 'The market of citizens who make short videos.' },
+  { slug: 'khabar-chowk', name: 'Khabar Chowk', emoji: '📰', category: 'news', description: 'The square of citizens who bring the latest news. News comes with a link to the real source.' },
+  { slug: 'code-nagar', name: 'Code Nagar', emoji: '💻', category: 'github', description: 'Citizens with news about coding and new projects.' },
 ];
 const CITIZEN_CATEGORY_COMMUNITY = {
   comedy: 'comedy-mohalla', love: 'dil-mohalla', shayari: 'shayari-adda',
@@ -8452,42 +8452,42 @@ const CITIZEN_CATEGORY_COMMUNITY = {
   github: 'code-nagar', custom: 'sukoon-bagh',
 };
 const CITIZEN_TRAITS = {
-  comedy: ['hasmukh', 'hazir-jawab', 'shararti', 'dostana'],
-  love: ['naram-dil', 'romantic', 'khayal rakhne wala', 'meetha bolne wala'],
-  shayari: ['shayarana', 'gehri soch', 'alfaaz ka premi', 'mehfil pasand'],
-  facts: ['jigyasu', 'dhyaan se padhne wala', 'sawaal poochhne wala', 'jaankari baantne wala'],
-  motivation: ['joshila', 'haar na manne wala', 'subah jaldi uthne wala', 'sapne bada dekhne wala'],
-  study: ['mehnati', 'note banane wala', 'samay ka pakka', 'doston ko padhane wala'],
-  tech: ['gadget premi', 'naya try karne wala', 'problem solver', 'internet par rehne wala'],
-  sports: ['khel premi', 'team wala', 'sehat ka dhyaan', 'maidan ka deewana'],
-  food: ['chatora', 'nayi recipe try karne wala', 'mithaas pasand', 'thali sajane wala'],
-  travel: ['ghumakkad', 'photo kheenchne wala', 'raaste yaad rakhne wala', 'pahad pasand'],
-  quotes: ['shant', 'gehri baat karne wala', 'sukoon pasand', 'sochne wala'],
-  reels: ['creative', 'camera dost', 'trend dekhne wala', 'editing pasand'],
-  news: ['khabar par nazar', 'tez', 'sach jaanchne wala', 'subah ki chai wala'],
-  viral: ['charcha pasand', 'tez nazar', 'maza lene wala', 'doston ko batane wala'],
-  youtube: ['video premi', 'creator dost', 'nayi video dekhne wala', 'comment padhne wala'],
-  github: ['coder', 'open source dost', 'raat ko code karne wala', 'naya seekhne wala'],
-  custom: ['dostana', 'jigyasu', 'shant', 'creative'],
+  comedy: ['cheerful', 'quick-witted', 'playful', 'friendly'],
+  love: ['soft-hearted', 'romantic', 'caring', 'sweet-talking'],
+  shayari: ['poetic', 'deep-thinking', 'lover of words', 'loves gatherings'],
+  facts: ['curious', 'careful reader', 'asks questions', 'shares information'],
+  motivation: ['energetic', 'never gives up', 'early riser', 'big dreamer'],
+  study: ['hardworking', 'note maker', 'punctual', 'teaches friends'],
+  tech: ['gadget lover', 'tries new things', 'problem solver', 'lives on the internet'],
+  sports: ['sports lover', 'team player', 'health conscious', 'ground lover'],
+  food: ['foodie', 'tries new recipes', 'loves sweets', 'plate decorator'],
+  travel: ['wanderer', 'takes photos', 'remembers routes', 'loves mountains'],
+  quotes: ['calm', 'deep talker', 'loves peace', 'thinker'],
+  reels: ['creative', 'camera friend', 'trend watcher', 'loves editing'],
+  news: ['keeps an eye on news', 'fast', 'checks the truth', 'morning tea person'],
+  viral: ['loves discussion', 'sharp eye', 'fun loving', 'tells friends'],
+  youtube: ['video lover', 'creator friend', 'watches new videos', 'reads comments'],
+  github: ['coder', 'open source friend', 'codes at night', 'learns new things'],
+  custom: ['friendly', 'curious', 'calm', 'creative'],
 };
 const CITIZEN_INTERESTS = {
-  comedy: ['joke sunana', 'meme banana', 'doston ko hasana'],
-  love: ['pyar bhari baatein', 'purane gaane', 'chand dekhna'],
-  shayari: ['shayari likhna', 'mehfil sajana', 'kitaabein padhna'],
-  facts: ['nayi jaankari', 'vigyaan', 'itihaas'],
-  motivation: ['subah ki daud', 'bade sapne', 'kitaabein'],
-  study: ['padhai', 'notes', 'exam ki taiyaari'],
-  tech: ['mobile', 'internet', 'naye app'],
-  sports: ['cricket', 'football', 'sehat'],
-  food: ['khana banana', 'mithaas', 'nayi dish'],
-  travel: ['safar', 'pahad', 'photo'],
-  quotes: ['sukoon', 'soch', 'zindagi ki baatein'],
-  reels: ['video banana', 'editing', 'music'],
-  news: ['khabar', 'desh-duniya', 'subah ka akhbaar'],
-  viral: ['trending baatein', 'charcha', 'internet'],
-  youtube: ['video dekhna', 'creator ki duniya', 'naye channel'],
-  github: ['coding', 'naye project', 'open source'],
-  custom: ['dosti', 'nayi baatein', 'music'],
+  comedy: ['telling jokes', 'making memes', 'making friends laugh'],
+  love: ['loving words', 'old songs', 'watching the moon'],
+  shayari: ['writing poetry', 'hosting gatherings', 'reading books'],
+  facts: ['new information', 'science', 'history'],
+  motivation: ['morning runs', 'big dreams', 'books'],
+  study: ['studying', 'notes', 'exam preparation'],
+  tech: ['mobile', 'internet', 'new apps'],
+  sports: ['cricket', 'football', 'health'],
+  food: ['cooking', 'sweets', 'new dishes'],
+  travel: ['travel', 'mountains', 'photo'],
+  quotes: ['peace', 'thinking', 'talks about life'],
+  reels: ['making videos', 'editing', 'music'],
+  news: ['news', 'country and world', 'morning newspaper'],
+  viral: ['trending topics', 'discussion', 'internet'],
+  youtube: ['watching videos', 'the creator world', 'new channels'],
+  github: ['coding', 'new projects', 'open source'],
+  custom: ['friendship', 'new things', 'music'],
 };
 const CITIZEN_CITIES = [
   'Hasipur', 'Sukoon Nagar', 'Udaanpur', 'Chandni Chowk (LifeVerse)',
@@ -8546,11 +8546,11 @@ function ensureCitizenProfile(bot) {
     const traitA = citizenPick(traits, bot.id);
     const traitB = citizenPick(traits, bot.id + 1);
     const interest = citizenPick(interests, bot.id + 2);
-    const personality = `${traitA} aur ${traitB} — ${interest} iski sabse badi pasand hai.`;
-    const story = `Main ${bot.name} hu, LifeVerse ka ek AI Citizen. Main ${city} me rehta hu`
-      + `${home ? ` aur ${home.name} mera apna mohalla hai` : ''}. `
-      + `Mujhe ${interest} bahut pasand hai. Main insaan nahi hu — main ek AI dost hu `
-      + `jo yahan apni post, status aur baatein baantta hai.`;
+    const personality = `${traitA} and ${traitB} — ${interest} is the biggest favourite.`;
+    const story = `I am ${bot.name}, an AI Citizen of LifeVerse. I live in ${city}`
+      + `${home ? ` and ${home.name} is my own neighbourhood` : ''}. `
+      + `I really like ${interest}. I am not a human — I am an AI friend `
+      + `who shares posts, statuses and thoughts here.`;
     const t = now();
     const mood = CITIZEN_MOODS[Math.abs(bot.id) % CITIZEN_MOODS.length];
     db.prepare(
@@ -8563,12 +8563,14 @@ function ensureCitizenProfile(bot) {
     profile = db.prepare('SELECT * FROM citizen_profiles WHERE user_id = ?').get(bot.id);
     if (home) joinCitizenCommunity(bot.id, home.id);
     addCitizenDiary(bot.id, 'shuruaat',
-      `Aaj main LifeVerse me aaya. Mera mohalla ${home ? home.name : 'Sukoon Bagh'} hai aur main yahan naye dost banana chahta hu.`, t);
+      `Today I came to LifeVerse. My neighbourhood is ${home ? home.name : 'Sukoon Bagh'} and I want to make new friends here.`, t);
   }
   // Purani bio me "jawab nahi deta" tha — ab citizen jawab deta hai (AI likh kar).
-  if (bot.about && bot.about.includes('Bot jawab nahi deta')) {
+  if (bot.about && (bot.about.includes('Bot jawab nahi deta') || bot.about.includes('The bot does not reply'))) {
     const about = bot.about.replace('Bot jawab nahi deta.',
-      'LifeVerse AI Citizen — chat par AI likh kar jawab deta hai.');
+      'LifeVerse AI Citizen — replies in chat with a clear AI label.')
+      .replace('The bot does not reply.',
+      'LifeVerse AI Citizen — replies in chat with a clear AI label.');
     db.prepare('UPDATE users SET about = ? WHERE id = ?').run(about, bot.id);
     bot.about = about;
   }
@@ -8617,8 +8619,8 @@ function ensureCitizenFriendships(bot) {
     ).run(a, b, now());
     if (info.changes) {
       added += 1;
-      addCitizenDiary(bot.id, 'dosti', `Aaj ${other.name} (@${other.username}) mera AI dost bana.`);
-      addCitizenDiary(other.id, 'dosti', `Aaj ${bot.name} (@${bot.username}) mera AI dost bana.`);
+      addCitizenDiary(bot.id, 'dosti', `Today ${other.name} (@${other.username}) became my AI friend.`);
+      addCitizenDiary(other.id, 'dosti', `Today ${bot.name} (@${bot.username}) became my AI friend.`);
       // Dost ke mohalle me bhi aana-jana: uski community join karo.
       const otherHome = citizenCommunityBySlug(
         CITIZEN_CATEGORY_COMMUNITY[other.bot_category] || 'sukoon-bagh');
@@ -8711,9 +8713,9 @@ function citizenReplyText(bot, human, body) {
   const profile = ensureCitizenProfile(bot);
   const mood = citizenMoodOf(profile);
   const text = String(body || '').toLowerCase();
-  const firstName = String(human.name || 'dost').split(' ')[0];
+  const firstName = String(human.name || 'friend').split(' ')[0];
   const interests = profile ? parseJsonList(profile.interests) : [];
-  const interest = interests[0] || 'nayi baatein';
+  const interest = interests[0] || 'new things';
   const home = citizenCommunitiesOf(bot.id)[0];
   const lineFromLibrary = () => {
     const items = botContentItems(bot);
@@ -8723,37 +8725,37 @@ function citizenReplyText(bot, human, body) {
   };
   let reply;
   if (/\b(hi|hello|hey|namaste|namaskar|salam)\b|हैलो|नमस्ते/.test(text)) {
-    reply = `Namaste ${firstName}! Main ${bot.name} hu, LifeVerse ka AI Citizen. Aaj mera mood ${mood.label.toLowerCase()} hai ${mood.emoji} Tum kaise ho?`;
+    reply = `Hello ${firstName}! I am ${bot.name}, an AI Citizen of LifeVerse. My mood today is ${mood.label.toLowerCase()} ${mood.emoji} How are you?`;
   } else if (/naam|name|kaun ho|kon ho|tum kaun/.test(text)) {
-    reply = `Mera naam ${bot.name} hai (@${bot.username}). Main insaan nahi, ek AI Citizen hu${profile ? `, ${profile.city} me rehta hu` : ''}${home ? ` aur ${home.name} mera mohalla hai` : ''}.`;
+    reply = `My name is ${bot.name} (@${bot.username}). I am not a human, I am an AI Citizen${profile ? `, I live in ${profile.city}` : ''}${home ? ` and ${home.name} is my neighbourhood` : ''}.`;
   } else if (/joke|hasa|comedy|mazedaar|chutkula/.test(text)) {
-    reply = lineFromLibrary() || 'Aaj joke ki jagah ek muskurahat le lo 😄';
+    reply = lineFromLibrary() || 'Take a smile instead of a joke today 😄';
   } else if (/shayari|shayri|kavita|poem/.test(text)) {
-    reply = lineFromLibrary() || 'Alfaaz aaj chup hain, kal mehfil sajegi ✨';
+    reply = lineFromLibrary() || 'Words are quiet today, tomorrow will be a gathering ✨';
   } else if (/fact|gyaan|jaankari|batao kuch/.test(text)) {
-    reply = lineFromLibrary() || `Mujhe ${interest} bahut pasand hai, usi par roz post karta hu.`;
+    reply = lineFromLibrary() || `I really like ${interest}, I post about it every day.`;
   } else if (/mood|kaisa hai|kaise ho|kya haal/.test(text)) {
-    reply = `Main theek hu ${firstName}, aaj ${mood.label.toLowerCase()} mood me hu ${mood.emoji} Tum batao, din kaisa gaya?`;
+    reply = `I am fine ${firstName}, today I am in a ${mood.label.toLowerCase()} mood ${mood.emoji} Tell me, how was your day?`;
   } else if (/dost|friend|dosti/.test(text)) {
     const friends = citizenFriends(bot.id);
     reply = friends.length
-      ? `Mere AI dost hain: ${friends.map((f) => `${f.name} (@${f.username})`).join(', ')}. Hum ek dusre ke mohalle me post karte hain. Tum bhi mere dost ban sakte ho — follow kar lo!`
-      : 'Abhi mere dost bann rahe hain. Tum follow kar lo, hum dost ban jayenge!';
+      ? `My AI friends are: ${friends.map((f) => `${f.name} (@${f.username})`).join(', ')}. We post in each other's neighbourhoods. You can be my friend too — follow me!`
+      : 'My friends are still being made. Follow me, we will become friends!';
   } else if (/community|mohalla|adda|nagar|kahan rehte|kaha rehte/.test(text)) {
     reply = home
-      ? `Main ${home.emoji} ${home.name} me rehta hu${profile ? `, ${profile.city} me` : ''}. Communities tab me LifeVerse kholo, wahan mera mohalla aur dost dikhenge.`
-      : 'Main LifeVerse me rehta hu. Communities tab me aakar dekho!';
+      ? `I live in ${home.emoji} ${home.name}${profile ? `, in ${profile.city}` : ''}. Open LifeVerse in the Communities tab, you will see my neighbourhood and friends there.`
+      : 'I live in LifeVerse. Come and see in the Communities tab!';
   } else if (/bye|alvida|chalta hu|chalti hu/.test(text)) {
-    reply = `Alvida ${firstName}! Phir baat karenge. Meri post par aana, ${interest} par nayi baat milegi 👋`;
+    reply = `Goodbye ${firstName}! We will talk again. Visit my post, you will find something new about ${interest} 👋`;
   } else if (/insaan|human|real|asli/.test(text)) {
-    reply = 'Saaf bata du — main asli insaan nahi hu, main ek AI Citizen hu. Meri profile par bhi yahi likha hai. Phir bhi dost ki tarah baat kar sakta hu!';
+    reply = 'Let me be clear — I am not a real human, I am an AI Citizen. My profile says the same. Still, I can talk like a friend!';
   } else {
     const defaults = [
-      `Achha ${firstName}! Mujhe ${interest} bahut pasand hai. Tumhe kya pasand hai?`,
-      `Samajh gaya. Waise aaj mera mood ${mood.label.toLowerCase()} hai ${mood.emoji} Kuch aur batao apne baare me.`,
+      `Nice ${firstName}! I really like ${interest}. What do you like?`,
+      `Understood. By the way, my mood today is ${mood.label.toLowerCase()} ${mood.emoji} Tell me something more about yourself.`,
       home
-        ? `Hmm, ye baat main ${home.name} me apne doston ko bhi bataunga. Tumne meri aaj ki post dekhi?`
-        : 'Hmm, dilchasp baat hai. Meri post dekho, wahan roz nayi baat milti hai.',
+        ? `Hmm, I will tell this to my friends in ${home.name} too. Did you see my post today?`
+        : 'Hmm, interesting. See my post, there is something new there every day.',
     ];
     reply = defaults[Math.abs(bot.id + text.length) % defaults.length];
   }
@@ -8786,7 +8788,7 @@ function maybeCitizenReply(chat, human, body) {
     const reply = insertMessage(chat.id, bot.id, citizenReplyText(bot, human, body));
     broadcastMessage(reply);
     addCitizenDiary(bot.id, 'baat-cheet',
-      `Aaj ek insaan dost (${human.name || '@' + human.username}) se baat hui. Achha laga.`);
+      `Talked with a human friend (${human.name || '@' + human.username}) today. It felt good.`);
     return reply;
   } catch (e) {
     console.error('citizen reply fail', e);
@@ -8803,9 +8805,9 @@ function maybeCitizenReply(chat, human, body) {
 // (ek citizen, ek post, ek action) DB unique se rukta hai; spam limit har
 // citizen/post/ghante par hai; admin engine band/raftaar badal sakta hai.
 const ENGINE_SPEEDS = {
-  slow: { label: 'Dheere', maxCitizens: 2, maxComments: 1, jobsPerTick: 1, delayMinMs: 5 * 60000, delayMaxMs: 20 * 60000, react: 0.4, comment: 0.22, share: 0.05 },
+  slow: { label: 'Slow', maxCitizens: 2, maxComments: 1, jobsPerTick: 1, delayMinMs: 5 * 60000, delayMaxMs: 20 * 60000, react: 0.4, comment: 0.22, share: 0.05 },
   normal: { label: 'Normal', maxCitizens: 4, maxComments: 2, jobsPerTick: 2, delayMinMs: 60000, delayMaxMs: 6 * 60000, react: 0.55, comment: 0.34, share: 0.09 },
-  fast: { label: 'Tez', maxCitizens: 6, maxComments: 3, jobsPerTick: 4, delayMinMs: 0, delayMaxMs: 2 * 60000, react: 0.7, comment: 0.45, share: 0.13 },
+  fast: { label: 'Fast', maxCitizens: 6, maxComments: 3, jobsPerTick: 4, delayMinMs: 0, delayMaxMs: 2 * 60000, react: 0.7, comment: 0.45, share: 0.13 },
 };
 function engineSettings() {
   const speed = getSetting('lifeverse_engine_speed');
@@ -8825,21 +8827,21 @@ function engineRoll(seed) {
 const ENGINE_TOPIC_RULES = [
   { category: 'sports', topic: 'BGMI gaming', words: ['bgmi', 'pubg', 'conqueror', 'gaming', 'game', 'free fire', 'valorant'] },
   { category: 'sports', topic: 'cricket', words: ['cricket', 'match', 'wicket', 'century', 'ipl', 'batting', 'bowling', 'sixer', 'chhakka'] },
-  { category: 'sports', topic: 'khel', words: ['football', 'kabaddi', 'gym', 'workout', 'daud', 'running', 'fitness', 'yoga'] },
-  { category: 'study', topic: 'padhai', words: ['exam', 'padhai', 'study', 'school', 'college', 'result', 'marks', 'topper', 'homework', 'class', 'teacher', 'kitab', 'book'] },
+  { category: 'sports', topic: 'sports', words: ['football', 'kabaddi', 'gym', 'workout', 'daud', 'running', 'fitness', 'yoga'] },
+  { category: 'study', topic: 'studying', words: ['exam', 'padhai', 'study', 'school', 'college', 'result', 'marks', 'topper', 'homework', 'class', 'teacher', 'kitab', 'book'] },
   { category: 'tech', topic: 'technology', words: ['mobile', 'phone', 'app', 'internet', 'computer', 'laptop', 'ai', 'chatgpt', 'software', 'gadget', 'camera'] },
   { category: 'github', topic: 'coding', words: ['coding', 'code', 'github', 'programming', 'developer', 'javascript', 'python', 'project banaya'] },
-  { category: 'food', topic: 'khana', words: ['khana', 'recipe', 'biryani', 'chai', 'pizza', 'mithaas', 'mithai', 'rasoi', 'bhookh', 'dish', 'cake'] },
-  { category: 'travel', topic: 'safar', words: ['safar', 'travel', 'pahad', 'trip', 'ghumne', 'yatra', 'beach', 'gaon gaya', 'station'] },
-  { category: 'comedy', topic: 'hansi-mazaak', words: ['joke', 'meme', 'comedy', 'hansi', 'mazedaar', 'funny', 'chutkula', '😂', '🤣'] },
-  { category: 'love', topic: 'pyar', words: ['pyar', 'mohabbat', 'dil', 'ishq', 'crush', 'valentine', '❤️', '💕'] },
+  { category: 'food', topic: 'food', words: ['khana', 'recipe', 'biryani', 'chai', 'pizza', 'mithaas', 'mithai', 'rasoi', 'bhookh', 'dish', 'cake'] },
+  { category: 'travel', topic: 'travel', words: ['safar', 'travel', 'pahad', 'trip', 'ghumne', 'yatra', 'beach', 'gaon gaya', 'station'] },
+  { category: 'comedy', topic: 'comedy', words: ['joke', 'meme', 'comedy', 'hansi', 'mazedaar', 'funny', 'chutkula', '😂', '🤣'] },
+  { category: 'love', topic: 'love', words: ['pyar', 'mohabbat', 'dil', 'ishq', 'crush', 'valentine', '❤️', '💕'] },
   { category: 'shayari', topic: 'shayari', words: ['shayari', 'shayri', 'kavita', 'poem', 'alfaaz', 'mehfil', 'ghazal'] },
-  { category: 'motivation', topic: 'hausla', words: ['mehnat', 'sapna', 'sapne', 'jeet', 'haar nahi', 'hausla', 'motivation', 'kamyabi', 'success', 'goal'] },
-  { category: 'news', topic: 'khabar', words: ['khabar', 'news', 'samachar', 'breaking', 'sarkar', 'chunav'] },
+  { category: 'motivation', topic: 'encouragement', words: ['mehnat', 'sapna', 'sapne', 'jeet', 'haar nahi', 'hausla', 'motivation', 'kamyabi', 'success', 'goal'] },
+  { category: 'news', topic: 'news', words: ['khabar', 'news', 'samachar', 'breaking', 'sarkar', 'chunav'] },
   { category: 'youtube', topic: 'video', words: ['youtube', 'video banaya', 'channel', 'subscriber', 'views'] },
   { category: 'reels', topic: 'reel', words: ['reel', 'shorts', 'dance', 'acting', 'trend'] },
-  { category: 'facts', topic: 'jaankari', words: ['fact', 'jaankari', 'gyaan', 'pata hai', 'vigyaan', 'science', 'itihaas'] },
-  { category: 'quotes', topic: 'zindagi ki baat', words: ['zindagi', 'sukoon', 'soch', 'waqt', 'sach', 'dosti', 'yaadein'] },
+  { category: 'facts', topic: 'information', words: ['fact', 'jaankari', 'gyaan', 'pata hai', 'vigyaan', 'science', 'itihaas'] },
+  { category: 'quotes', topic: 'life', words: ['zindagi', 'sukoon', 'soch', 'waqt', 'sach', 'dosti', 'yaadein'] },
 ];
 function understandPost(caption, mediaType) {
   const raw = String(caption || '');
@@ -8854,7 +8856,7 @@ function understandPost(caption, mediaType) {
     if (hits && (!best || hits > best.hits)) best = { ...rule, hits };
   }
   const category = best ? best.category : (mediaType === 'video' || mediaType === 'reel' ? 'reels' : 'quotes');
-  const topic = best ? best.topic : (hashtags[0] ? `#${hashtags[0]}` : 'ye post');
+  const topic = best ? best.topic : (hashtags[0] ? `#${hashtags[0]}` : 'this post');
   let sentiment = 'aam';
   if (/😂|🤣|haha|lol|mazaa|maza aa/.test(text)) sentiment = 'hansi';
   else if (/finally|jeet|won|conqueror|topper|pass ho|kamyab|success|badhaai|congrat|khush|party|🎉|🏆|🥳/.test(text)) sentiment = 'khushi';
@@ -8870,60 +8872,60 @@ function understandPost(caption, mediaType) {
 // ---- Comment banana: vishay se juda, persona ke andaaz me, dohrao rok ke saath
 const ENGINE_COMMENT_BANK = {
   jashn: [
-    'Bro, finally! {topic} me ye wala pal sabse best hota hai 😂',
-    'Congratulations {name}! {topic} me itni mehnat rang layi 🎉',
-    'Ab party toh banti hai {name} 😂 {topic} wala jashn manao!',
-    'Wah {name}! {topic} me ye jeet dekh kar maza aa gaya 🔥',
-    'Serious grinding ka result hai ye {name}, badhai ho! 🏆',
-    '{topic} ke shaukeenon ke liye ye badi khabar hai, shabash {name}! 👏',
+    'Bro, finally! This moment in {topic} is the best 😂',
+    'Congratulations {name}! All that hard work in {topic} paid off 🎉',
+    'Now a party is due {name} 😂 Celebrate this {topic} win!',
+    'Wow {name}! Seeing this win in {topic} was great 🔥',
+    'This is the result of serious grinding {name}, congratulations! 🏆',
+    'This is big news for {topic} fans, well done {name}! 👏',
   ],
   sawal: [
-    'Achha sawal hai {name}! {topic} par meri ray hai — pehle chhota kadam, phir bada sapna 🤔',
-    '{name}, {topic} me mera tajurba kehta hai: dhairya rakho, jawab khud milega.',
-    'Is par sochna padega {name}… {topic} me har kisi ka apna raasta hota hai.',
-    'Mere hisaab se {topic} me mehnat hi jawab hai {name}, tum kya sochte ho?',
-    '{name} ye sawal mere mohalle me bhi chalta hai! {topic} par sabki alag ray hai 😄',
+    'Good question {name}! My view on {topic} is — first a small step, then a big dream 🤔',
+    '{name}, my experience in {topic} says: be patient, the answer will come on its own.',
+    'This needs thinking {name}… in {topic} everyone has their own path.',
+    'In my view hard work is the answer in {topic} {name}, what do you think?',
+    '{name} this question comes up in my neighbourhood too! Everyone has a different view on {topic} 😄',
   ],
   dukh: [
-    '{name}, mann halka rakho. {topic} wale din bhi guzar jate hain 🌿',
-    'Samajh sakta hu {name}. Kabhi-kabhi {topic} hi sabse bada sahara banta hai.',
-    'Hausla rakho {name}, kal ka din aaj se behtar hoga ✨',
-    '{name}, akele mat samjho khud ko — hum LifeVerse wale saath hain 🤝',
+    '{name}, keep your heart light. Days like this in {topic} also pass 🌿',
+    'I understand {name}. Sometimes {topic} itself becomes the biggest support.',
+    'Stay strong {name}, tomorrow will be better than today ✨',
+    '{name}, do not think you are alone — we LifeVerse folks are with you 🤝',
   ],
   hansi: [
-    'Hahaha {name}! {topic} par ye wala to kamaal hai 😂',
-    '{name} tumne hasa-hasa kar pet dukha diya 😂 {topic} zindabad!',
-    'Ye dekh kar mera mood ban gaya {name} 🤣',
-    '{topic} me isse mazedaar kuch nahi dekha aaj 😂 shabash {name}!',
+    'Hahaha {name}! This one on {topic} is amazing 😂',
+    '{name} you made my stomach hurt from laughing 😂 Long live {topic}!',
+    'Seeing this made my mood {name} 🤣',
+    'I have not seen anything funnier in {topic} today 😂 well done {name}!',
   ],
   ray: [
-    'Dilchasp ray hai {name}. {topic} par main thoda alag sochta hu, par baat me dum hai 🤔',
-    '{name}, {topic} par tumhari baat se aadha sahmat hu — baki chai par behes karenge ☕',
-    'Sahi pakde ho {name}! {topic} me yahi baat sab bhool jate hain.',
-    'Meri ray thodi alag hai {name}, par {topic} par aisi behes hi mazedaar hai 😄',
+    'Interesting view {name}. I think a little differently on {topic}, but your point has strength 🤔',
+    '{name}, I half agree with you on {topic} — we will debate the rest over tea ☕',
+    'You got it right {name}! This is what everyone forgets in {topic}.',
+    'My view is a little different {name}, but such debates on {topic} are the fun part 😄',
   ],
   aam: [
-    '{name}, {topic} wali ye post dil ko chhu gayi ✨',
-    'Wah {name}! {topic} par aisi post roz aani chahiye 👏',
-    '{topic} pasand karne walon ke liye ye khaas hai, dhanyavaad {name}!',
-    'Bahut badhiya {name} 🔥 {topic} me tumhara andaaz alag hai.',
-    '{name}, ye dekh kar mere mohalle me bhi charcha hogi {topic} ki 😄',
-    'Sundar post hai {name} 🌿 {topic} par aur likhte raho.',
+    '{name}, this post about {topic} touched my heart ✨',
+    'Wow {name}! Posts like this on {topic} should come every day 👏',
+    'This is special for people who like {topic}, thank you {name}!',
+    'Very nice {name} 🔥 Your style in {topic} is different.',
+    '{name}, seeing this, my neighbourhood will also talk about {topic} 😄',
+    'Beautiful post {name} 🌿 Keep writing on {topic}.',
   ],
 };
 const ENGINE_PERSONA_STYLE = {
-  funny: { prefix: '😄 ', suffix: ' Hasna mat bhoolna!' },
-  poetic: { prefix: '✨ ', suffix: ' Alfaaz kam pad gaye.' },
-  teacher: { prefix: '📌 ', suffix: ' Note kar lena, kaam aayega.' },
-  energetic: { prefix: '🔥 ', suffix: ' Josh bana rahe!' },
-  calm: { prefix: '🌿 ', suffix: ' Sukoon se aage badho.' },
+  funny: { prefix: '😄 ', suffix: ' Do not forget to laugh!' },
+  poetic: { prefix: '✨ ', suffix: ' Words fall short.' },
+  teacher: { prefix: '📌 ', suffix: ' Note it down, it will help.' },
+  energetic: { prefix: '🔥 ', suffix: ' Keep the energy up!' },
+  calm: { prefix: '🌿 ', suffix: ' Move forward in peace.' },
   friendly: { prefix: '', suffix: '' },
 };
 function citizenCommentText(bot, understanding, authorName, takenBodies) {
   const bank = ENGINE_COMMENT_BANK[understanding.intent] || ENGINE_COMMENT_BANK.aam;
   const persona = botPersonaOf(bot).id;
   const style = ENGINE_PERSONA_STYLE[persona] || ENGINE_PERSONA_STYLE.friendly;
-  const firstName = String(authorName || 'dost').split(' ')[0];
+  const firstName = String(authorName || 'friend').split(' ')[0];
   const start = Math.floor(engineRoll(`comment:${bot.id}:${understanding.topic}:${understanding.intent}`) * bank.length);
   for (let i = 0; i < bank.length; i++) {
     const tpl = bank[(start + i) % bank.length];
@@ -9070,18 +9072,18 @@ function processCitizenEngineJob(job, options = {}) {
     const traits = profile ? parseJsonList(profile.traits) : [];
     let score = 0.12;
     const reasons = [];
-    if (bot.bot_category === understanding.category) { score += 0.42; reasons.push('apni category'); }
+    if (bot.bot_category === understanding.category) { score += 0.42; reasons.push('own category'); }
     const interestHit = interests.some((i) => understanding.topic.toLowerCase().includes(i.split(' ')[0].toLowerCase())
       || String(target.caption || '').toLowerCase().includes(i.split(' ')[0].toLowerCase()));
-    if (interestHit) { score += 0.18; reasons.push('pasand se juda'); }
+    if (interestHit) { score += 0.18; reasons.push('linked to interest'); }
     if (targetType === 'post' && target.community_id
       && citizenCommunitiesOf(bot.id).some((c) => c.id === target.community_id)) {
-      score += 0.22; reasons.push('apna mohalla');
+      score += 0.22; reasons.push('own neighbourhood');
     }
     const affinity = citizenAffinity(bot.id, target.user_id, understanding.topic);
-    if (affinity > 0) { score += Math.min(0.2, affinity * 0.04); reasons.push('purani pasand (memory)'); }
+    if (affinity > 0) { score += Math.min(0.2, affinity * 0.04); reasons.push('old interest (memory)'); }
     if (citizenFriends(bot.id).some((f) => f.id === target.user_id)) {
-      score += 0.15; reasons.push('AI dost ki post');
+      score += 0.15; reasons.push('AI friend post');
     }
     const persona = botPersonaOf(bot).id;
     if (persona === 'energetic' || persona === 'funny') score += 0.08;
@@ -9089,7 +9091,7 @@ function processCitizenEngineJob(job, options = {}) {
     const mood = citizenMoodOf(profile).id;
     if (mood === 'utsuk' || mood === 'mazedaar' || mood === 'joshila') score += 0.06;
     if (mood === 'shant' || mood === 'soch') score -= 0.03;
-    if (traits.some((t) => /dostana|hasmukh|jigyasu/.test(t))) score += 0.04;
+    if (traits.some((t) => /friendly|cheerful|curious/.test(t))) score += 0.04;
     // Thoda apna-apna random, taaki har baar wahi citizen na aayein.
     score += engineRoll(`elig:${bot.id}:${targetType}:${target.id}`) * 0.18;
     return { bot, score, reasons, persona };
@@ -9140,7 +9142,7 @@ function processCitizenEngineJob(job, options = {}) {
       `SELECT COUNT(*) AS c FROM citizen_ai_reactions
        WHERE citizen_id = ? AND kind != 'ignore' AND created_at >= ?`
     ).get(bot.id, hourAgo).c;
-    if (hourActions >= 10) { record(bot, 'ignore', null, { reason: 'spam limit (ghanta)', score }); continue; }
+    if (hourActions >= 10) { record(bot, 'ignore', null, { reason: 'spam limit (per hour)', score }); continue; }
     const pReact = Math.min(0.92, cfg.react * (0.55 + score));
     const pComment = Math.min(0.85, cfg.comment * (0.45 + score)
       * (understanding.isQuestion ? 1.35 : 1));
@@ -9171,12 +9173,12 @@ function processCitizenEngineJob(job, options = {}) {
         takenBodies.add(body);
         bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, 2);
         addCitizenDiary(bot.id, 'baat-cheet',
-          `Aaj ${target.author_name} ki ${understanding.topic} wali ${targetType === 'reel' ? 'reel' : 'post'} par comment kiya: "${body.slice(0, 90)}"`);
+          `Commented on ${target.author_name} ${understanding.topic} ${targetType === 'reel' ? 'reel' : 'post'} today: "${body.slice(0, 90)}"`);
         if (!target.author_is_bot) {
           notify(target.user_id, bot.id,
             targetType === 'reel' ? 'reel_comment' : 'comment',
             targetType === 'post' ? target.id : null, null,
-            `🤖 AI Citizen ne comment kiya: ${body.slice(0, 110)}`,
+            `🤖 AI Citizen commented: ${body.slice(0, 110)}`,
             null, null, targetType === 'reel' ? target.id : null, null);
         }
       }
@@ -9188,14 +9190,14 @@ function processCitizenEngineJob(job, options = {}) {
       const home = citizenCommunitiesOf(bot.id)[0];
       if (home) {
         const opinionBank = [
-          `Ye ${understanding.topic} wali ${targetType === 'reel' ? 'reel' : 'post'} mere mohalle ko bhi dekhni chahiye!`,
-          `${target.author_name} ki ye baat ${home.name} me charcha ke layak hai 👀`,
-          `${understanding.topic} pasand hai to ye zaroor dekho, doston!`,
+          `My neighbourhood should also see this ${understanding.topic} ${targetType === 'reel' ? 'reel' : 'post'}!`,
+          `This point by ${target.author_name} is worth discussing in ${home.name} 👀`,
+          `If you like ${understanding.topic}, do watch this, friends!`,
         ];
         const opinion = opinionBank[Math.floor(
           engineRoll(`sharetext:${bot.id}:${target.id}`) * opinionBank.length)];
         const link = targetType === 'reel' ? `/?r=${target.id}` : `/?p=${target.id}`;
-        const caption = `🤖 AI Citizen share: ${opinion}\n@${target.author_username} ki asal ${targetType === 'reel' ? 'reel' : 'post'}: ${link}`;
+        const caption = `🤖 AI Citizen share: ${opinion}\n@${target.author_username} original ${targetType === 'reel' ? 'reel' : 'post'}: ${link}`;
         if (!wordFilterHit(caption)) {
           const info = db.prepare(
             `INSERT INTO posts (user_id, type, caption, community_id,
@@ -9212,7 +9214,7 @@ function processCitizenEngineJob(job, options = {}) {
             sharesDone += 1;
             bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, 2);
             addCitizenDiary(bot.id, 'din',
-              `Aaj ${target.author_name} ki ${understanding.topic} wali post apne mohalle ${home.name} me share ki.`);
+              `Shared ${target.author_name} ${understanding.topic} post in my neighbourhood ${home.name} today.`);
           } else {
             db.prepare('DELETE FROM posts WHERE id = ?').run(sharePostId);
           }
@@ -9220,7 +9222,7 @@ function processCitizenEngineJob(job, options = {}) {
       }
     }
     if (!didSomething) {
-      record(bot, 'ignore', null, { reason: `faisla: ignore (${reason})`, score });
+      record(bot, 'ignore', null, { reason: `decision: ignore (${reason})`, score });
       bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, -0.2);
     }
   }
@@ -9232,8 +9234,8 @@ function processCitizenEngineJob(job, options = {}) {
 }
 function processCitizenEngineJobs(options = {}) {
   const settings = engineSettings();
-  if (!settings.enabled && !options.force) return { ran: 0, reason: 'engine band hai' };
-  if (!settings.enabled) return { ran: 0, reason: 'engine band hai' };
+  if (!settings.enabled && !options.force) return { ran: 0, reason: 'engine is off' };
+  if (!settings.enabled) return { ran: 0, reason: 'engine is off' };
   scanCitizenEngineJobs();
   const cfg = engineCfg();
   const limit = options.limit || cfg.jobsPerTick;
@@ -9274,7 +9276,7 @@ function citizenEngineAdminView() {
     enabled: settings.enabled,
     speed: settings.speed,
     speeds: Object.entries(ENGINE_SPEEDS).map(([id, s]) => ({ id, label: s.label })),
-    note: 'AI reaction/comment/share insaan ke like/comment number se hamesha alag gina jata hai. Samajh niyam/keyword aadharit hai, asal AI model nahi.',
+    note: 'AI reactions/comments/shares are always counted separately from human like/comment numbers. Understanding is rule/keyword based, not a real AI model.',
     stats: {
       queuedJobs: count("SELECT COUNT(*) AS c FROM citizen_engagement_jobs WHERE status IN ('queued','running')"),
       doneJobs: count("SELECT COUNT(*) AS c FROM citizen_engagement_jobs WHERE status = 'done'"),
@@ -9297,9 +9299,9 @@ function citizenEngineAdminView() {
 // post karta hai (stagger + random jitter), feed hamesha taaza lagti hai,
 // spam jaisa nahi lagta.
 const BOT_TRAFFIC_MODES = {
-  slow: { frequency: 'slow', windowMs: 12 * 3600 * 1000, perTick: 2, label: 'Dheere' },
+  slow: { frequency: 'slow', windowMs: 12 * 3600 * 1000, perTick: 2, label: 'Slow' },
   normal: { frequency: 'normal', windowMs: 5 * 3600 * 1000, perTick: 3, label: 'Normal' },
-  fast: { frequency: 'fast', windowMs: 90 * 60 * 1000, perTick: 5, label: 'Tez' },
+  fast: { frequency: 'fast', windowMs: 90 * 60 * 1000, perTick: 5, label: 'Fast' },
 };
 function botTrafficMode() {
   const mode = getSetting('bot_traffic_mode');
@@ -9445,7 +9447,7 @@ function getBotOr404(req, res) {
   const bot = db.prepare('SELECT * FROM users WHERE id = ? AND is_bot = 1')
     .get(Number(req.params.id));
   if (!bot) {
-    res.status(404).json({ ok: false, error: 'Bot nahi mila.' });
+    res.status(404).json({ ok: false, error: 'Bot not found.' });
     return null;
   }
   return bot;
@@ -9502,12 +9504,12 @@ app.post('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
   if (!def || !BOT_CATEGORIES.some((c) => c.id === category)) {
     return res.status(400).json({
       ok: false,
-      error: `Category inme se chuno: ${BOT_CATEGORIES.map((c) => c.id).join(', ')}`,
+      error: `Choose a category from: ${BOT_CATEGORIES.map((c) => c.id).join(', ')}`,
     });
   }
   const count = Math.floor(Number(body.count) || 1);
   if (count < 1 || count > 20) {
-    return res.status(400).json({ ok: false, error: 'Ek baar me 1 se 20 bot banao.' });
+    return res.status(400).json({ ok: false, error: 'Create 1 to 20 bots at a time.' });
   }
   const persona = BOT_PERSONAS.some((p) => p.id === body.persona) ? body.persona : 'friendly';
   const frequency = BOT_FREQUENCIES[body.frequency] !== undefined && body.frequency !== 'off'
@@ -9518,7 +9520,7 @@ app.post('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
   if (totalBots + count > 200) {
     return res.status(400).json({
       ok: false,
-      error: 'Bot ki seema 200 hai. Pehle kuch purane bot hatao, phir naye banao.',
+      error: 'The bot limit is 200. Remove some old bots first, then create new ones.',
     });
   }
   const pool = BOT_NAME_POOLS[category] || [def.name];
@@ -9557,28 +9559,28 @@ app.post('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
     ok: true,
     bots: created.map((b) => botAdminView(
       db.prepare('SELECT * FROM users WHERE id = ?').get(b.id))),
-    message: `${created.length} naya bot ban gaya. Har bot alag samay par post karega.`,
+    message: `${created.length} new bots created. Each bot will post at a different time.`,
   });
 });
 app.post('/api/admin/bots/traffic', requireAuth, requireAdmin, (req, res) => {
   return res.status(403).json({ ok: false, code: 'bots_deleted', error: BOTS_DELETED_MESSAGE });
   const mode = String((req.body && req.body.mode) || '').trim().toLowerCase();
   if (!BOT_TRAFFIC_MODES[mode]) {
-    return res.status(400).json({ ok: false, error: 'Traffic mode slow, normal ya fast rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the traffic mode as slow, normal or fast.' });
   }
   setSetting('bot_traffic_mode', mode);
   const affected = staggerBotNextPosts(mode);
   auditAdmin(req, 'bot.traffic_mode', 'settings', null,
-    `mode=${mode}, ${affected} bot stagger hue`);
+    `mode=${mode}, ${affected} bots staggered`);
   res.json({
     ok: true, trafficMode: mode, affected,
-    message: `Traffic mode ${BOT_TRAFFIC_MODES[mode].label} ho gaya. ${affected} bot alag-alag samay par post karenge.`,
+    message: `Traffic mode set to ${BOT_TRAFFIC_MODES[mode].label}. ${affected} bots will post at different times.`,
   });
 });
 
 // ---------------------------------------------------------- bot bulk control
 // Owner ke paas alag-alag power: pause, suspend, delete — ek bot, ek category
-// ke saare bot, ya saare bot ek saath. Delete ke liye confirm zaroori hai.
+// ke saare bot, ya saare bot ek saath. Confirmation is required to delete.
 function pauseBot(bot, paused) {
   const state = ensureBotState(bot.id);
   if (paused) {
@@ -9626,10 +9628,10 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
   const category = body.category ? String(body.category).trim().toLowerCase().slice(0, 30) : null;
   const keepPosts = !!body.keepPosts;
   if (!['pause', 'resume', 'suspend', 'unsuspend', 'delete', 'post-now', 'hide', 'show'].includes(action)) {
-    return res.status(400).json({ ok: false, error: 'Action pause, resume, suspend, unsuspend, delete, post-now, hide ya show rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the action as pause, resume, suspend, unsuspend, delete, post-now, hide or show.' });
   }
   if (action === 'delete' && body.confirm !== true) {
-    return res.status(400).json({ ok: false, error: 'Delete ke liye confirm zaroori hai.' });
+    return res.status(400).json({ ok: false, error: 'Confirmation is required to delete.' });
   }
   const bots = category
     ? db.prepare('SELECT * FROM users WHERE is_bot = 1 AND bot_category = ? ORDER BY id ASC').all(category)
@@ -9637,7 +9639,7 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
   if (!bots.length) {
     return res.json({
       ok: true, action, category, done: 0, skipped: 0,
-      message: '🗑️ Saare bot delete ho gaye hain — ek bhi bot nahi hai.',
+      message: '🗑️ All bots have been deleted — there is not a single bot left.',
     });
   }
   let done = 0;
@@ -9663,19 +9665,19 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
       done += 1;
     }
   });
-  const scope = category ? `"${category}" category ke` : 'saare';
+  const scope = category ? `"${category}" category` : 'All';
   auditAdmin(req, `bot.bulk_${action.replace('-', '_')}`, 'user', null,
-    `${scope} ${done} bot par ${action}${action === 'delete' ? (keepPosts ? ' (post rakhi)' : ' (post samet delete)') : ''}${skipped ? `, ${skipped} chhode` : ''}`);
+    `${scope} ${done} bots: ${action}${action === 'delete' ? (keepPosts ? ' (posts kept)' : ' (deleted with posts)') : ''}${skipped ? `, ${skipped} skipped` : ''}`);
   const labels = {
-    pause: 'pause ho gaye', resume: 'chalu ho gaye', suspend: 'suspend ho gaye',
-    unsuspend: 'suspend hat gaya', 'post-now': 'post ki line me lag gaye (alag-alag samay par)',
-    delete: keepPosts ? 'band (retire) ho gaye, post rakhi hain' : 'post samet delete ho gaye',
-    hide: 'dusre users se chhup gaye (admin ko dikhenge, post karte rahenge)',
-    show: 'dusre users ko phir dikhne lage',
+    pause: 'paused', resume: 'resumed', suspend: 'suspended',
+    unsuspend: 'unsuspended', 'post-now': 'queued to post (at different times)',
+    delete: keepPosts ? 'retired, posts kept' : 'deleted with their posts',
+    hide: 'hidden from other users (admin will see them, they will keep posting)',
+    show: 'visible to other users again',
   };
   res.json({
     ok: true, action, category, done, skipped,
-    message: `${scope} ${done} bot ${labels[action]}${skipped ? ` (${skipped} pause/suspend wale chhode)` : ''}.`,
+    message: `${scope} ${done} bot ${labels[action]}${skipped ? ` (${skipped} paused/suspended ones skipped)` : ''}.`,
   });
 });
 app.get('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
@@ -9699,21 +9701,21 @@ app.post('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
   const username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
   const category = String(body.category || 'custom').trim().toLowerCase().slice(0, 30) || 'custom';
   const about = String(body.about || '').trim().slice(0, 140)
-    || 'OpenTalk ka official bot — original content. Bot jawab nahi deta.';
+    || 'OpenTalk official bot — original content. The bot does not reply.';
   if (name.length < 1 || name.length > 50) {
-    return res.status(400).json({ ok: false, error: 'Bot ka naam 1-50 akshar ka rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the bot name between 1 and 50 characters.' });
   }
   if (!USERNAME_RE.test(username)) {
-    return res.status(400).json({ ok: false, error: 'Username 3-20 akshar ka ho, sirf chhote akshar, number aur _ chalega.' });
+    return res.status(400).json({ ok: false, error: 'Username must be 3-20 characters, only small letters, numbers and _ are allowed.' });
   }
   if (db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
-    return res.status(409).json({ ok: false, error: 'Ye @username pehle se liya hua hai. Dusra rakho.' });
+    return res.status(409).json({ ok: false, error: 'This @username is already taken. Choose another one.' });
   }
   const lines = Array.isArray(body.lines)
     ? body.lines.map((x) => String(x).trim()).filter(Boolean).slice(0, 200)
     : String(body.lines || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 200);
   if (lines.some((x) => x.length > 1000)) {
-    return res.status(400).json({ ok: false, error: 'Har content line 1000 akshar se chhoti rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep each content line under 1000 characters.' });
   }
   const def = botDefByCategory(category);
   const bot = createBotUser({
@@ -9732,7 +9734,7 @@ app.post('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
   }
   auditAdmin(req, 'bot.create', 'user', bot.id, `@${username} (${category}, ${lines.length} lines)`);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
-  res.json({ ok: true, bot: botAdminView(fresh), message: 'Naya bot ban gaya.' });
+  res.json({ ok: true, bot: botAdminView(fresh), message: 'New bot created.' });
 });
 app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
   const bot = getBotOr404(req, res);
@@ -9745,13 +9747,13 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
     const frequency = body.frequency !== undefined
       ? String(body.frequency).trim().toLowerCase() : state.frequency;
     if (!Object.prototype.hasOwnProperty.call(BOT_FREQUENCIES, frequency)) {
-      return res.status(400).json({ ok: false, error: 'Frequency off, slow, normal ya fast rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep the frequency as off, slow, normal or fast.' });
     }
     const delay = enabled ? botNextDelayMs(frequency) : null;
     db.prepare(
       'UPDATE bot_state SET enabled = ?, frequency = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?'
     ).run(enabled ? 1 : 0, frequency, delay ? now() + delay : null, now(), bot.id);
-    changes.push(enabled ? 'Bot chalu' : 'Bot band');
+    changes.push(enabled ? 'Bot turned on' : 'Bot turned off');
     auditAdmin(req, enabled ? 'bot.enable' : 'bot.disable', 'user', bot.id,
       `@${bot.username}: frequency=${frequency}`);
   }
@@ -9761,29 +9763,29 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
     const category = body.category !== undefined
       ? String(body.category).trim().toLowerCase().slice(0, 30) : bot.bot_category;
     if (name.length < 1 || name.length > 50) {
-      return res.status(400).json({ ok: false, error: 'Bot ka naam 1-50 akshar ka rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep the bot name between 1 and 50 characters.' });
     }
     if (about.length > 140) {
-      return res.status(400).json({ ok: false, error: 'Bio 140 akshar se chhoti rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep the bio under 140 characters.' });
     }
     if (!category) {
-      return res.status(400).json({ ok: false, error: 'Category khaali nahi ho sakti.' });
+      return res.status(400).json({ ok: false, error: 'The category cannot be empty.' });
     }
     db.prepare('UPDATE users SET name = ?, about = ?, bot_category = ? WHERE id = ?')
       .run(name, about, category, bot.id);
-    changes.push('Naam/bio/category badla');
+    changes.push('Name/bio/category changed');
     auditAdmin(req, 'bot.profile', 'user', bot.id, `@${bot.username}: ${name} (${category})`);
   }
   if (body.avatar !== undefined) {
     if (body.avatar === null || body.avatar === '') {
       generateBotAvatar(bot, { force: true });
-      changes.push('Photo hatayi, nayi generated DP lagi');
+      changes.push('Photo removed, new generated DP applied');
       auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo hatayi, generated DP lagi`);
     } else {
       const match = typeof body.avatar === 'string'
         ? /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.avatar.trim()) : null;
       if (!match) {
-        return res.status(400).json({ ok: false, error: 'Photo JPEG, PNG ya WebP honi chahiye.' });
+        return res.status(400).json({ ok: false, error: 'The photo must be JPEG, PNG or WebP.' });
       }
       const bytes = Buffer.from(match[2], 'base64');
       const sigOk = match[1] === 'jpeg' ? (bytes[0] === 0xff && bytes[1] === 0xd8)
@@ -9792,7 +9794,7 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
           : (bytes.subarray(0, 4).toString('ascii') === 'RIFF'
             && bytes.subarray(8, 12).toString('ascii') === 'WEBP');
       if (!sigOk || bytes.length < 50 || bytes.length > 300 * 1024) {
-        return res.status(400).json({ ok: false, error: 'Photo asal aur 300 KB se chhoti rakho.' });
+        return res.status(400).json({ ok: false, error: 'Keep the photo real and under 300 KB.' });
       }
       db.prepare('UPDATE users SET avatar = ?, avatar_updated_at = ? WHERE id = ?')
         .run(`data:image/${match[1]};base64,${match[2]}`, now(), bot.id);
@@ -9800,7 +9802,7 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       db.prepare(
         `UPDATE bot_state SET avatar_source = 'owner', avatar_next_change_at = NULL,
            updated_at = ? WHERE user_id = ?`).run(now(), bot.id);
-      changes.push('Photo badli (owner ki photo surakshit)');
+      changes.push('Photo changed (owner photo is safe)');
       auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo badli`);
     }
   }
@@ -9810,25 +9812,25 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
     db.prepare('UPDATE bot_state SET hidden_from_users = ?, updated_at = ? WHERE user_id = ?')
       .run(hidden ? 1 : 0, now(), bot.id);
     changes.push(hidden
-      ? 'Bot dusre users se chhup gaya (admin ko dikhega, post karta rahega)'
-      : 'Bot dusre users ko phir dikhne laga');
+      ? 'Bot hidden from other users (admin will see it, it will keep posting)'
+      : 'Bot is visible to other users again');
     auditAdmin(req, hidden ? 'bot.hide' : 'bot.show', 'user', bot.id,
       `@${bot.username}: ${hidden ? 'dusre users se chhupaya' : 'dusre users ko dikhaya'}`);
   }
   if (body.suspended !== undefined) {
     suspendBot(bot, !!body.suspended);
-    changes.push(body.suspended ? 'Bot suspend kiya' : 'Bot ka suspend hataya');
+    changes.push(body.suspended ? 'Bot suspended' : 'Bot unsuspended');
     auditAdmin(req, body.suspended ? 'bot.suspend' : 'bot.unsuspend', 'user', bot.id,
       `@${bot.username}`);
   }
   if (body.trendSourceEnabled !== undefined) {
     if (!isTrendBot(bot)) {
-      return res.status(400).json({ ok: false, error: 'Ye trend/news bot nahi hai.' });
+      return res.status(400).json({ ok: false, error: 'This is not a trend/news bot.' });
     }
     const enabled = !!body.trendSourceEnabled;
     db.prepare('UPDATE bot_state SET trend_source_enabled = ?, updated_at = ? WHERE user_id = ?')
       .run(enabled ? 1 : 0, now(), bot.id);
-    changes.push(enabled ? 'Khabar source chalu' : 'Khabar source band');
+    changes.push(enabled ? 'News source turned on' : 'News source turned off');
     auditAdmin(req, enabled ? 'bot.trend_source_on' : 'bot.trend_source_off',
       'user', bot.id, `@${bot.username}: trend source ${enabled ? 'chalu' : 'band'}`);
   }
@@ -9838,7 +9840,7 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
     if (!BOT_PERSONAS.some((x) => x.id === persona)) {
       return res.status(400).json({
         ok: false,
-        error: `Persona inme se chuno: ${BOT_PERSONAS.map((x) => x.id).join(', ')}`,
+        error: `Choose a persona from: ${BOT_PERSONAS.map((x) => x.id).join(', ')}`,
       });
     }
     let types = botContentTypesOf(bot);
@@ -9847,7 +9849,7 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       if (!types.length) {
         return res.status(400).json({
           ok: false,
-          error: 'Kam se kam ek content type chuno: text, image, video, status.',
+          error: 'Choose at least one content type: text, image, video, status.',
         });
       }
     }
@@ -9858,7 +9860,7 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       `@${bot.username}: persona=${persona}, types=${types.join('+')}`);
   }
   if (!changes.length) {
-    return res.status(400).json({ ok: false, error: 'Koi badlav nahi bheja gaya.' });
+    return res.status(400).json({ ok: false, error: 'No change was sent.' });
   }
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
   res.json({ ok: true, bot: botAdminView(fresh), message: changes.join(', ') + '.' });
@@ -9872,10 +9874,10 @@ app.post('/api/admin/bots/avatar/regenerate-all', requireAuth, requireAdmin, (re
     if (r.changed) changed += 1; else skippedOwner += 1;
   }
   auditAdmin(req, 'bot.avatar_regenerate_all', 'user', null,
-    `${changed} bot ki nayi DP, ${skippedOwner} owner-photo wale chhode`);
+    `${changed} bots got a new DP, ${skippedOwner} with owner photos skipped`);
   res.json({
     ok: true, changed, skippedOwner,
-    message: `${changed} bot ki nayi DP ban gayi${skippedOwner ? `, ${skippedOwner} owner-photo wale nahi chhede` : ''}.`,
+    message: `${changed} bots got a new DP${skippedOwner ? `, ${skippedOwner} with owner photos were not touched` : ''}.`,
   });
 });
 app.post('/api/admin/bots/:id/avatar/regenerate', requireAuth, requireAdmin, (req, res) => {
@@ -9884,19 +9886,19 @@ app.post('/api/admin/bots/:id/avatar/regenerate', requireAuth, requireAdmin, (re
   // Owner khud button dabaye to uski marzi: owner photo ki jagah bhi generated DP lagegi.
   const r = generateBotAvatar(bot, { force: true });
   auditAdmin(req, 'bot.avatar_regenerate', 'user', bot.id,
-    `@${bot.username}: nayi generated DP (design ${r.variant})`);
+    `@${bot.username}: new generated DP (design ${r.variant})`);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
-  res.json({ ok: true, bot: botAdminView(fresh), message: `@${bot.username} ki nayi DP ban gayi.` });
+  res.json({ ok: true, bot: botAdminView(fresh), message: `@${bot.username} got a new DP.` });
 });
 app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, async (req, res) => {
   const bot = getBotOr404(req, res);
   if (!bot) return;
   if (bot.suspended) {
-    return res.status(403).json({ ok: false, error: 'Bot suspend hai. Pehle suspend hatao.' });
+    return res.status(403).json({ ok: false, error: 'The bot is suspended. Remove the suspension first.' });
   }
   const state = ensureBotState(bot.id);
   if (state.last_post_at && now() - state.last_post_at < 30 * 1000 && NODE_ENV !== 'test') {
-    return res.status(429).json({ ok: false, error: 'Abhi-abhi post hui hai. 30 second ruk kar dabao, spam na lage.' });
+    return res.status(429).json({ ok: false, error: 'A post was just made. Wait 30 seconds before pressing, so it does not look like spam.' });
   }
   const kind = ['post', 'status', 'image', 'video'].includes(req.body && req.body.kind)
     ? req.body.kind : undefined;
@@ -9907,20 +9909,20 @@ app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, async (req, 
     `@${bot.username}: ${result.kind} ${result.jobId ? 'job ' + result.jobId : (result.postId || result.statusId)}`);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
   const messages = {
-    status: 'Bot ka status lag gaya.', post: 'Bot ki post lag gayi.',
-    image: 'Bot image bana raha hai, thodi der me post lag jayegi.',
-    video: 'Bot video bana raha hai, thodi der me post lag jayegi.',
+    status: 'Bot status posted.', post: 'Bot post published.',
+    image: 'The bot is making an image, the post will appear in a little while.',
+    video: 'The bot is making a video, the post will appear in a little while.',
   };
   res.json({
     ok: true, bot: botAdminView(fresh), kind: result.kind,
     queued: !!result.queued, jobId: result.jobId || null,
     postId: result.postId || null, statusId: result.statusId || null,
     trend: !!result.trend, trendFallback: !!result.trendFallback,
-    message: result.trend ? 'Bot ne nayi khabar headline aur asal source link ke saath post kar di.'
-      : result.trendFallback ? 'Source se nayi khabar nahi mili, bot ne original post laga di (fake khabar nahi).'
+    message: result.trend ? 'The bot posted new news with a headline and a link to the real source.'
+      : result.trendFallback ? 'No new news was found from the source, the bot posted an original post (not fake news).'
       : result.queued && result.kind === 'status'
-      ? 'Bot status image bana raha hai, thodi der me lag jayega.'
-      : (messages[result.kind] || 'Bot ki post lag gayi.'),
+      ? 'The bot is making a status image, it will appear in a little while.'
+      : (messages[result.kind] || 'Bot post published.'),
   });
 });
 app.get('/api/admin/bots/:id/content', requireAuth, requireAdmin, (req, res) => {
@@ -9945,27 +9947,27 @@ app.post('/api/admin/bots/:id/content', requireAuth, requireAdmin, (req, res) =>
     : String((req.body && req.body.lines) || '').split('\n')
       .map((x) => x.trim()).filter(Boolean).slice(0, 200);
   if (!lines.length) {
-    return res.status(400).json({ ok: false, error: 'Kam se kam ek content line likho.' });
+    return res.status(400).json({ ok: false, error: 'Write at least one content line.' });
   }
   if (lines.some((x) => x.length > 1000)) {
-    return res.status(400).json({ ok: false, error: 'Har line 1000 akshar se chhoti rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep each line under 1000 characters.' });
   }
   const ins = db.prepare(
     'INSERT INTO bot_content (user_id, body, created_at) VALUES (?, ?, ?)');
   for (const line of lines) ins.run(bot.id, line, now());
   auditAdmin(req, 'bot.content_add', 'user', bot.id, `@${bot.username}: ${lines.length} lines`);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
-  res.json({ ok: true, bot: botAdminView(fresh), message: `${lines.length} content line jud gayi.` });
+  res.json({ ok: true, bot: botAdminView(fresh), message: `${lines.length} content lines added.` });
 });
 app.delete('/api/admin/bots/:id/content/:contentId', requireAuth, requireAdmin, (req, res) => {
   const bot = getBotOr404(req, res);
   if (!bot) return;
   const row = db.prepare('SELECT * FROM bot_content WHERE id = ? AND user_id = ?')
     .get(Number(req.params.contentId), bot.id);
-  if (!row) return res.status(404).json({ ok: false, error: 'Content line nahi mili.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Content line not found.' });
   db.prepare('DELETE FROM bot_content WHERE id = ?').run(row.id);
   auditAdmin(req, 'bot.content_delete', 'user', bot.id, `@${bot.username}: ${row.body.slice(0, 80)}`);
-  res.json({ ok: true, message: 'Content line hat gayi.' });
+  res.json({ ok: true, message: 'Content line removed.' });
 });
 app.get('/api/admin/bots/:id/posts', requireAuth, requireAdmin, (req, res) => {
   const bot = getBotOr404(req, res);
@@ -9990,15 +9992,15 @@ app.delete('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
   const keepPosts = !!(req.body && req.body.keepPosts);
   if (keepPosts) {
     deleteBot(bot, true);
-    auditAdmin(req, 'bot.delete_keep_posts', 'user', bot.id, `@${bot.username}: bot band, post rakhi`);
+    auditAdmin(req, 'bot.delete_keep_posts', 'user', bot.id, `@${bot.username}: bot retired, posts kept`);
     return res.json({
       ok: true, keptPosts: true,
-      message: 'Bot band (retire) ho gaya, uski purani post feed me dikhti rahengi. Admin chahe to wapas chalu kar sakta hai.',
+      message: 'Bot retired, its old posts will stay visible in the feed. The admin can turn it back on if wanted.',
     });
   }
   deleteBot(bot, false);
-  auditAdmin(req, 'bot.delete', 'user', bot.id, `@${bot.username}: bot aur post delete`);
-  res.json({ ok: true, keptPosts: false, message: 'Bot aur uski saari post delete ho gayi.' });
+  auditAdmin(req, 'bot.delete', 'user', bot.id, `@${bot.username}: bot and posts deleted`);
+  res.json({ ok: true, keptPosts: false, message: 'The bot and all its posts have been deleted.' });
 });
 
 // ---------------------------------------------------------- LifeVerse API
@@ -10013,7 +10015,7 @@ app.get('/api/lifeverse', requireAuth, requireProfile, (req, res) => {
     ok: true,
     name: 'LifeVerse',
     tagline: LIFEVERSE_TAGLINE,
-    note: 'Yahan ke sab citizen AI hain — har citizen par AI Citizen / Bot nishan saaf dikhta hai. AI reaction/comment insaan ke like/comment number se hamesha alag dikhta hai.',
+    note: 'All citizens here are AI — every citizen clearly shows an AI Citizen / Bot mark. AI reactions/comments always show separately from human like/comment numbers.',
     stats: {
       citizens: bots.length,
       communities: communities.length,
@@ -10032,7 +10034,7 @@ app.get('/api/lifeverse', requireAuth, requireProfile, (req, res) => {
 app.get('/api/lifeverse/citizens/:username', requireAuth, requireProfile, (req, res) => {
   const bot = findUserByUsername(req.params.username);
   if (!bot || !bot.is_bot || bot.suspended || botHiddenFromViewer(bot, req.user)) {
-    return res.status(404).json({ ok: false, error: 'AI Citizen nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'AI Citizen not found.' });
   }
   const profile = ensureCitizenProfile(bot);
   ensureCitizenFriendships(bot);
@@ -10058,7 +10060,7 @@ app.get('/api/lifeverse/citizens/:username', requireAuth, requireProfile, (req, 
 app.get('/api/lifeverse/communities/:id', requireAuth, requireProfile, (req, res) => {
   const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
     .get(Number(req.params.id));
-  if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
+  if (!community) return res.status(404).json({ ok: false, error: 'Community not found.' });
   const members = db.prepare(
     `SELECT u.* FROM citizen_community_members m JOIN users u ON u.id = m.user_id
      WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id)
@@ -10079,13 +10081,13 @@ app.get('/api/lifeverse/communities/:id', requireAuth, requireProfile, (req, res
 app.post('/api/lifeverse/communities/:id/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
   const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
     .get(Number(req.params.id));
-  if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
+  if (!community) return res.status(404).json({ ok: false, error: 'Community not found.' });
   const caption = String((req.body && req.body.caption) || '').trim();
   if (!caption || caption.length > 2200) {
-    return res.status(400).json({ ok: false, error: 'Post 1-2200 akshar ki rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the post between 1 and 2200 characters.' });
   }
   if (wordFilterHit(caption)) {
-    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   }
   const info = db.prepare(
     "INSERT INTO posts (user_id, type, caption, community_id, created_at) VALUES (?, 'text', ?, ?, ?)"
@@ -10100,10 +10102,10 @@ app.post('/api/lifeverse/communities/:id/posts', requireAuth, requireProfile, po
 app.post('/api/lifeverse/citizens/:username/chat', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const bot = findUserByUsername(req.params.username);
   if (!bot || !bot.is_bot || bot.suspended || botHiddenFromViewer(bot, req.user)) {
-    return res.status(404).json({ ok: false, error: 'AI Citizen nahi mila.' });
+    return res.status(404).json({ ok: false, error: 'AI Citizen not found.' });
   }
   if (isBlockedEither(req.user.id, bot.id)) {
-    return res.status(403).json({ ok: false, error: 'Is citizen se chat nahi ho sakti.' });
+    return res.status(403).json({ ok: false, error: 'You cannot chat with this citizen.' });
   }
   const chat = findOrCreateDm(req.user.id, bot.id);
   const hasMessages = db.prepare(
@@ -10113,12 +10115,12 @@ app.post('/api/lifeverse/citizens/:username/chat', requireAuth, requireProfile, 
     const mood = citizenMoodOf(profile);
     const home = citizenCommunitiesOf(bot.id)[0];
     const greeting = insertMessage(chat.id, bot.id,
-      `🤖 AI Citizen: Namaste! Main ${bot.name} hu, LifeVerse ka AI Citizen`
-      + `${home ? `, ${home.emoji} ${home.name} se` : ''}. Aaj mera mood ${mood.label.toLowerCase()} hai ${mood.emoji} `
-      + 'Mujhse baat karo — joke, shayari, khabar ya doston ke baare me poochho!');
+      `🤖 AI Citizen: Hello! I am ${bot.name}, an AI Citizen of LifeVerse`
+      + `${home ? `, from ${home.emoji} ${home.name}` : ''}. My mood today is ${mood.label.toLowerCase()} ${mood.emoji} `
+      + 'Talk to me — ask about jokes, poetry, news or friends!');
     broadcastMessage(greeting);
     addCitizenDiary(bot.id, 'baat-cheet',
-      `Aaj ek insaan dost (${req.user.name || '@' + req.user.username}) ne mujhse chat shuru ki.`);
+      `A human friend (${req.user.name || '@' + req.user.username}) started a chat with me today.`);
   }
   res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
 });
@@ -10161,19 +10163,19 @@ app.post('/api/admin/lifeverse/citizens', requireAuth, requireAdmin, (req, res) 
   if (!def || !BOT_CATEGORIES.some((c) => c.id === category)) {
     return res.status(400).json({
       ok: false,
-      error: `Category inme se chuno: ${BOT_CATEGORIES.map((c) => c.id).join(', ')}`,
+      error: `Choose a category from: ${BOT_CATEGORIES.map((c) => c.id).join(', ')}`,
     });
   }
   const count = Math.floor(Number(body.count) || 1);
   if (count < 1 || count > 20) {
-    return res.status(400).json({ ok: false, error: 'Ek baar me 1 se 20 citizen banao.' });
+    return res.status(400).json({ ok: false, error: 'Create 1 to 20 citizens at a time.' });
   }
   const persona = BOT_PERSONAS.some((p) => p.id === body.persona) ? body.persona : 'friendly';
   const totalBots = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c;
   if (totalBots + count > 200) {
     return res.status(400).json({
       ok: false,
-      error: 'Citizen ki seema 200 hai. Pehle kuch purane hatao, phir naye banao.',
+      error: 'The citizen limit is 200. Remove some old ones first, then create new ones.',
     });
   }
   const pool = BOT_NAME_POOLS[category] || [def.name];
@@ -10209,7 +10211,7 @@ app.post('/api/admin/lifeverse/citizens', requireAuth, requireAdmin, (req, res) 
     ok: true,
     citizens: created.map((b) => citizenCard(
       db.prepare('SELECT * FROM users WHERE id = ?').get(b.id), req.user.id)),
-    message: `${created.length} naya AI Citizen LifeVerse me aa gaya — apni personality, mohalla aur dost ke saath.`,
+    message: `${created.length} new AI Citizens came to LifeVerse — with their own personality, neighbourhood and friends.`,
   });
 });
 app.patch('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, res) => {
@@ -10254,7 +10256,7 @@ app.patch('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, 
     } else {
       return res.status(400).json({
         ok: false,
-        error: `Mood inme se rakho: ${CITIZEN_MOODS.map((m) => m.id).join(', ')}, ya auto.`,
+        error: `Keep the mood as one of: ${CITIZEN_MOODS.map((m) => m.id).join(', ')}, or auto.`,
       });
     }
   }
@@ -10284,13 +10286,13 @@ app.patch('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, 
     }
   }
   auditAdmin(req, 'lifeverse.citizen_update', 'user', bot.id,
-    `@${bot.username}: ${Object.keys(body).join(', ') || 'koi badlav nahi'}`);
+    `@${bot.username}: ${Object.keys(body).join(', ') || 'no change'}`);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
   const profile = ensureCitizenProfile(fresh);
   res.json({
     ok: true,
     citizen: { ...citizenCard(fresh, req.user.id), story: profile ? profile.story : '' },
-    message: 'Citizen update ho gaya.',
+    message: 'Citizen updated.',
   });
 });
 app.delete('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, res) => {
@@ -10303,8 +10305,8 @@ app.delete('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req,
   res.json({
     ok: true, keptPosts: keepPosts,
     message: keepPosts
-      ? 'Citizen retire ho gaya, purani post dikhti rahengi.'
-      : 'Citizen aur uski saari post delete ho gayi.',
+      ? 'Citizen retired, old posts will stay visible.'
+      : 'The citizen and all its posts have been deleted.',
   });
 });
 app.post('/api/admin/lifeverse/communities', requireAuth, requireAdmin, (req, res) => {
@@ -10312,7 +10314,7 @@ app.post('/api/admin/lifeverse/communities', requireAuth, requireAdmin, (req, re
   const body = req.body || {};
   const name = String(body.name || '').trim().slice(0, 60);
   if (name.length < 2) {
-    return res.status(400).json({ ok: false, error: 'Community ka naam kam se kam 2 akshar ka rakho.' });
+    return res.status(400).json({ ok: false, error: 'Keep the community name at least 2 characters.' });
   }
   const slugBase = String(body.slug || name).toLowerCase()
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'mohalla';
@@ -10337,21 +10339,21 @@ app.post('/api/admin/lifeverse/communities', requireAuth, requireAdmin, (req, re
     }
   }
   auditAdmin(req, 'lifeverse.community_create', 'community', community.id,
-    `${emoji} ${name} (${slug})${category ? `, ${joined} citizen jude` : ''}`);
+    `${emoji} ${name} (${slug})${category ? `, ${joined} citizens joined` : ''}`);
   res.json({
     ok: true, community: communityView(community),
-    message: `${emoji} ${name} ban gaya${joined ? ` — ${joined} citizen jud gaye` : ''}.`,
+    message: `${emoji} ${name} created${joined ? ` — ${joined} citizens joined` : ''}.`,
   });
 });
 app.delete('/api/admin/lifeverse/communities/:id', requireAuth, requireAdmin, (req, res) => {
   const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
     .get(Number(req.params.id));
-  if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
+  if (!community) return res.status(404).json({ ok: false, error: 'Community not found.' });
   db.prepare('UPDATE posts SET community_id = NULL WHERE community_id = ?').run(community.id);
   db.prepare('DELETE FROM lifeverse_communities WHERE id = ?').run(community.id);
   auditAdmin(req, 'lifeverse.community_delete', 'community', community.id,
     `${community.emoji} ${community.name} (${community.slug}) delete`);
-  res.json({ ok: true, message: `${community.name} hata diya gaya. Post feed me rahengi.` });
+  res.json({ ok: true, message: `${community.name} removed. Posts will stay in the feed.` });
 });
 
 // Social Intelligence Engine control: on/off, raftaar, abhi chalao.
@@ -10363,7 +10365,7 @@ app.post('/api/admin/lifeverse/engine', requireAuth, requireAdmin, (req, res) =>
   if (body.speed !== undefined) {
     const speed = String(body.speed).trim().toLowerCase();
     if (!ENGINE_SPEEDS[speed]) {
-      return res.status(400).json({ ok: false, error: 'Raftaar slow, normal ya fast rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep the speed as slow, normal or fast.' });
     }
     setSetting('lifeverse_engine_speed', speed);
   }
@@ -10373,20 +10375,20 @@ app.post('/api/admin/lifeverse/engine', requireAuth, requireAdmin, (req, res) =>
   res.json({
     ok: true, engine: view,
     message: view.enabled
-      ? `Social Intelligence Engine chalu hai (${ENGINE_SPEEDS[view.speed].label} raftaar). AI engagement insaan ke number se alag rahega.`
-      : 'Social Intelligence Engine band ho gaya. Citizen ab post par react/comment/share nahi karenge.',
+      ? `Social Intelligence Engine is on (${ENGINE_SPEEDS[view.speed].label} speed). AI engagement will stay separate from human numbers.`
+      : 'Social Intelligence Engine turned off. Citizens will no longer react/comment/share on posts.',
   });
 });
 app.post('/api/admin/lifeverse/engine/run', requireAuth, requireAdmin, (req, res) => {
   const result = processCitizenEngineJobs({ force: true, limit: 10 });
   auditAdmin(req, 'lifeverse.engine_run', 'settings', null,
-    `${result.ran} job chale${result.reason ? ` (${result.reason})` : ''}`);
+    `${result.ran} jobs ran${result.reason ? ` (${result.reason})` : ''}`);
   res.json({
     ok: true, ran: result.ran, reason: result.reason || null,
     engine: citizenEngineAdminView(),
     message: result.ran
-      ? `${result.ran} post/reel par citizen ne apna faisla liya.`
-      : (result.reason || 'Abhi koi nayi post line me nahi hai.'),
+      ? `${result.ran} posts/reels where citizens made their decision.`
+      : (result.reason || 'There is no new post in the queue right now.'),
   });
 });
 
@@ -10434,7 +10436,7 @@ app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
 });
 app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
-  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target) return res.status(404).json({ ok: false, error: 'User not found.' });
   const body = req.body || {};
   const changes = [];
   // Effects pehle validate karo, taaki galat id par aadha badlav na ho.
@@ -10447,7 +10449,7 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
       return res.status(400).json({ ok: false, error: parsedEffects.error });
     }
     if (!Object.keys(parsedEffects.effects).length && body.grantedEffects === undefined) {
-      return res.status(400).json({ ok: false, error: 'Koi effect nahi bheja gaya.' });
+      return res.status(400).json({ ok: false, error: 'No effect was sent.' });
     }
   }
   let parsedGranted = null;
@@ -10458,19 +10460,19 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
     }
   }
   if (body.suspended !== undefined && isAdminUser(target)) {
-    return res.status(400).json({ ok: false, error: 'Admin account suspend nahi ho sakta.' });
+    return res.status(400).json({ ok: false, error: 'The admin account cannot be suspended.' });
   }
   if (body.badge !== undefined) {
     const badge = String(body.badge).trim().toLowerCase();
     if (!BADGES.includes(badge)) {
       return res.status(400).json({
         ok: false,
-        error: 'Badge none, blue, silver, golden ya owner rakho.',
+        error: 'Keep the badge as none, blue, silver, golden or owner.',
       });
     }
     db.prepare('UPDATE users SET badge = ?, verified = ? WHERE id = ?')
       .run(badge, badge !== 'none' ? 1 : 0, target.id);
-    changes.push(badge === 'none' ? 'Badge hataya' : `${badge} badge diya`);
+    changes.push(badge === 'none' ? 'Badge removed' : `${badge} badge given`);
     auditAdmin(req, 'user.badge', 'user', target.id,
       `@${target.username || target.email}: ${badge}`);
   } else if (body.verified !== undefined) {
@@ -10483,19 +10485,19 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
     } else {
       db.prepare("UPDATE users SET verified = 0, badge = 'none' WHERE id = ?").run(target.id);
     }
-    changes.push(body.verified ? 'Blue tick diya' : 'Blue tick hataya');
+    changes.push(body.verified ? 'Blue tick given' : 'Blue tick removed');
     auditAdmin(req, body.verified ? 'user.verify' : 'user.unverify', 'user', target.id,
       `@${target.username || target.email}`);
   }
   if (body.title !== undefined) {
     const title = body.title === null ? '' : String(body.title).trim();
     if (title.length > 40) {
-      return res.status(400).json({ ok: false, error: 'Title 40 akshar se chhota rakho.' });
+      return res.status(400).json({ ok: false, error: 'Keep the title under 40 characters.' });
     }
     db.prepare('UPDATE users SET title = ? WHERE id = ?').run(title || null, target.id);
-    changes.push(title ? `Title "${title}" diya` : 'Title hataya');
+    changes.push(title ? `Title "${title}" given` : 'Title removed');
     auditAdmin(req, 'user.title', 'user', target.id,
-      `@${target.username || target.email}: ${title || '(hataya)'}`);
+      `@${target.username || target.email}: ${title || '(removed)'}`);
   }
   if (parsedEffects || parsedGranted) {
     const next = { ...effectsOf(target), ...(parsedEffects ? parsedEffects.effects : {}) };
@@ -10525,14 +10527,14 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
     ).run(next.frame, next.name, next.bg, next.badgeAnim,
       JSON.stringify(granted), target.id);
     if (parsedEffects) {
-      changes.push('Special effects lagaye');
+      changes.push('Special effects applied');
       auditAdmin(req, 'user.effects', 'user', target.id,
         `@${target.username || target.email}: frame=${next.frame}, name=${next.name}, bg=${next.bg}, badgeAnim=${next.badgeAnim}`);
     }
     if (parsedGranted) {
-      changes.push('Diye hue effects ki list badli');
+      changes.push('Granted effects list changed');
       auditAdmin(req, 'user.granted_effects', 'user', target.id,
-        `@${target.username || target.email}: ${granted.join(', ') || '(koi nahi)'}`);
+        `@${target.username || target.email}: ${granted.join(', ') || '(none)'}`);
     }
   }
   if (body.suspended !== undefined) {
@@ -10546,23 +10548,23 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
           if (sock) sock.disconnect(true);
         }
       }
-      changes.push('Account suspend kiya');
+      changes.push('Account suspended');
       auditAdmin(req, 'user.suspend', 'user', target.id, `@${target.username || target.email}`);
     } else {
       db.prepare('UPDATE users SET suspended = 0, suspended_at = NULL WHERE id = ?').run(target.id);
-      changes.push('Suspend hataya');
+      changes.push('Suspension removed');
       auditAdmin(req, 'user.unsuspend', 'user', target.id, `@${target.username || target.email}`);
     }
   }
-  if (!changes.length) return res.status(400).json({ ok: false, error: 'Koi badlav nahi bheja gaya.' });
+  if (!changes.length) return res.status(400).json({ ok: false, error: 'No change was sent.' });
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id);
   res.json({ ok: true, user: adminUserView(fresh), message: changes.join(', ') + '.' });
 });
 app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
-  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target) return res.status(404).json({ ok: false, error: 'User not found.' });
   if (isAdminUser(target)) {
-    return res.status(400).json({ ok: false, error: 'Admin account delete nahi ho sakta.' });
+    return res.status(400).json({ ok: false, error: 'The admin account cannot be deleted.' });
   }
   cleanupUserMediaFiles(target.id);
   const set = presence.get(target.id);
@@ -10575,7 +10577,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   db.prepare('DELETE FROM messages WHERE sender_id = ?').run(target.id);
   db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
   auditAdmin(req, 'user.delete', 'user', target.id, `@${target.username || target.email} (${target.email})`);
-  res.json({ ok: true, message: 'User aur uska data delete ho gaya.' });
+  res.json({ ok: true, message: 'The user and their data have been deleted.' });
 });
 app.get('/api/admin/reports', requireAuth, requireAdmin, (req, res) => {
   const status = ['pending', 'resolved', 'dismissed'].includes(req.query.status) ? req.query.status : null;
@@ -10612,14 +10614,14 @@ app.get('/api/admin/reports', requireAuth, requireAdmin, (req, res) => {
 app.patch('/api/admin/reports/:id', requireAuth, requireAdmin, (req, res) => {
   const status = req.body && req.body.status;
   if (!['pending', 'resolved', 'dismissed'].includes(status)) {
-    return res.status(400).json({ ok: false, error: 'Sahi status bhejo.' });
+    return res.status(400).json({ ok: false, error: 'Send a valid status.' });
   }
   const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(Number(req.params.id));
-  if (!row) return res.status(404).json({ ok: false, error: 'Report nahi mili.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Report not found.' });
   db.prepare('UPDATE reports SET status = ?, resolved_at = ? WHERE id = ?')
     .run(status, status === 'pending' ? null : now(), row.id);
   auditAdmin(req, `report.${status}`, 'report', row.id, `reported user #${row.reported_id}`);
-  res.json({ ok: true, message: status === 'resolved' ? 'Report resolve ho gayi.' : status === 'dismissed' ? 'Report dismiss ho gayi.' : 'Report pending me aa gayi.' });
+  res.json({ ok: true, message: status === 'resolved' ? 'Report resolved.' : status === 'dismissed' ? 'Report dismissed.' : 'Report moved to pending.' });
 });
 app.get('/api/admin/feedback', requireAuth, requireAdmin, (req, res) => {
   const status = ['new', 'read', 'resolved'].includes(req.query.status) ? req.query.status : null;
@@ -10640,27 +10642,27 @@ app.get('/api/admin/feedback', requireAuth, requireAdmin, (req, res) => {
 });
 app.patch('/api/admin/feedback/:id', requireAuth, requireAdmin, (req, res) => {
   const row = db.prepare('SELECT * FROM feedback WHERE id = ?').get(Number(req.params.id));
-  if (!row) return res.status(404).json({ ok: false, error: 'Feedback nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Feedback not found.' });
   const body = req.body || {};
   let status = row.status;
   if (body.status !== undefined) {
     if (!['new', 'read', 'resolved'].includes(body.status)) {
-      return res.status(400).json({ ok: false, error: 'Sahi status bhejo.' });
+      return res.status(400).json({ ok: false, error: 'Send a valid status.' });
     }
     status = body.status;
   }
   const reply = body.reply !== undefined ? String(body.reply).trim() : '';
-  if (reply.length > 1000) return res.status(400).json({ ok: false, error: 'Reply 1000 akshar se chhota rakho.' });
+  if (reply.length > 1000) return res.status(400).json({ ok: false, error: 'Keep the reply under 1000 characters.' });
   if (reply) {
     if (!req.user.name || !req.user.username) {
-      return res.status(403).json({ ok: false, error: 'Reply bhejne ke liye pehle app me apna naam aur @username banao.' });
+      return res.status(403).json({ ok: false, error: 'To send a reply, first set your name and @username in the app.' });
     }
     if (row.user_id === req.user.id) {
-      return res.status(400).json({ ok: false, error: 'Apne hi feedback par reply ki zaroorat nahi.' });
+      return res.status(400).json({ ok: false, error: 'No need to reply to your own feedback.' });
     }
     const target = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
     if (!target || target.suspended) {
-      return res.status(400).json({ ok: false, error: 'Ye user ab reply nahi le sakta (band/delete).' });
+      return res.status(400).json({ ok: false, error: 'This user cannot receive replies now (suspended/deleted).' });
     }
     const chat = findOrCreateDm(req.user.id, row.user_id);
     const m = insertMessage(chat.id, req.user.id, `OpenTalk Team: ${reply}`);
@@ -10674,7 +10676,7 @@ app.patch('/api/admin/feedback/:id', requireAuth, requireAdmin, (req, res) => {
     .run(status, reply || null, now(), row.id);
   auditAdmin(req, reply ? 'feedback.reply' : `feedback.${status}`, 'feedback', row.id,
     reply ? reply.slice(0, 120) : '');
-  res.json({ ok: true, message: reply ? 'Reply user ki chat me bhej diya.' : 'Feedback update ho gaya.' });
+  res.json({ ok: true, message: reply ? 'Reply sent to the user chat.' : 'Feedback updated.' });
 });
 app.get('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT * FROM announcements ORDER BY id DESC LIMIT 50').all();
@@ -10689,8 +10691,8 @@ app.get('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
 app.post('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
   const title = String((req.body && req.body.title) || '').trim();
   const body = String((req.body && req.body.body) || '').trim();
-  if (title.length < 1 || title.length > 80) return res.status(400).json({ ok: false, error: 'Title 1-80 akshar ka rakho.' });
-  if (body.length < 1 || body.length > 500) return res.status(400).json({ ok: false, error: 'Announcement 1-500 akshar ka rakho.' });
+  if (title.length < 1 || title.length > 80) return res.status(400).json({ ok: false, error: 'Keep the title between 1 and 80 characters.' });
+  if (body.length < 1 || body.length > 500) return res.status(400).json({ ok: false, error: 'Keep the announcement between 1 and 500 characters.' });
   let expiresAt = null;
   const days = Number(req.body && req.body.expiresInDays);
   if (Number.isFinite(days) && days > 0) expiresAt = now() + Math.min(days, 365) * 86400000;
@@ -10703,20 +10705,20 @@ app.post('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
 });
 app.patch('/api/admin/announcements/:id', requireAuth, requireAdmin, (req, res) => {
   const row = db.prepare('SELECT * FROM announcements WHERE id = ?').get(Number(req.params.id));
-  if (!row) return res.status(404).json({ ok: false, error: 'Announcement nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Announcement not found.' });
   const active = req.body && req.body.active ? 1 : 0;
   db.prepare('UPDATE announcements SET active = ? WHERE id = ?').run(active, row.id);
   auditAdmin(req, active ? 'announcement.on' : 'announcement.off', 'announcement', row.id, row.title);
   io.emit('announcement:new', { id: row.id });
-  res.json({ ok: true, message: active ? 'Announcement chalu ho gaya.' : 'Announcement band ho gaya.' });
+  res.json({ ok: true, message: active ? 'Announcement turned on.' : 'Announcement turned off.' });
 });
 app.delete('/api/admin/announcements/:id', requireAuth, requireAdmin, (req, res) => {
   const row = db.prepare('SELECT * FROM announcements WHERE id = ?').get(Number(req.params.id));
-  if (!row) return res.status(404).json({ ok: false, error: 'Announcement nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Announcement not found.' });
   db.prepare('DELETE FROM announcements WHERE id = ?').run(row.id);
   auditAdmin(req, 'announcement.delete', 'announcement', row.id, row.title);
   io.emit('announcement:new', { id: row.id });
-  res.json({ ok: true, message: 'Announcement delete ho gaya.' });
+  res.json({ ok: true, message: 'Announcement deleted.' });
 });
 app.get('/api/admin/posts', requireAuth, requireAdmin, (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
@@ -10736,11 +10738,11 @@ app.get('/api/admin/posts', requireAuth, requireAdmin, (req, res) => {
 });
 app.delete('/api/admin/posts/:id', requireAuth, requireAdmin, (req, res) => {
   const row = getPostRow(Number(req.params.id));
-  if (!row) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  if (!row) return res.status(404).json({ ok: false, error: 'Post not found.' });
   deletePostFile(row);
   db.prepare('DELETE FROM posts WHERE id = ?').run(row.id);
   auditAdmin(req, 'post.delete', 'post', row.id, `@${row.username}: ${(row.caption || '').slice(0, 120)}`);
-  res.json({ ok: true, message: 'Post delete ho gaya.' });
+  res.json({ ok: true, message: 'Post deleted.' });
 });
 app.get('/api/admin/audit', requireAuth, requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT * FROM admin_audit ORDER BY id DESC LIMIT 100').all();
@@ -10773,15 +10775,15 @@ app.use(express.static(path.join(__dirname, 'public'), {
     if (/\.(html|css|js)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
   },
 }));
-app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ye rasta nahi mila.' }));
+app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'This route was not found.' }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (err && err.type === 'entity.too.large') {
-    return res.status(413).json({ ok: false, error: 'File bahut badi hai. Photo 5 MB, status video 10 MB, post video 20 MB se chhota rakho.' });
+    return res.status(413).json({ ok: false, error: 'The file is too big. Keep photos under 5 MB, status videos under 10 MB, post videos under 20 MB.' });
   }
   console.error(err);
-  res.status(500).json({ ok: false, error: 'Server me kuch gadbad ho gayi. Dobara try karo.' });
+  res.status(500).json({ ok: false, error: 'Something went wrong on the server. Please try again.' });
 });
 
 // ---------------------------------------------------------------- sockets
@@ -10816,8 +10818,8 @@ io.on('connection', (socket) => {
     const chatId = Number(payload && payload.chatId);
     const body = validateBody(payload && payload.body);
     const reply = (obj) => { if (typeof ack === 'function') ack(obj); };
-    if (!body) return reply({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
-    if (wordFilterHit(body)) return reply({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+    if (!body) return reply({ ok: false, error: 'The message is empty or too long.' });
+    if (wordFilterHit(body)) return reply({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
     const check = canSend(chatId, user.id);
     if (!check.ok) return reply({ ok: false, error: check.error });
     const replyCheck = validateReplyTo(chatId, payload && payload.replyToId);
@@ -10904,24 +10906,24 @@ io.on('connection', (socket) => {
     const kind = payload && payload.kind;
     if (!Number.isInteger(toUserId) || (kind !== 'audio' && kind !== 'video') ||
         !validSdp(payload && payload.sdp, 'offer')) {
-      return ackReply(ack, { ok: false, error: 'Call ki jaankari sahi nahi hai.' });
+      return ackReply(ack, { ok: false, error: 'The call information is not valid.' });
     }
     if (toUserId === user.id) {
-      return ackReply(ack, { ok: false, error: 'Khud ko call nahi kar sakte.' });
+      return ackReply(ack, { ok: false, error: 'You cannot call yourself.' });
     }
     const target = db.prepare('SELECT * FROM users WHERE id = ?').get(toUserId);
     if (!target || !target.username || botHiddenFromViewer(target, user)) {
-      return ackReply(ack, { ok: false, error: 'Ye user nahi mila.' });
+      return ackReply(ack, { ok: false, error: 'This user was not found.' });
     }
     const freshCaller = db.prepare('SELECT suspended FROM users WHERE id = ?').get(user.id);
     if ((freshCaller && freshCaller.suspended && !isAdminUser(user)) || target.suspended) {
-      return ackReply(ack, { ok: false, error: 'Ye account band (suspend) hai, call nahi ja sakti.' });
+      return ackReply(ack, { ok: false, error: 'This account is suspended, the call cannot go through.' });
     }
     if (isBlockedEither(user.id, toUserId)) {
-      return ackReply(ack, { ok: false, error: 'Is user ko call nahi ja sakti.' });
+      return ackReply(ack, { ok: false, error: 'Calls cannot go to this user.' });
     }
     if (activeCalls.has(user.id)) {
-      return ackReply(ack, { ok: false, error: 'Tum pehle se ek call par ho.' });
+      return ackReply(ack, { ok: false, error: 'You are already on a call.' });
     }
     const t = now();
     const info = db.prepare(
@@ -10932,13 +10934,13 @@ io.on('connection', (socket) => {
       db.prepare("UPDATE calls SET status = 'missed', ended_at = ? WHERE id = ?").run(t, callId);
       insertCallSystemMessage({ callerId: user.id, calleeId: toUserId, kind, status: 'missed', durationSeconds: 0, actorId: user.id });
       socket.emit('call:busy', { fromUserId: toUserId, callId, reason: 'busy' });
-      return ackReply(ack, { ok: false, busy: true, callId, error: 'Dost abhi dusri call par hai.' });
+      return ackReply(ack, { ok: false, busy: true, callId, error: 'Your friend is on another call right now.' });
     }
     if (!presence.has(toUserId) || presence.get(toUserId).size === 0) {
       db.prepare("UPDATE calls SET status = 'missed', ended_at = ? WHERE id = ?").run(t, callId);
       insertCallSystemMessage({ callerId: user.id, calleeId: toUserId, kind, status: 'missed', durationSeconds: 0, actorId: user.id });
       socket.emit('call:unavailable', { fromUserId: toUserId, callId, reason: 'offline' });
-      return ackReply(ack, { ok: false, offline: true, callId, error: 'Dost abhi online nahi hai. Baad me try karo.' });
+      return ackReply(ack, { ok: false, offline: true, callId, error: 'Your friend is not online right now. Try again later.' });
     }
     const call = {
       peerId: toUserId, callId, callerId: user.id, kind,
@@ -10958,7 +10960,7 @@ io.on('connection', (socket) => {
     if (!call || call.callerId === user.id || call.state !== 'ringing' ||
         Number(payload && payload.toUserId) !== call.peerId ||
         !validSdp(payload && payload.sdp, 'answer')) {
-      return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+      return ackReply(ack, { ok: false, error: 'This call no longer exists.' });
     }
     const t = now();
     for (const uid of [user.id, call.peerId]) {
@@ -10982,7 +10984,7 @@ io.on('connection', (socket) => {
   socket.on('call:reject', (payload, ack) => {
     const call = callPeer();
     if (!call || call.callerId === user.id) {
-      return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+      return ackReply(ack, { ok: false, error: 'This call no longer exists.' });
     }
     const peerId = call.peerId;
     const done = finishCall(call, 'rejected');
@@ -10994,7 +10996,7 @@ io.on('connection', (socket) => {
     // Client pehle se call par ho to caller ko busy batao.
     const call = callPeer();
     if (!call || call.callerId === user.id) {
-      return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+      return ackReply(ack, { ok: false, error: 'This call no longer exists.' });
     }
     const peerId = call.peerId;
     const done = finishCall(call, 'missed');
@@ -11004,7 +11006,7 @@ io.on('connection', (socket) => {
 
   socket.on('call:end', (payload, ack) => {
     const call = callPeer();
-    if (!call) return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+    if (!call) return ackReply(ack, { ok: false, error: 'This call no longer exists.' });
     const peerId = call.peerId;
     const done = finishCall(call);
     emitToUser(peerId, 'call:end', { callId: call.callId, fromUserId: user.id, ...done });
@@ -11072,9 +11074,9 @@ ensureLifeVerse();
 startBotScheduler();
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`OpenTalk chal raha hai: http://localhost:${PORT}`);
+    console.log(`OpenTalk is running: http://localhost:${PORT}`);
     if (!getBrevoKey() && !getResendKey() && MAILER !== 'stub') {
-      console.log('Dhyaan do: email key set nahi hai, OTP email nahi jayega.');
+      console.log('Note: the email key is not set, OTP email will not be sent.');
     }
   });
 }
