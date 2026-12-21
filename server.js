@@ -1045,7 +1045,6 @@ const jsonStatusMedia = express.json({ limit: '15mb' });
 const jsonPostMedia = express.json({ limit: '72mb' });
 const jsonChatMedia = express.json({ limit: '9mb' });
 const jsonChatFile = express.json({ limit: '36mb' }); // 25 MB file base64 me
-const jsonReelMedia = express.json({ limit: '42mb' });
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/me/avatar') return jsonAvatar(req, res, next);
   if (req.method === 'PATCH' && /^\/api\/admin\/bots\/\d+$/.test(req.path)) return jsonAvatar(req, res, next);
@@ -1054,7 +1053,6 @@ app.use((req, res, next) => {
   if (req.method === 'POST' && /^\/api\/chats\/\d+\/media$/.test(req.path)) return jsonChatMedia(req, res, next);
   if (req.method === 'POST' && /^\/api\/chats\/\d+\/file$/.test(req.path)) return jsonChatFile(req, res, next);
   if (req.method === 'POST' && /^\/api\/channels\/\d+\/posts$/.test(req.path)) return jsonChatMedia(req, res, next);
-  if (req.method === 'POST' && req.path === '/api/reels') return jsonReelMedia(req, res, next);
   return jsonSmall(req, res, next);
 });
 
@@ -4107,54 +4105,12 @@ function reelView(r, userId) {
 function deleteReelFile(row) {
   if (row && row.media_path) unlinkInDir(REELS_MEDIA_DIR, row.media_path);
 }
-app.post('/api/reels', requireAuth, requireProfile, postLimiter, (req, res) => {
-  const caption = String((req.body && req.body.caption) || '').trim();
-  if (caption.length > 2200) {
-    return res.status(400).json({ ok: false, error: 'Caption 2200 akshar se chhota rakho.' });
-  }
-  if (wordFilterHit(caption)) {
-    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
-  }
-  const parsed = parseDataUrl(req.body && req.body.media);
-  const meta = parsed && STATUS_MEDIA_TYPES[parsed.mime];
-  if (!parsed || !meta || meta.type !== 'video') {
-    return res.status(400).json({ ok: false, error: 'Reel me sirf video (MP4/WebM/MOV) chalega.' });
-  }
-  if (!parsed.bytes || parsed.bytes.length < 50) {
-    return res.status(400).json({ ok: false, error: 'Ye video sahi nahi lag raha. Dusra video chuno.' });
-  }
-  if (parsed.bytes.length > REEL_VIDEO_MAX) {
-    return res.status(413).json({ ok: false, error: 'Reel video 30 MB se chhota rakho.' });
-  }
-  if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
-    return res.status(400).json({ ok: false, error: 'Ye asal video nahi lag raha. Dusra video chuno.' });
-  }
-  let duration = Number(req.body && req.body.durationSeconds);
-  if (!Number.isFinite(duration) || duration <= 0) duration = null;
-  if (duration !== null && duration > REEL_MAX_SECONDS + 0.5) {
-    return res.status(400).json({ ok: false, error: 'Reel 90 second se lambi hai. Chhoti reel chuno.' });
-  }
-  const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
-  try { fs.writeFileSync(path.join(REELS_MEDIA_DIR, fileName), parsed.bytes); } catch {
-    return res.status(500).json({ ok: false, error: 'Reel save nahi ho payi. Dobara try karo.' });
-  }
-  try {
-    const info = db.prepare(
-      `INSERT INTO reels (user_id, caption, media_mime, media_path, media_size, duration_seconds, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(req.user.id, caption, parsed.mime, fileName, parsed.bytes.length, duration, now());
-    const reelId = Number(info.lastInsertRowid);
-    enqueueCitizenEngine('reel', reelId);
-    const reel = reelView(getReelRow(reelId), req.user.id);
-    notifyMentions(req.user.id, caption, null, null, 'reel caption', reelId, null);
-    for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
-      emitToUser(f.follower_id, 'reel:new', { reelId, username: req.user.username });
-    }
-    res.json({ ok: true, reel, message: 'Reel lag gayi.' });
-  } catch (e) {
-    unlinkInDir(REELS_MEDIA_DIR, fileName);
-    throw e;
-  }
+app.post('/api/reels', requireAuth, requireProfile, (req, res) => {
+  return res.status(410).json({
+    ok: false,
+    code: 'reel_upload_disabled',
+    error: 'OpenTalk reel upload band hai. Reels tab me YouTube Shorts aur Instagram reel app ke andar hi dekho.',
+  });
 });
 
 // ---------------------------------------------------------------- YouTube Shorts (official embed)
@@ -5283,10 +5239,10 @@ const BOT_EXTRA_DEFS = [
     ],
   },
 ];
-// Dedicated Reel Bot: sirf original generated reel/status dalta hai.
+// Dedicated Reel Bot: ab reel nahi banata, sirf post/status dalta hai.
 const REEL_BOT_DEF = {
   username: 'reelbot', name: 'Reel Bot', category: 'reels',
-  about: 'OpenTalk ka official bot — original content. Roz nayi chhoti reel, yahi bani hui. Bot jawab nahi deta, bas reel dalta hai.',
+  about: 'OpenTalk ka official bot — original content. Post aur status dalta hai. Bot jawab nahi deta.',
   effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'galaxy',
   tags: '#reel #hindi #shorts #opentalk',
   lines: [
@@ -5392,7 +5348,7 @@ const BOT_PERSONAS = [
 ];
 const BOT_CONTENT_TYPES = [
   { id: 'text', label: 'Text post' }, { id: 'image', label: 'Image post (AI card)' },
-  { id: 'video', label: 'Video post' }, { id: 'reel', label: 'Reel' },
+  { id: 'video', label: 'Video post' },
   { id: 'status', label: 'Status' },
 ];
 const BOT_NAME_POOLS = {
@@ -5448,6 +5404,26 @@ function parseBotContentTypes(input) {
   const list = [...new Set(raw.map((x) => String(x).trim().toLowerCase())
     .filter((x) => BOT_CONTENT_TYPES.some((t) => t.id === x)))];
   return list;
+}
+function normalizeBotContentTypes() {
+  // Reel upload/generation band: purane bot setting me reel ho to text post
+  // me badal do. Reel Bot post+status chalata rahega, purani reel nahi udegi.
+  const rows = db.prepare(
+    `SELECT bs.user_id, bs.content_types, u.username
+     FROM bot_state bs JOIN users u ON u.id = bs.user_id WHERE u.is_bot = 1`).all();
+  for (const row of rows) {
+    let types = [...new Set(String(row.content_types || '').split(',')
+      .map((x) => x.trim().toLowerCase())
+      .map((x) => x === 'reel' ? 'text' : x)
+      .filter((x) => BOT_CONTENT_TYPES.some((t) => t.id === x)))];
+    if (row.username === 'reelbot') types = ['text', 'status'];
+    if (!types.length) types = ['text', 'status'];
+    const value = types.join(',');
+    if (value !== row.content_types) {
+      db.prepare('UPDATE bot_state SET content_types = ?, updated_at = ? WHERE user_id = ?')
+        .run(value, now(), row.user_id);
+    }
+  }
 }
 function botDefByCategory(category) {
   return BOT_ALL_DEFS.find((d) => d.category === category) || null;
@@ -5797,15 +5773,9 @@ async function processBotGenerationJob(jobId) {
     } else {
       // video post ya reel — ffmpeg na ho to image post fallback, note ke saath.
       try {
-        const dir = job.kind === 'reel' ? REELS_MEDIA_DIR : POSTS_MEDIA_DIR;
+        const dir = POSTS_MEDIA_DIR;
         const media = await generateBotVideo(bot, job.body, dir, job.id);
-        if (job.kind === 'reel') {
-          const info = db.prepare(
-            `INSERT INTO reels (user_id, caption, media_mime, media_path, media_size, duration_seconds, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`
-          ).run(bot.id, caption, media.mime, media.fileName, media.size, media.duration, t);
-          reelId = Number(info.lastInsertRowid);
-        } else {
+        {
           const info = db.prepare(
             `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, duration_seconds, card_style, created_at)
              VALUES (?, 'video', ?, ?, ?, ?, ?, ?, ?)`
@@ -5835,9 +5805,6 @@ async function processBotGenerationJob(jobId) {
     ).run(postId, statusId, reelId, note, now(), jobId);
     if (postId) {
       emitBotContentToFollowers(bot, 'post:new', { postId, username: bot.username });
-    }
-    if (reelId) {
-      emitBotContentToFollowers(bot, 'reel:new', { reelId, username: bot.username });
     }
   } catch (e) {
     db.prepare("UPDATE bot_generation_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?")
@@ -5908,14 +5875,14 @@ function prepareBotContent(bot, options, logKind, mediaType) {
     logId: Number(logInfo.lastInsertRowid) || null,
   };
 }
-// Bot content publish karo. kind: 'post'|'text'|'status'|'image'|'video'|'reel'
+// Bot content publish karo. kind: 'post'|'text'|'status'|'image'|'video'
 // Na do to bot ke contentTypes ke hisaab se rotation chalega.
-// Image/video/reel generation queue me jata hai (ek samay par ek).
+// Image/video generation queue me jata hai (ek samay par ek). Reel band hai.
 function publishBotContent(bot, options = {}) {
   const state = ensureBotState(bot.id);
   const total = state.total_posts || 0;
   let kind = options.kind;
-  if (kind === 'post') kind = 'text';
+  if (kind === 'post' || kind === 'reel') kind = 'text';
   if (!kind) {
     const types = botContentTypesOf(bot);
     if (types.length === 2 && types.includes('text') && types.includes('status')) {
@@ -5924,8 +5891,8 @@ function publishBotContent(bot, options = {}) {
       kind = types[total % types.length];
     }
   }
-  if (!['text', 'status', 'image', 'video', 'reel'].includes(kind)) kind = 'text';
-  const isMedia = ['image', 'video', 'reel'].includes(kind);
+  if (!['text', 'status', 'image', 'video'].includes(kind)) kind = 'text';
+  const isMedia = ['image', 'video'].includes(kind);
   const prep = prepareBotContent(bot, options, kind === 'status' ? 'status' : 'post', kind);
   if (!prep.ok) return prep;
   const { chosen, cardStyle, t } = prep;
@@ -6344,28 +6311,24 @@ function seedReelBot() {
   if (existing && !existing.is_bot) return; // username kisi asal user ka hai, chhedo mat
   const bot = existing || createBotUser({
     ...REEL_BOT_DEF, persona: 'energetic',
-    contentTypes: ['reel', 'status'], frequency: 'normal',
+    contentTypes: ['text', 'status'], frequency: 'normal',
   });
   ensureBotState(bot.id);
-  const hasReel = db.prepare('SELECT COUNT(*) AS c FROM reels WHERE user_id = ?').get(bot.id).c;
-  const hasJob = db.prepare(
-    "SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND kind = 'reel' AND status IN ('queued','running','done')"
-  ).get(bot.id).c;
-  if (!hasReel && !hasJob) {
-    // Pehli reel generation queue me — reels tab pehle din se bhara lage.
-    publishBotContent(bot, { kind: 'reel' });
-  }
+  const hasPost = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?').get(bot.id).c;
+  if (!hasPost) publishBotContent(bot, { kind: 'post' });
   const hasStatus = db.prepare('SELECT COUNT(*) AS c FROM statuses WHERE user_id = ?').get(bot.id).c;
   if (!hasStatus) publishBotContent(bot, { kind: 'status' });
   setSetting('reel_bot_seeded_v1', '1');
 }
 function seedBots() {
+  normalizeBotContentTypes();
   if (getSetting('bots_seeded_v1') === '1') {
     for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1').all()) {
       ensureBotState(bot.id);
     }
     seedReelBot();
     seedTrendBots();
+    normalizeBotContentTypes();
     ensureBotAvatars();
     return;
   }
@@ -6389,6 +6352,7 @@ function seedBots() {
   setSetting('bots_seeded_v1', '1');
   seedReelBot();
   seedTrendBots();
+  normalizeBotContentTypes();
   ensureBotAvatars();
 }
 // ---------------------------------------------------------- LifeVerse
@@ -7428,7 +7392,7 @@ function getBotOr404(req, res) {
 }
 // ---------------------------------------------------------- AI Bot Factory
 // Owner ek tap me jitne chahe bot bana sakta hai (ek baar me 20 tak), har bot
-// alag category/persona/content-type wala. Bot khud original image/video/reel
+// alag category/persona/content-type wala. Bot khud original image/video
 // generate karke upload karta hai — kahin se kuch download nahi hota.
 function botJobView(job) {
   const mediaUrl = job.reel_id ? `/api/reels/${job.reel_id}/media`
@@ -7817,7 +7781,7 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       if (!types.length) {
         return res.status(400).json({
           ok: false,
-          error: 'Kam se kam ek content type chuno: text, image, video, reel, status.',
+          error: 'Kam se kam ek content type chuno: text, image, video, status.',
         });
       }
     }
@@ -7868,7 +7832,7 @@ app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, async (req, 
   if (state.last_post_at && now() - state.last_post_at < 30 * 1000 && NODE_ENV !== 'test') {
     return res.status(429).json({ ok: false, error: 'Abhi-abhi post hui hai. 30 second ruk kar dabao, spam na lage.' });
   }
-  const kind = ['post', 'status', 'image', 'video', 'reel'].includes(req.body && req.body.kind)
+  const kind = ['post', 'status', 'image', 'video'].includes(req.body && req.body.kind)
     ? req.body.kind : undefined;
   const result = isTrendBot(bot)
     ? await publishTrendBotContent(bot, { kind }) : publishBotContent(bot, { kind });
@@ -7880,7 +7844,6 @@ app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, async (req, 
     status: 'Bot ka status lag gaya.', post: 'Bot ki post lag gayi.',
     image: 'Bot image bana raha hai, thodi der me post lag jayegi.',
     video: 'Bot video bana raha hai, thodi der me post lag jayegi.',
-    reel: 'Bot reel bana raha hai, thodi der me lag jayegi.',
   };
   res.json({
     ok: true, bot: botAdminView(fresh), kind: result.kind,
