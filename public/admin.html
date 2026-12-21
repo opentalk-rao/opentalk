@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221o">
+<link rel="stylesheet" href="/admin.css?v=20261221s">
 </head>
 <body>
 <header class="topbar">
@@ -129,9 +129,10 @@
     <section id="section-bots" class="section" hidden>
       <div class="section-head">
         <h2>Bots (original content)</h2>
+        <button id="btn-bots-new-dp" class="btn ghost" type="button">Sab bot ki nayi DP banao</button>
         <button id="btn-refresh-bots" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye OpenTalk ke apne bot hain — original Hindi content daalte hain, kahin se reel/video download nahi karte. Bot se login nahi hota aur bot jawab nahi deta. Owner yahan se sab control kar sakta hai: chalu/band, frequency, abhi post, naam/photo/bio, badge/title/effect, content lines, post delete, bot delete.</p>
+      <p class="muted small">Ye OpenTalk ke apne bot hain — original Hindi content daalte hain, kahin se reel/video download nahi karte. Bot se login nahi hota aur bot jawab nahi deta. Owner yahan se sab control kar sakta hai: chalu/band, frequency, abhi post, naam/photo/bio, badge/title/effect, content lines, post delete, bot delete. Har bot apni DP khud generate karta hai aur hafte me ek baar khud badal leta hai; owner ki lagayi photo auto-change se nahi badlegi.</p>
       <div class="factory-card" id="bot-factory-card">
         <h3>AI Bot Factory</h3>
         <p class="muted small">Ek saath kai bot banao — category, persona aur content type chuno, baaki naam/username apne aap ban jayenge. Sab bot original content daalenge.</p>
@@ -172,6 +173,36 @@
         <h4 class="factory-jobs-head">Recent generation jobs</h4>
         <div id="factory-jobs" class="factory-jobs"></div>
         <p id="factory-jobs-empty" class="empty muted" hidden>Abhi koi image/video/reel job nahi hai. Kisi bot par "Image banao" dabao to yahan dikhega.</p>
+      </div>
+
+      <div class="factory-card" id="bot-bulk-card">
+        <h3>Bulk control — pause / suspend / delete</h3>
+        <p class="muted small">Pause matlab bot post rok dega (wapas chalu ho sakta hai). Suspend matlab bot ki post/profile bhi band. Delete hamesha ke liye hai — pehle confirm hoga.</p>
+        <div class="factory-grid">
+          <label class="bot-field">Bot dhundho (naam/@username)
+            <input id="bot-search" type="search" placeholder="Jaise: comedy" autocomplete="off">
+          </label>
+          <label class="bot-field">Category filter
+            <select id="bot-category-filter"><option value="">Saari category</option></select>
+          </label>
+        </div>
+        <label class="bot-field bulk-keep"><span><input id="bot-bulk-keep-posts" type="checkbox"> Delete par purani post rakho (bot retire hoga)</span></label>
+        <div class="actions bulk-actions">
+          <button class="btn ghost" type="button" data-bulk="pause" data-scope="all">Sab bot pause karo</button>
+          <button class="btn ok" type="button" data-bulk="resume" data-scope="all">Sab bot chalu karo</button>
+          <button class="btn primary" type="button" data-bulk="post-now" data-scope="all">Sab bot abhi post karo</button>
+          <button class="btn warn" type="button" data-bulk="suspend" data-scope="all">Sab bot suspend karo</button>
+          <button class="btn ghost" type="button" data-bulk="unsuspend" data-scope="all">Sab ka suspend hatao</button>
+          <button class="btn danger" type="button" data-bulk="delete" data-scope="all">Saare bot delete karo</button>
+        </div>
+        <p class="factory-label">Sirf chuni hui category par (upar category chuno)</p>
+        <div class="actions bulk-actions">
+          <button class="btn ghost" type="button" data-bulk="pause" data-scope="category">Category pause karo</button>
+          <button class="btn ok" type="button" data-bulk="resume" data-scope="category">Category chalu karo</button>
+          <button class="btn warn" type="button" data-bulk="suspend" data-scope="category">Category suspend karo</button>
+          <button class="btn danger" type="button" data-bulk="delete" data-scope="category">Category delete karo</button>
+        </div>
+        <p id="bot-bulk-msg" class="muted small" role="status"></p>
       </div>
 
       <h3>Bot list aur control</h3>
@@ -294,6 +325,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221o"></script>
+<script src="/admin.js?v=20261221s"></script>
 </body>
 </html>

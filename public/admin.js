@@ -1287,12 +1287,65 @@ $('btn-factory-create').addEventListener('click', async () => {
   }
 });
 
+let allBotsCache = [];
 async function loadBots() {
   const [, data] = await Promise.all([loadFactory(), api('/api/admin/bots')]);
+  allBotsCache = data.bots;
+  const select = $('bot-category-filter');
+  if (select) {
+    const current = select.value;
+    select.textContent = '';
+    const all = document.createElement('option');
+    all.value = ''; all.textContent = 'Saari category';
+    select.appendChild(all);
+    for (const c of data.categories || []) {
+      const opt = document.createElement('option');
+      opt.value = c; opt.textContent = c;
+      select.appendChild(opt);
+    }
+    select.value = [...select.options].some((o) => o.value === current) ? current : '';
+  }
+  renderBots();
+}
+function renderBots() {
+  const q = ($('bot-search') ? $('bot-search').value : '').trim().toLowerCase();
+  const cat = $('bot-category-filter') ? $('bot-category-filter').value : '';
+  const bots = allBotsCache.filter((bot) =>
+    (!cat || bot.category === cat)
+    && (!q || [bot.name, bot.username, bot.category]
+      .some((x) => String(x || '').toLowerCase().includes(q))));
   const list = $('bots-list');
   list.textContent = '';
-  for (const bot of data.bots) list.appendChild(botItem(bot));
-  $('bots-empty').hidden = data.bots.length > 0;
+  for (const bot of bots) list.appendChild(botItem(bot));
+  $('bots-empty').hidden = bots.length > 0;
+  $('bots-empty').textContent = allBotsCache.length
+    ? 'Is search/category me koi bot nahi mila.'
+    : 'Abhi koi bot nahi hai. Neeche se naya bot banao.';
+}
+async function botBulk(action, scope, btn) {
+  const category = scope === 'category' ? $('bot-category-filter').value : null;
+  if (scope === 'category' && !category) {
+    toast('Pehle upar category chuno, phir ye button dabao.', true);
+    return;
+  }
+  const keepPosts = $('bot-bulk-keep-posts').checked;
+  if (action === 'delete') {
+    const who = category ? `"${category}" category ke saare bot` : 'SAARE bot';
+    if (!confirm(`${who} ${keepPosts ? 'band (retire) kar dein? Purani post rahengi.' : 'unki post samet hamesha ke liye delete kar dein? Wapas nahi aayenge.'}`)) return;
+  }
+  if (action === 'suspend' && !confirm(
+    `${category ? `"${category}" category ke` : 'Saare'} bot suspend kar dein? Unki post/profile bhi band ho jayegi.`)) return;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/bots/bulk', {
+      method: 'POST',
+      body: { action, category, keepPosts, confirm: action === 'delete' },
+    });
+    toast(data.message);
+    $('bot-bulk-msg').textContent = data.message;
+    await loadBots();
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
 }
 function botItem(bot) {
   const item = el('div', 'item bot-item');
@@ -1303,7 +1356,7 @@ function botItem(bot) {
   name.appendChild(el('span', '', bot.name || 'Bot'));
   appendBadgeTitle(name, bot);
   name.appendChild(el('span', `tag ${bot.enabled ? 'online' : 'dismissed'}`,
-    bot.enabled ? 'CHALU' : 'BAND'));
+    bot.enabled ? 'CHALU' : 'PAUSE'));
   if (bot.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
   main.appendChild(name);
   main.appendChild(el('div', 'item-sub',
@@ -1323,6 +1376,26 @@ function botItem(bot) {
     main.appendChild(el('div', 'item-sub',
       `Generation jobs: ${bot.jobs.queued ?? 0} line me · ${bot.jobs.done ?? 0} ho gaye · ${bot.jobs.failed ?? 0} fail`));
   }
+  if (bot.trend) {
+    main.appendChild(el('div', 'item-sub',
+      `Khabar source: ${bot.trend.sourceEnabled ? 'CHALU' : 'BAND'} · ${bot.trend.sources.join(', ')} · Dekhi khabar: ${bot.trend.seenCount}`));
+    if (bot.trend.lastCheckedAt) main.appendChild(el('div', 'item-sub',
+      `Aakhri source check: ${fmtDate(bot.trend.lastCheckedAt)}${bot.trend.lastError ? ` · Dikkat: ${bot.trend.lastError}` : ''}`));
+  }
+  main.appendChild(el('div', 'item-sub',
+    bot.avatarSource === 'owner'
+      ? 'DP: owner ki lagayi photo (auto-change se surakshit)'
+      : `DP: bot ki khud banayi generated design ${bot.avatarVariant || 1}${bot.avatarNextChangeAt ? ` · agli khud badlegi: ${fmtDate(bot.avatarNextChangeAt)}` : ''}`));
+  if (bot.health) {
+    const healthLabel = {
+      theek: '🟢 Health theek', pause: '⏸ Pause hai',
+      suspend: '⛔ Suspend hai', dikkat: '🟠 Dikkat hai',
+    }[bot.health.status] || bot.health.status;
+    main.appendChild(el('div', 'item-sub',
+      `${healthLabel} · Aakhri post: ${bot.health.lastPostAt ? fmtDate(bot.health.lastPostAt) : 'abhi nahi'}`
+      + ` · Fail job: ${bot.health.failedJobs} · Line me job: ${bot.health.queuedJobs}`
+      + (bot.health.lastError ? ` · Aakhri dikkat: ${bot.health.lastError}` : '')));
+  }
   if (bot.about) main.appendChild(el('div', 'item-body', bot.about));
   top.appendChild(main);
   item.appendChild(top);
@@ -1338,7 +1411,7 @@ function botItem(bot) {
   }
   freqSelect.value = bot.frequency || 'normal';
   controls.appendChild(botField('Kitni baar post kare', freqSelect));
-  controls.appendChild(actionBtn(bot.enabled ? 'Bot band karo' : 'Bot chalu karo',
+  controls.appendChild(actionBtn(bot.enabled ? 'Pause karo' : 'Chalu karo',
     bot.enabled ? 'warn' : 'ok', async () => {
       const data = await api(`/api/admin/bots/${bot.id}`, {
         method: 'PATCH',
@@ -1379,6 +1452,17 @@ function botItem(bot) {
       await loadBots();
     }));
   }
+  if (bot.trend) {
+    controls.appendChild(actionBtn(
+      bot.trend.sourceEnabled ? 'Khabar source band karo' : 'Khabar source chalu karo',
+      bot.trend.sourceEnabled ? 'warn' : 'ok', async () => {
+        const data = await api(`/api/admin/bots/${bot.id}`, {
+          method: 'PATCH', body: { trendSourceEnabled: !bot.trend.sourceEnabled },
+        });
+        toast(data.message);
+        await loadBots();
+      }));
+  }
   item.appendChild(controls);
 
   // Naam / category / bio / photo
@@ -1398,6 +1482,11 @@ function botItem(bot) {
       method: 'PATCH',
       body: { name: nameInput.value.trim(), category: catInput.value.trim(), about: bioInput.value.trim() },
     });
+    toast(data.message);
+    await loadBots();
+  }));
+  editActions.appendChild(actionBtn('Nayi DP banao', 'ghost', async () => {
+    const data = await api(`/api/admin/bots/${bot.id}/avatar/regenerate`, { method: 'POST', body: {} });
     toast(data.message);
     await loadBots();
   }));
@@ -1629,6 +1718,21 @@ $('btn-create-bot').addEventListener('click', async () => {
     await loadBots();
   } catch (e) { toast(e.message, true); }
   finally { btn.disabled = false; }
+});
+$('btn-bots-new-dp').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/bots/avatar/regenerate-all', { method: 'POST', body: {} });
+    toast(data.message);
+    await loadBots();
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; }
+});
+$('bot-search').addEventListener('input', renderBots);
+$('bot-category-filter').addEventListener('change', renderBots);
+document.querySelectorAll('[data-bulk]').forEach((btn) => {
+  btn.addEventListener('click', () => botBulk(btn.dataset.bulk, btn.dataset.scope, btn));
 });
 $('btn-refresh-bots').addEventListener('click', () => {
   loadBots().then(() => toast('Bots refresh ho gaye.')).catch((e) => toast(e.message, true));
