@@ -3035,6 +3035,25 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   for (const id of ['q6P3XK6z1q0', 'qhytsqcyp64', '_5zuQ78NasQ']) {
     assert.ok(seedIds.includes(id), `seed me ${id}`);
   }
+  // Guest (bina login): public Shorts/Instagram list mile, baki API login maange
+  const guest = client();
+  const guestShorts = await guest.call('/api/youtube-shorts');
+  assert.equal(guestShorts.status, 200, 'guest ko Shorts mile');
+  assert.equal(guestShorts.data.guest, true);
+  assert.ok(guestShorts.data.shorts.length >= 3);
+  const guestIg = await guest.call('/api/instagram-embeds');
+  assert.equal(guestIg.status, 200, 'guest ko Instagram list mile');
+  assert.equal(guestIg.data.guest, true);
+  for (const pathName of ['/api/me', '/api/chats', '/api/feed', '/api/admin/youtube-shorts']) {
+    const denied = await guest.call(pathName);
+    assert.ok([401, 403].includes(denied.status), `guest ko ${pathName} par login lage`);
+  }
+  assert.equal((await guest.call('/api/posts/1/like', { method: 'POST' })).status, 401,
+    'guest like par login maange');
+  assert.equal((await guest.call('/api/posts/1/comments',
+    { method: 'POST', body: { body: 'hi' } })).status, 401,
+    'guest comment par login maange');
+
   const first = seeded.data.shorts.find((x) => x.videoId === 'q6P3XK6z1q0');
   assert.equal(first.embedUrl, 'https://www.youtube-nocookie.com/embed/q6P3XK6z1q0');
   assert.equal(first.watchUrl, 'https://youtube.com/shorts/q6P3XK6z1q0');
@@ -3117,9 +3136,11 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!html.includes('reels-mode-opentalk'), 'OpenTalk reels hissa nahi');
   assert.ok(!html.includes('btn-upload-reel'), 'reel upload button nahi');
   assert.ok(html.includes('Google se login karo'), 'Google login button');
+  assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
+  assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.match(html, /https:\/\/accounts\.google\.com\/ServiceLogin\?service=youtube/, 'official Google login link');
   assert.ok(html.includes('Login Google par hoga. OpenTalk tumhara password nahi dekhta.'), 'password saaf note');
-  assert.match(html, /app\.js\?v=20261222e/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222f/, 'cache-bust badha');
   const appJs = await (await fetch(`${base}/app.js`)).text();
   assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
   assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
@@ -3127,6 +3148,11 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!appJs.includes('YouTube par dekho'), 'YouTube bahari button nahi');
   assert.ok(!appJs.includes('Instagram par dekho'), 'Instagram bahari button nahi');
   assert.ok(appJs.includes("google-login-banner').hidden = state.reelsMode !== 'youtube'"), 'Google button sirf YouTube hisse me');
+  assert.ok(appJs.includes('function enterGuest()'), 'guest mode code');
+  assert.ok(appJs.includes('Like karne ke liye login karo'), 'like par sign-up sheet');
+  assert.ok(appJs.includes('Comment karne ke liye login karo'), 'comment par sign-up sheet');
+  assert.ok(appJs.includes('restoreGuestReturn'), 'login ke baad wahi video par wapas');
+  assert.ok(appJs.includes('embedActionRail'), 'Shorts par like/comment/share/save button');
   const adminHtml = await (await fetch(`${base}/admin`)).text();
   assert.ok(adminHtml.includes('dusre kisi ke bhi'), 'admin me kisi ke bhi Shorts saaf');
   assert.ok(adminHtml.includes('har line me ek'), 'admin me kai link ek saath');
