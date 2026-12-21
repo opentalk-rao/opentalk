@@ -11,8 +11,9 @@ process.env.NODE_ENV = 'test';
 process.env.MAILER = 'stub';
 process.env.DB_PATH = tmpDb;
 process.env.SESSION_SECRET = 'test-secret';
+delete process.env.RESEND_API_KEY;
 
-const { server } = await import('../server.js');
+const { server, db } = await import('../server.js');
 await new Promise((resolve) => server.listen(0, resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -161,4 +162,278 @@ test('bina login data nahi milta', async () => {
   const anon = client();
   const resp = await anon.call('/api/chats');
   assert.equal(resp.status, 401);
+});
+
+test('admin setup: status shape, galat code reject, setup ke baad band', async () => {
+  const c = client();
+  const status = await c.call('/api/admin/setup-status');
+  assert.equal(status.status, 200);
+  assert.equal(status.data.ok, true);
+  assert.equal(status.data.configured, false);
+  assert.equal(status.data.setupDone, false);
+  assert.equal(status.data.brevoConfigured, false);
+  assert.equal(status.data.brevoSetupDone, false);
+  assert.equal('resend_api_key' in status.data, false);
+  assert.equal('brevo_api_key' in status.data, false);
+
+  const wrong = await c.call('/api/admin/setup-resend', {
+    method: 'POST',
+    body: { setupCode: '00000000', apiKey: 're_testkey1234567890' },
+  });
+  assert.equal(wrong.status, 401);
+  assert.match(wrong.data.error, /galat/);
+
+  // Setup ho chuka maan kar band wala vyavhaar check karo
+  // (asal one-time code test file me nahi rakha gaya hai)
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('setup_done', '1')").run();
+  const status2 = await c.call('/api/admin/setup-status');
+  assert.equal(status2.data.setupDone, true);
+  const again = await c.call('/api/admin/setup-resend', {
+    method: 'POST',
+    body: { setupCode: '00000000', apiKey: 're_testkey1234567890' },
+  });
+  assert.equal(again.status, 410);
+  assert.match(again.data.error, /band/);
+
+  // Brevo setup Resend setup se alag hai: Resend band hone ke baad bhi chalega
+  const brevoWrong = await c.call('/api/admin/setup-brevo', {
+    method: 'POST',
+    body: { setupCode: '00000000', apiKey: 'xkeysib-testkey1234567890' },
+  });
+  assert.equal(brevoWrong.status, 401);
+  assert.match(brevoWrong.data.error, /galat/);
+
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('brevo_setup_done', '1')").run();
+  const status3 = await c.call('/api/admin/setup-status');
+  assert.equal(status3.data.brevoSetupDone, true);
+  const brevoAgain = await c.call('/api/admin/setup-brevo', {
+    method: 'POST',
+    body: { setupCode: '00000000', apiKey: 'xkeysib-testkey1234567890' },
+  });
+  assert.equal(brevoAgain.status, 410);
+  assert.match(brevoAgain.data.error, /band/);
+});
+
+test('call signaling: invite/answer/ice/end relay, history, block aur unauth rok', async () => {
+  const a = await loginUser('calla@example.com', 'Call A', 'call_a');
+  const b = await loginUser('callb@example.com', 'Call B', 'call_b');
+  const idA = (await a.call('/api/me')).data.user.id;
+  const idB = (await b.call('/api/me')).data.user.id;
+
+  const connect = (c) => new Promise((resolve, reject) => {
+    const s = ioClient(base, { extraHeaders: { Cookie: c.cookie() }, transports: ['websocket'] });
+    s.on('connect', () => resolve(s));
+    s.on('connect_error', reject);
+  });
+  const socketA = await connect(a);
+  const socketB = await connect(b);
+  const once = (socket, event) => new Promise((resolve) => socket.once(event, resolve));
+  const emitAck = (socket, event, payload) =>
+    new Promise((resolve) => socket.emit(event, payload, resolve));
+
+  const offer = { type: 'offer', sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendrecv\r\n' };
+  const answer = { type: 'answer', sdp: 'v=0\r\no=- 2 1 IN IP4 127.0.0.1\r\ns=-\r\n' };
+  const candidate = {
+    candidate: 'candidate:1 1 udp 2122260223 192.168.1.2 54321 typ host',
+    sdpMid: '0', sdpMLineIndex: 0,
+  };
+
+  // A -> B invite relay
+  const invitePromise = once(socketB, 'call:invite');
+  const inviteAck = await emitAck(socketA, 'call:invite', { toUserId: idB, kind: 'video', sdp: offer });
+  assert.equal(inviteAck.ok, true);
+  const invite = await invitePromise;
+  assert.equal(invite.kind, 'video');
+  assert.equal(invite.from.username, 'call_a');
+  assert.equal(invite.sdp.sdp, offer.sdp);
+  assert.match(invite.sdp.sdp, /m=video/);
+  assert.match(invite.sdp.sdp, /a=sendrecv/);
+
+  // Busy: A dobara invite kare to rok (pehle se call par hai)
+  const busyAck = await emitAck(socketA, 'call:invite', { toUserId: idB, kind: 'audio', sdp: offer });
+  assert.equal(busyAck.ok, false);
+
+  // B -> A answer relay
+  const answerPromise = once(socketA, 'call:answer');
+  const answerAck = await emitAck(socketB, 'call:answer', { toUserId: idA, sdp: answer });
+  assert.equal(answerAck.ok, true);
+  assert.equal((await answerPromise).sdp.sdp, answer.sdp);
+
+  // ICE dono taraf relay
+  const icePromise = once(socketB, 'call:ice');
+  socketA.emit('call:ice', { toUserId: idB, candidate });
+  assert.equal((await icePromise).candidate.candidate, candidate.candidate);
+
+  // A call khatam kare, B ko call:end mile
+  const endPromise = once(socketB, 'call:end');
+  const endAck = await emitAck(socketA, 'call:end', { toUserId: idB });
+  assert.equal(endAck.ok, true);
+  assert.equal((await endPromise).status, 'ended');
+
+  // History dono ko dikhe
+  const histA = await a.call('/api/calls');
+  assert.equal(histA.status, 200);
+  assert.ok(histA.data.calls.some(c =>
+    c.kind === 'video' && c.status === 'ended' && c.direction === 'outgoing' &&
+    c.other.username === 'call_b'));
+  const histB = await b.call('/api/calls');
+  assert.ok(histB.data.calls.some(c =>
+    c.status === 'ended' && c.direction === 'incoming' && c.other.username === 'call_a'));
+
+  // Reject flow
+  const invite2Promise = once(socketB, 'call:invite');
+  const invite2Ack = await emitAck(socketA, 'call:invite', { toUserId: idB, kind: 'audio', sdp: offer });
+  assert.equal(invite2Ack.ok, true);
+  await invite2Promise;
+  const rejectPromise = once(socketA, 'call:reject');
+  const rejectAck = await emitAck(socketB, 'call:reject', { toUserId: idA });
+  assert.equal(rejectAck.ok, true);
+  assert.equal((await rejectPromise).status, 'rejected');
+
+  // Block ke baad invite reject, B ko kuch nahi milega
+  await b.call('/api/users/call_a/block', { method: 'POST' });
+  let leaked = false;
+  socketB.once('call:invite', () => { leaked = true; });
+  const blockedAck = await emitAck(socketA, 'call:invite', { toUserId: idB, kind: 'audio', sdp: offer });
+  assert.equal(blockedAck.ok, false);
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(leaked, false);
+
+  // Bina login socket connect nahi hoga
+  const anonError = await new Promise((resolve) => {
+    const s = ioClient(base, { transports: ['websocket'] });
+    s.on('connect', () => { s.close(); resolve(null); });
+    s.on('connect_error', (e) => resolve(e));
+  });
+  assert.ok(anonError, 'unauth socket reject hona chahiye');
+
+  socketA.close();
+  socketB.close();
+});
+
+test('profile photo upload, dusre ko dikhta hai, remove hota hai', async () => {
+  const a = await loginUser('photoa@example.com', 'Photo A', 'photo_a');
+  const b = await loginUser('photob@example.com', 'Photo B', 'photo_b');
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGPgbnlGU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAPH91Ey4tC/bAAAAAElFTkSuQmCC';
+
+  const bad = await a.call('/api/me/avatar', { method: 'POST', body: { avatar: 'data:image/png;base64,aGVsbG8=' } });
+  assert.equal(bad.status, 400);
+
+  const saved = await a.call('/api/me/avatar', { method: 'POST', body: { avatar: png } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.match(saved.data.user.avatar, /^\/api\/users\/photo_a\/avatar\?v=\d+$/);
+
+  const search = await b.call('/api/users/search?q=photo_a');
+  assert.equal(search.status, 200);
+  assert.match(search.data.users[0].avatar, /^\/api\/users\/photo_a\/avatar/);
+
+  const imgResp = await fetch(`${base}${search.data.users[0].avatar}`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(imgResp.status, 200);
+  assert.match(imgResp.headers.get('content-type'), /image\/png/);
+  const bytes = Buffer.from(await imgResp.arrayBuffer());
+  assert.deepEqual([...bytes.subarray(0, 4)], [137, 80, 78, 71]);
+
+  const anonImg = await fetch(`${base}/api/users/photo_a/avatar`);
+  assert.equal(anonImg.status, 401);
+
+  const removed = await a.call('/api/me/avatar', { method: 'POST', body: { avatar: null } });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.data.user.avatar, null);
+});
+
+test('profile QR PNG banta hai aur ?u= link app kholta hai', async () => {
+  const a = await loginUser('qra@example.com', 'QR A', 'qr_a');
+  const qrResp = await fetch(`${base}/api/users/qr_a/qr.png`, {
+    headers: { Cookie: a.cookie() },
+  });
+  assert.equal(qrResp.status, 200);
+  assert.match(qrResp.headers.get('content-type'), /image\/png/);
+  const qrBytes = Buffer.from(await qrResp.arrayBuffer());
+  assert.deepEqual([...qrBytes.subarray(0, 4)], [137, 80, 78, 71]);
+  assert.ok(qrBytes.length > 500);
+
+  const anonQr = await fetch(`${base}/api/users/qr_a/qr.png`);
+  assert.equal(anonQr.status, 401);
+
+  const missing = await fetch(`${base}/api/users/koi_nahi_hai/qr.png`, {
+    headers: { Cookie: a.cookie() },
+  });
+  assert.equal(missing.status, 404);
+
+  const linkResp = await fetch(`${base}/?u=qr_a`);
+  assert.equal(linkResp.status, 200);
+  assert.match(await linkResp.text(), /OpenTalk/);
+});
+
+test('call system message chat me, unread/last-message, pending ring redelivery', async () => {
+  const a = await loginUser('notifa@example.com', 'Notif A', 'notif_a');
+  const b = await loginUser('notifb@example.com', 'Notif B', 'notif_b');
+  const idA = (await a.call('/api/me')).data.user.id;
+  const idB = (await b.call('/api/me')).data.user.id;
+  const connect = (c) => new Promise((resolve, reject) => {
+    const s = ioClient(base, { extraHeaders: { Cookie: c.cookie() }, transports: ['websocket'] });
+    s.on('connect', () => resolve(s));
+    s.on('connect_error', reject);
+  });
+  const emitAck = (socket, event, payload) =>
+    new Promise((resolve) => socket.emit(event, payload, resolve));
+  const offer = { type: 'offer', sdp: 'v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\n' };
+  const answer = { type: 'answer', sdp: 'v=0\r\no=- 2 1 IN IP4 127.0.0.1\r\ns=-\r\n' };
+
+  let socketA = await connect(a);
+  let socketB = await connect(b);
+
+  // Answered video call khatam -> dono ki chat me system message
+  const inviteP = new Promise((r) => socketB.once('call:invite', r));
+  const sysBP = new Promise((r) => socketB.once('message:new', ({ message }) => r(message)));
+  assert.equal((await emitAck(socketA, 'call:invite', { toUserId: idB, kind: 'video', sdp: offer })).ok, true);
+  await inviteP;
+  assert.equal((await emitAck(socketB, 'call:answer', { toUserId: idA, sdp: answer })).ok, true);
+  assert.equal((await emitAck(socketA, 'call:end', { toUserId: idB })).ok, true);
+  const sysB = await sysBP;
+  assert.equal(sysB.type, 'call');
+  assert.equal(sysB.callKind, 'video');
+  assert.equal(sysB.callStatus, 'ended');
+  assert.match(sysB.body, /Video call/);
+
+  const chatsB = await b.call('/api/chats');
+  const dmB = chatsB.data.chats.find(c => c.other && c.other.username === 'notif_a');
+  assert.ok(dmB, 'call se DM chat ban jana chahiye');
+  assert.equal(dmB.lastMessage.type, 'call');
+  assert.match(dmB.lastMessage.body, /Video call/);
+  assert.equal(dmB.unread, 1);
+  const histB = await b.call(`/api/chats/${dmB.id}/messages`);
+  assert.ok(histB.data.messages.some(m => m.type === 'call' && m.callStatus === 'ended'));
+
+  // Pending ring: B disconnect karke reconnect kare to invite dobara mile
+  const invite2P = new Promise((r) => socketB.once('call:invite', r));
+  assert.equal((await emitAck(socketA, 'call:invite', { toUserId: idB, kind: 'audio', sdp: offer })).ok, true);
+  await invite2P;
+  socketB.close();
+  await new Promise((r) => setTimeout(r, 300));
+  socketB = ioClient(base, { extraHeaders: { Cookie: b.cookie() }, transports: ['websocket'] });
+  const redelivered = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('pending invite dobara nahi aaya')), 3000);
+    socketB.once('call:invite', (payload) => { clearTimeout(timer); resolve(payload); });
+    socketB.on('connect_error', reject);
+  });
+  assert.equal(redelivered.kind, 'audio');
+  assert.equal(redelivered.from.username, 'notif_a');
+
+  // Reject -> caller ko system message + unread
+  const sysAP = new Promise((r) => socketA.once('message:new', ({ message }) => r(message)));
+  assert.equal((await emitAck(socketB, 'call:reject', { toUserId: idA })).ok, true);
+  const sysA = await sysAP;
+  assert.equal(sysA.type, 'call');
+  assert.equal(sysA.callStatus, 'rejected');
+  assert.match(sysA.body, /reject hui/);
+  const chatsA = await a.call('/api/chats');
+  const dmA = chatsA.data.chats.find(c => c.other && c.other.username === 'notif_b');
+  assert.match(dmA.lastMessage.body, /reject hui/);
+  assert.ok(dmA.unread >= 1);
+
+  socketA.close();
+  socketB.close();
 });
