@@ -351,10 +351,11 @@ app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
     } catch {
       return res.status(502).json({ ok: false, error: 'Resend se connect nahi ho paya. Internet check karke dobara try karo, key save nahi hui hai.' });
     }
-    if (resp.status === 401 || resp.status === 403) {
-      return res.status(400).json({ ok: false, error: 'Resend ne ye key nahi maani. Sahi key daalo (Full access wali key best rahegi), key save nahi hui hai.' });
+    if (resp.status === 401) {
+      return res.status(400).json({ ok: false, error: 'Resend ne ye key nahi maani. Sahi key daalo, key save nahi hui hai.' });
     }
-    if (!resp.ok) {
+    // 403 = sending-only (restricted) key: domains nahi dekh sakti, lekin email bhej sakti hai — ye sahi key hai.
+    if (!resp.ok && resp.status !== 403) {
       return res.status(502).json({ ok: false, error: 'Resend se jawab theek nahi aaya. Thodi der baad dobara try karo, key save nahi hui hai.' });
     }
   }
