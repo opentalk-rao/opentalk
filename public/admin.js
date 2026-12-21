@@ -2075,6 +2075,20 @@ async function addEmbedLinks({ textareaId, msgId, path, extra, common, render, l
 
 // ---------------------------------------------------------------- YouTube Shorts
 const YT_SIZE_LABELS = { bada: '⭐ Bada', medium: '👤 Medium', chhota: '🌱 Chhota' };
+const YT_KIND_LABELS = { short: '📱 Short', long: '🎬 Lambi (~4%)' };
+function ytKindSelect(current, onChange) {
+  const sel = document.createElement('select');
+  sel.className = 'yt-kind-select';
+  sel.title = 'Video prakar — lambi video feed me sirf ~4% aati hai';
+  for (const [value, label] of Object.entries(YT_KIND_LABELS)) {
+    const opt = document.createElement('option');
+    opt.value = value; opt.textContent = label;
+    if ((current || 'short') === value) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  sel.addEventListener('change', () => onChange(sel.value));
+  return sel;
+}
 function ytSizeSelect(current, onChange) {
   const sel = document.createElement('select');
   sel.className = 'yt-size-select';
@@ -2167,7 +2181,10 @@ function renderYouTubeShorts(shorts) {
     title.appendChild(strong);
     const channel = document.createElement('p');
     channel.className = 'muted small';
-    channel.textContent = [short.category || 'mix', YT_SIZE_LABELS[short.creatorSize] || '👤 Medium', short.channelName, short.channelHandle].filter(Boolean).join(' · ');
+    channel.textContent = [short.category || 'mix', YT_SIZE_LABELS[short.creatorSize] || '👤 Medium',
+      YT_KIND_LABELS[short.videoKind] || '📱 Short',
+      short.publishedAt ? (short.isFresh ? '🆕 nayi (1 mahine ke andar)' : new Date(short.publishedAt).toLocaleDateString('hi-IN')) : '',
+      short.channelName, short.channelHandle].filter(Boolean).join(' · ');
     const link = document.createElement('a');
     link.href = short.watchUrl;
     link.target = '_blank';
@@ -2196,6 +2213,15 @@ function renderYouTubeShorts(shorts) {
         renderYouTubeShorts(data.shorts || []);
       } catch (e) { toast(e.message, true); }
     };
+    actions.appendChild(ytKindSelect(short.videoKind, async (videoKind) => {
+      try {
+        const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
+          method: 'PATCH', body: { videoKind },
+        });
+        renderYouTubeShorts(data.shorts || []);
+        toast('Video prakar badal gaya.');
+      } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
+    }));
     actions.appendChild(ytSizeSelect(short.creatorSize, async (creatorSize) => {
       try {
         const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
@@ -2257,6 +2283,7 @@ $('btn-add-youtube').addEventListener('click', async () => {
       common: () => ({
         category: $('yt-category').value,
         creatorSize: $('yt-size').value,
+        ...($('yt-kind').value ? { videoKind: $('yt-kind').value } : {}),
       }),
       extra: () => ({
         title: $('yt-title').value.trim(),
