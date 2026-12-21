@@ -3382,7 +3382,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222o/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222p/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');
@@ -3403,7 +3403,8 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(appJs.includes('?shorts=${encodeURIComponent(short.videoId)}'),
     'share par OpenTalk ka apna link');
   assert.ok(appJs.includes('ot-pending-short'), 'share link khulne par wahi Short andar');
-  assert.ok(appJs.includes('ki Shorts OpenTalk me'), 'channel tap andar search khole');
+  assert.ok(appJs.includes('openYtChannel(short)'),
+    'channel tap andar channel page khole');
   assert.ok(appJs.includes("actionLabel: 'Follow'"), 'Instagram par safed Follow button');
   assert.ok(appJs.includes('embed-creator-avatar'), 'creator ki gol DP');
   assert.ok(appJs.includes('embed-creator-title'), 'ek line title');
