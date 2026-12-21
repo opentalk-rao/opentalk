@@ -651,6 +651,7 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     source TEXT NOT NULL DEFAULT 'manual',
     channel_id TEXT NOT NULL DEFAULT '',
     published_at INTEGER NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT 'mix',
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_youtube_shorts_order
@@ -661,6 +662,7 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     name TEXT NOT NULL DEFAULT '',
     handle TEXT NOT NULL DEFAULT '',
     enabled INTEGER NOT NULL DEFAULT 1,
+    category TEXT NOT NULL DEFAULT 'mix',
     last_fetched_at INTEGER NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL
@@ -4135,6 +4137,12 @@ app.post('/api/reels', requireAuth, requireProfile, (req, res) => {
 // Video download/copy kabhi nahi — sirf YouTube ka official iframe player,
 // view asal channel ko jata hai. List owner admin panel se sambhalta hai.
 const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const YT_CATEGORIES = ['comedy','facts','news','tech','study','sports','motivation','mix'];
+const YT_CATEGORY_LABELS = { comedy:'😂 Comedy', facts:'🧠 Facts', news:'📰 News', tech:'💻 Tech', study:'📚 Study', sports:'🏏 Sports', motivation:'🔥 Motivation', mix:'🎲 Sab (mix)' };
+function normalizeYtCategory(v, fallback='mix') {
+  const c = String(v || '').trim().toLowerCase();
+  return YT_CATEGORIES.includes(c) ? c : fallback;
+}
 function parseYouTubeVideoId(input) {
   const raw = String(input || '').trim();
   if (YT_VIDEO_ID_RE.test(raw)) return raw;
@@ -4159,6 +4167,7 @@ function youtubeShortView(row) {
     channelHandle: row.channel_handle || '',
     sortOrder: row.sort_order,
     source: row.source || 'manual',
+    category: normalizeYtCategory(row.category),
     publishedAt: row.published_at || 0,
     embedUrl: `https://www.youtube-nocookie.com/embed/${row.video_id}`,
     watchUrl: `https://youtube.com/shorts/${row.video_id}`,
@@ -4179,8 +4188,8 @@ function seedYouTubeShorts() {
   ];
   const insert = db.prepare(
     `INSERT OR IGNORE INTO youtube_shorts
-       (video_id, title, channel_name, channel_handle, sort_order, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+       (video_id, title, channel_name, channel_handle, sort_order, category, created_at)
+     VALUES (?, ?, ?, ?, ?, 'facts', ?)`
   );
   seed.forEach(([videoId, title, channel, handle], i) => {
     insert.run(videoId, title, channel, handle, i + 1, now());
@@ -4198,6 +4207,19 @@ function ensureYouTubeColumns() {
   if (!cols.includes('source')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
   if (!cols.includes('channel_id')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''");
   if (!cols.includes('published_at')) db.exec('ALTER TABLE youtube_shorts ADD COLUMN published_at INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('category')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN category TEXT NOT NULL DEFAULT 'mix'");
+  const chCols = db.prepare('PRAGMA table_info(youtube_auto_channels)').all().map((c) => c.name);
+  if (chCols.length && !chCols.includes('category')) {
+    db.exec("ALTER TABLE youtube_auto_channels ADD COLUMN category TEXT NOT NULL DEFAULT 'mix'");
+  }
+  // Gyat channel/short ko sahi category tag (purane DB par bhi)
+  const known = { 'UCCtY0k5L4auUOsUfFua029g':'facts', 'UCt4t-jeY85JegMlZ-E5UWtA':'news',
+    'UCj22tfcQrWG7EMEKS0qLeEg':'comedy', 'UCOhHO2ICt0ti9KAh-QHvttQ':'tech' };
+  for (const [cid, cat] of Object.entries(known)) {
+    db.prepare("UPDATE youtube_auto_channels SET category=? WHERE channel_id=? AND (category='' OR category='mix')").run(cat, cid);
+    db.prepare("UPDATE youtube_shorts SET category=? WHERE channel_id=? AND (category='' OR category='mix')").run(cat, cid);
+  }
+  db.prepare("UPDATE youtube_shorts SET category='facts' WHERE video_id IN ('q6P3XK6z1q0','qhytsqcyp64','_5zuQ78NasQ') AND (category='' OR category='mix')").run();
 }
 function parseYouTubeChannelId(input) {
   const raw = String(input || '').trim();
@@ -4216,7 +4238,7 @@ function youtubeAutoEnabled() {
 function youtubeChannelView(row) {
   return {
     id: row.id, channelId: row.channel_id, name: row.name || '',
-    handle: row.handle || '', enabled: !!row.enabled,
+    handle: row.handle || '', enabled: !!row.enabled, category: normalizeYtCategory(row.category),
     lastFetchedAt: row.last_fetched_at || 0, lastError: row.last_error || '',
     videoCount: db.prepare(
       "SELECT COUNT(*) AS c FROM youtube_shorts WHERE source='auto' AND channel_id=?"
@@ -4231,16 +4253,16 @@ function seedYouTubeChannels() {
   ensureYouTubeColumns();
   if (getSetting('youtube_auto_channels_seeded_v1') === '1') return;
   const seed = [
-    ['UCCtY0k5L4auUOsUfFua029g', 'Muse Shorts Creat', '@MuseCreat'],
-    ['UCt4t-jeY85JegMlZ-E5UWtA', 'Aaj Tak', '@aajtak'],
-    ['UCj22tfcQrWG7EMEKS0qLeEg', 'CarryMinati', '@CarryMinati'],
-    ['UCOhHO2ICt0ti9KAh-QHvttQ', 'Technical Guruji', '@TechnicalGuruji'],
+    ['UCCtY0k5L4auUOsUfFua029g', 'Muse Shorts Creat', '@MuseCreat', 'facts'],
+    ['UCt4t-jeY85JegMlZ-E5UWtA', 'Aaj Tak', '@aajtak', 'news'],
+    ['UCj22tfcQrWG7EMEKS0qLeEg', 'CarryMinati', '@CarryMinati', 'comedy'],
+    ['UCOhHO2ICt0ti9KAh-QHvttQ', 'Technical Guruji', '@TechnicalGuruji', 'tech'],
   ];
   const insert = db.prepare(
     `INSERT OR IGNORE INTO youtube_auto_channels
-       (channel_id, name, handle, enabled, created_at) VALUES (?, ?, ?, 1, ?)`
+       (channel_id, name, handle, enabled, category, created_at) VALUES (?, ?, ?, 1, ?, ?)`
   );
-  for (const [cid, name, handle] of seed) insert.run(cid, name, handle, now());
+  for (const [cid, name, handle, cat] of seed) insert.run(cid, name, handle, cat, now());
   setSetting('youtube_auto_channels_seeded_v1', '1');
 }
 function parseYouTubeRss(xml) {
@@ -4286,14 +4308,14 @@ async function refreshYouTubeAutoFeed(force = false) {
         let order = maxRow.m;
         const insert = db.prepare(
           `INSERT OR IGNORE INTO youtube_shorts
-             (video_id, title, channel_name, channel_handle, sort_order, source, channel_id, published_at, created_at)
-           VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, ?)`
+             (video_id, title, channel_name, channel_handle, sort_order, source, channel_id, published_at, category, created_at)
+           VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?)`
         );
         for (const item of items) {
           order += 1;
           const info = insert.run(item.videoId, item.title,
             item.author || ch.name, ch.handle, order, ch.channel_id,
-            item.published, now());
+            item.published, normalizeYtCategory(ch.category), now());
           if (info.changes) added += 1;
         }
         db.prepare('UPDATE youtube_auto_channels SET last_fetched_at=?, last_error=? WHERE id=?')
@@ -4308,21 +4330,45 @@ async function refreshYouTubeAutoFeed(force = false) {
   })();
   try { return await ytAutoRefreshing; } finally { ytAutoRefreshing = null; }
 }
-function shuffledYouTubeShorts() {
-  ensureYouTubeColumns();
-  const rows = db.prepare('SELECT * FROM youtube_shorts LIMIT 300').all();
-  // Har baar alag kram (shuffle); video_id unique hai isliye dohrao nahi.
+function shuffleRows(rows) {
   for (let i = rows.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [rows[i], rows[j]] = [rows[j], rows[i]];
   }
-  return rows.slice(0, 200).map(youtubeShortView);
+  return rows;
 }
-
+function shuffledYouTubeShorts(category = 'mix') {
+  ensureYouTubeColumns();
+  const cat = normalizeYtCategory(category);
+  let rows = db.prepare('SELECT * FROM youtube_shorts LIMIT 300').all();
+  if (cat !== 'mix') {
+    rows = shuffleRows(rows.filter((r) => normalizeYtCategory(r.category) === cat));
+    return rows.slice(0, 200).map(youtubeShortView);
+  }
+  // Sab/mix: Comedy ki probability 40% — har 10 me 4 comedy slot,
+  // baki 6 dusri category se banti hui. Ek category khatam ho to
+  // dusri se bhar jata hai, dohrao kabhi nahi.
+  const comedy = shuffleRows(rows.filter((r) => normalizeYtCategory(r.category) === 'comedy'));
+  const other = shuffleRows(rows.filter((r) => normalizeYtCategory(r.category) !== 'comedy'));
+  const pattern = [1,0,0,1,0,1,0,0,1,0]; // 1 = comedy (4/10 = 40%)
+  const out = [];
+  let i = 0;
+  while (comedy.length || other.length) {
+    const wantComedy = pattern[i % pattern.length] === 1;
+    i += 1;
+    if (wantComedy && comedy.length) out.push(comedy.pop());
+    else if (!wantComedy && other.length) out.push(other.pop());
+    else if (comedy.length) out.push(comedy.pop());
+    else out.push(other.pop());
+  }
+  return out.slice(0, 200).map(youtubeShortView);
+}
 app.get('/api/youtube-shorts', guestFeedLimiter, async (req, res) => {
   await refreshYouTubeAutoFeed(false).catch(() => {});
-  res.json({ ok: true, guest: !userFromRequest(req),
-    shorts: shuffledYouTubeShorts(), autoEnabled: youtubeAutoEnabled() });
+  const category = normalizeYtCategory(req.query.category);
+  res.json({ ok: true, guest: !userFromRequest(req), category,
+    categories: YT_CATEGORIES.map((c) => ({ id: c, label: YT_CATEGORY_LABELS[c] })),
+    shorts: shuffledYouTubeShorts(category), autoEnabled: youtubeAutoEnabled() });
 });
 app.get('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   ensureYouTubeColumns();
@@ -4354,10 +4400,11 @@ app.post('/api/admin/youtube-auto/channels', requireAuth, requireAdmin, async (r
   const exists = db.prepare('SELECT id FROM youtube_auto_channels WHERE channel_id=?').get(channelId);
   if (exists) return res.status(409).json({ ok: false, error: 'Ye channel pehle se auto list me hai.' });
   const info = db.prepare(
-    `INSERT INTO youtube_auto_channels (channel_id, name, handle, enabled, created_at)
-     VALUES (?, ?, ?, 1, ?)`
+    `INSERT INTO youtube_auto_channels (channel_id, name, handle, enabled, category, created_at)
+     VALUES (?, ?, ?, 1, ?, ?)`
   ).run(channelId, String(body.name || '').trim().slice(0, 80),
-    String(body.handle || '').trim().slice(0, 40), now());
+    String(body.handle || '').trim().slice(0, 40),
+    normalizeYtCategory(body.category), now());
   auditAdmin(req, 'youtube_auto.channel_add', 'youtube_channel', Number(info.lastInsertRowid), channelId);
   const refresh = await refreshYouTubeAutoFeed(true).catch(() => null);
   res.status(201).json({ ok: true, channels: listYouTubeChannels(),
@@ -4386,9 +4433,10 @@ app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   const channelHandle = String(body.channelHandle || '').trim().slice(0, 40);
   const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM youtube_shorts').get();
   const info = db.prepare(
-    `INSERT INTO youtube_shorts (video_id, title, channel_name, channel_handle, sort_order, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(videoId, title, channelName, channelHandle, maxRow.m + 1, now());
+    `INSERT INTO youtube_shorts (video_id, title, channel_name, channel_handle, sort_order, category, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(videoId, title, channelName, channelHandle, maxRow.m + 1,
+    normalizeYtCategory(body.category), now());
   auditAdmin(req, 'youtube_shorts.add', 'youtube_short', Number(info.lastInsertRowid), videoId);
   const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(Number(info.lastInsertRowid));
   res.status(201).json({ ok: true, short: youtubeShortView(row), shorts: listYouTubeShorts(), message: 'Short list me jud gaya.' });
@@ -4419,9 +4467,11 @@ app.patch('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res)
   const channelHandle = body.channelHandle !== undefined ? String(body.channelHandle).trim().slice(0, 40) : row.channel_handle;
   const sortOrder = Number.isFinite(Number(body.sortOrder)) && body.sortOrder !== undefined
     ? Math.max(0, Math.floor(Number(body.sortOrder))) : row.sort_order;
+  const category = body.category !== undefined
+    ? normalizeYtCategory(body.category) : normalizeYtCategory(row.category);
   db.prepare(
-    'UPDATE youtube_shorts SET title = ?, channel_name = ?, channel_handle = ?, sort_order = ? WHERE id = ?'
-  ).run(title, channelName, channelHandle, sortOrder, id);
+    'UPDATE youtube_shorts SET title = ?, channel_name = ?, channel_handle = ?, sort_order = ?, category = ? WHERE id = ?'
+  ).run(title, channelName, channelHandle, sortOrder, category, id);
   auditAdmin(req, 'youtube_shorts.edit', 'youtube_short', id, row.video_id);
   const updated = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
   res.json({ ok: true, short: youtubeShortView(updated), shorts: listYouTubeShorts(), message: 'Short update ho gaya.' });
