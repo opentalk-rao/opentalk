@@ -4571,6 +4571,11 @@ function parseYouTubeChannelId(input) {
 function youtubeAutoEnabled() {
   return getSetting('youtube_auto_enabled') !== '0';
 }
+function youtubeAutoState() {
+  const enabled = youtubeAutoEnabled();
+  return { autoEnabled: enabled, autoPaused: !enabled,
+    autoStatus: enabled ? 'chalu' : 'paused' };
+}
 function youtubeChannelView(row) {
   return {
     id: row.id, channelId: row.channel_id, name: row.name || '',
@@ -4698,7 +4703,7 @@ function parseYouTubeRss(xml) {
 let ytAutoRefreshing = null;
 async function refreshYouTubeAutoFeed(force = false) {
   ensureYouTubeColumns();
-  if (!youtubeAutoEnabled()) return { skipped: 'disabled', added: 0 };
+  if (!youtubeAutoEnabled()) return { skipped: 'disabled', paused: true, added: 0 };
   if (ytAutoRefreshing) return ytAutoRefreshing;
   ytAutoRefreshing = (async () => {
     let added = 0;
@@ -5285,7 +5290,7 @@ app.get('/api/youtube-shorts', guestFeedLimiter, async (req, res) => {
 app.get('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   ensureYouTubeColumns();
   res.json({ ok: true, shorts: listYouTubeShorts(),
-    autoEnabled: youtubeAutoEnabled(), channels: listYouTubeChannels() });
+    ...youtubeAutoState(), channels: listYouTubeChannels() });
 });
 app.post('/api/admin/youtube-auto', requireAuth, requireAdmin, async (req, res) => {
   const body = req.body || {};
@@ -5298,9 +5303,14 @@ app.post('/api/admin/youtube-auto', requireAuth, requireAdmin, async (req, res) 
     refresh = await refreshYouTubeAutoFeed(true).catch((e) => ({ error: String(e.message || e) }));
     auditAdmin(req, 'youtube_auto.refresh', 'youtube_auto', 0, JSON.stringify(refresh));
   }
-  res.json({ ok: true, autoEnabled: youtubeAutoEnabled(),
+  res.json({ ok: true, ...youtubeAutoState(),
     channels: listYouTubeChannels(), shorts: listYouTubeShorts(), refresh,
-    message: body.refresh ? 'Auto feed taaza ho gaya.' : 'Setting save ho gayi.' });
+    message: refresh && refresh.paused
+      ? '⏸️ Auto feed paused hai — RSS se nayi video nahi aayengi. Pool ki purani video dikhti rahengi; resume karne ke liye switch chalu karo.'
+      : body.refresh ? 'Auto feed taaza ho gaya.'
+      : body.enabled === true ? 'Auto feed resume ho gaya — RSS se nayi video phir aayengi.'
+      : body.enabled === false ? '⏸️ Auto feed paused — pool ki purani video dikhti rahengi.'
+      : 'Setting save ho gayi.' });
 });
 app.post('/api/admin/youtube-auto/channels', requireAuth, requireAdmin, async (req, res) => {
   const body = req.body || {};
@@ -5319,8 +5329,11 @@ app.post('/api/admin/youtube-auto/channels', requireAuth, requireAdmin, async (r
     normalizeYtCategory(body.category), normalizeCreatorSize(body.creatorSize), now());
   auditAdmin(req, 'youtube_auto.channel_add', 'youtube_channel', Number(info.lastInsertRowid), channelId);
   const refresh = await refreshYouTubeAutoFeed(true).catch(() => null);
-  res.status(201).json({ ok: true, channels: listYouTubeChannels(),
-    shorts: listYouTubeShorts(), refresh, message: 'Channel jud gaya, uski taaza video khud aayengi.' });
+  res.status(201).json({ ok: true, ...youtubeAutoState(), channels: listYouTubeChannels(),
+    shorts: listYouTubeShorts(), refresh,
+    message: refresh && refresh.paused
+      ? 'Channel jud gaya, lekin auto feed paused hai — resume karne par uski video aayengi.'
+      : 'Channel jud gaya, uski taaza video khud aayengi.' });
 });
 app.patch('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (req, res) => {
   ensureYouTubeColumns();
@@ -5339,7 +5352,7 @@ app.patch('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (re
     .run(category, creatorSize, row.channel_id);
   auditAdmin(req, 'youtube_auto.channel_edit', 'youtube_channel', id,
     `${row.channel_id} category=${category} size=${creatorSize}`);
-  res.json({ ok: true, channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
+  res.json({ ok: true, ...youtubeAutoState(), channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
     message: 'Channel tag badal gaya.' });
 });
 app.delete('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (req, res) => {
@@ -5349,7 +5362,7 @@ app.delete('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (r
   db.prepare("DELETE FROM youtube_shorts WHERE source='auto' AND channel_id=?").run(row.channel_id);
   db.prepare('DELETE FROM youtube_auto_channels WHERE id=?').run(id);
   auditAdmin(req, 'youtube_auto.channel_delete', 'youtube_channel', id, row.channel_id);
-  res.json({ ok: true, channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
+  res.json({ ok: true, ...youtubeAutoState(), channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
     message: 'Channel aur uski auto video hat gayi.' });
 });
 app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
@@ -5619,8 +5632,11 @@ function igBotStats() {
 }
 function igLinkBotSettings() {
   const perDayRaw = Number(getSetting('ig_link_bot_per_day'));
+  const enabled = getSetting('ig_link_bot_enabled') !== '0';
   return {
-    enabled: getSetting('ig_link_bot_enabled') !== '0',
+    enabled,
+    paused: !enabled,
+    status: enabled ? 'chalu' : 'paused',
     // Raftaar: 100 bot baari-baari, har lagbhag 15 minute me 1 reel
     // = din me lagbhag 96-100 (default).
     perDay: Number.isFinite(perDayRaw) && perDayRaw >= 1 && perDayRaw <= 500
@@ -5636,6 +5652,28 @@ function igLinkBotSettings() {
     discoverySource: 'Bing public search, phir DuckDuckGo public search (ek band ho to dusra)',
     popularityNote: 'Popular ka andaza: jo reel kai jagah dikhe aur haal me lagi ho, wo pehle/upar aati hai. Instagram ke asal view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate.',
   };
+}
+// Rao ka order (2026-12-22): Instagram Link Bot aur YouTube Shorts ka
+// purana auto system (channel RSS se nayi video) dono PAUSE. Ye ek-baar
+// ka migration hai: deploy par purani 'chalu' setting ke bawajood dono
+// band ho jayenge, lekin flag lagne ke baad admin panel se resume karne
+// par ye dobara band nahi karega. Feed/pool ka purana data waise hi
+// dikhta rahega — kuch delete nahi hota.
+function applyReelAutoPauseMigration() {
+  const result = { instagramPaused: false, youtubePaused: false };
+  if (getSetting('ig_link_bot_paused_by_rao_20261222') !== '1') {
+    setSetting('ig_link_bot_enabled', '0');
+    setSetting('ig_link_bot_paused_by_rao_20261222', '1');
+    setSetting('ig_link_bot_last_message',
+      '⏸️ Paused — Rao ke kehne par bot ruka hai. Discovery aur queue se reel lagna band hai; feed ki reel dikhti rahengi. Admin panel se resume kar sakte ho.');
+    result.instagramPaused = true;
+  }
+  if (getSetting('youtube_auto_paused_by_rao_20261222') !== '1') {
+    setSetting('youtube_auto_enabled', '0');
+    setSetting('youtube_auto_paused_by_rao_20261222', '1');
+    result.youtubePaused = true;
+  }
+  return result;
 }
 function igLinkBotState() {
   ensureInstagramBotTables();
@@ -5835,7 +5873,9 @@ function seedInstagramReels() {
   setSetting('ig_seed_reels_v1', '1');
   let activated = 0;
   const activeCount = db.prepare('SELECT COUNT(*) AS c FROM instagram_embeds').get().c;
-  if (activeCount < 10) {
+  // Bot paused ho to seed queue me rahega, feed me aage nahi badhega;
+  // resume ke baad queue se lag jayega.
+  if (activeCount < 10 && igLinkBotSettings().enabled) {
     activated = activateQueuedInstagramLinks(10 - activeCount);
     if (activated) {
       setSetting('ig_link_bot_first_batch_done', '1');
@@ -5852,8 +5892,9 @@ function runInstagramLinkBot({ force = false } = {}) {
   const cfg = igLinkBotSettings();
   setSetting('ig_link_bot_last_run_at', String(now()));
   if (!cfg.enabled) {
-    setSetting('ig_link_bot_last_message', 'Bot band hai — koi link nahi laga.');
-    return { activated: 0, skipped: 'disabled' };
+    setSetting('ig_link_bot_last_message',
+      '⏸️ Paused — bot ruka hai, queue se koi reel nahi lagi. Admin panel se resume karo.');
+    return { activated: 0, skipped: 'disabled', paused: true };
   }
   let count = 0;
   // Pehli baar chalte hi pehla batch (lagbhag 10 reel) turant lage, taaki
@@ -5950,7 +5991,7 @@ let igDiscoveryRunning = null;
 async function discoverInstagramLinks({ force = false } = {}) {
   ensureInstagramBotTables();
   const cfg = igLinkBotSettings();
-  if (!cfg.enabled) return { found: 0, skipped: 'disabled' };
+  if (!cfg.enabled) return { found: 0, skipped: 'disabled', paused: true };
   // Halki frequency: ghante me ek khoj, ek hi query, baari-baari bot.
   // Source par bojh nahi; queue peeche bharti rehti hai. Galti par
   // backoff sirf 30 minute (pehle 6 ghante tha — bot din bhar soya
@@ -6177,12 +6218,15 @@ app.post('/api/admin/instagram-link-bot', requireAuth, requireAdmin, async (req,
   const bot = igLinkBotState();
   let message = 'Bot setting save ho gayi.';
   if (discovery) {
-    message = discovery.error
+    message = discovery.paused
+      ? '⏸️ Bot paused hai — discovery ruki hai. Pehle resume karo.'
+      : discovery.error
       ? `Bot link nahi dhundh paya: ${discovery.error}`
       : `Bot ne ${discovery.found} naye link dhundhe (${discovery.category}).`;
   } else if (run) {
     message = run.skipped === 'disabled'
       ? 'Bot band hai — pehle bot chalu karo, phir link lagega.'
+      : run.paused ? '⏸️ Bot paused hai — pehle resume karo, phir link lagega.'
       : run.activated ? `Bot ne ${run.activated} link feed me lagaya.`
         : 'Queue khaali hai — pehle link dhundho ya haath se dalo.';
   }
@@ -10913,6 +10957,8 @@ seedYouTubeShorts();
 seedYouTubeChannels();
 ensureInstagramBotTables();
 if (process.env.NODE_ENV !== 'test') {
+  // Rao ka pause order pehle lagu karo, phir hi koi auto kaam chale.
+  try { applyReelAutoPauseMigration(); } catch { /* setting table taiyaar hai, aam taur par fail nahi hoga */ }
   try { seedInstagramReels(); } catch { /* seed na lage to bot khoj se aage badhega */ }
   refreshYouTubeAutoFeed(false).catch(() => {});
   setInterval(() => refreshYouTubeAutoFeed(false).catch(() => {}), 30 * 60 * 1000).unref?.();
@@ -10944,4 +10990,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, db, testMail, seedInstagramReels };
+module.exports = { app, server, db, testMail, seedInstagramReels, applyReelAutoPauseMigration };
