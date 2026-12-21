@@ -1774,3 +1774,275 @@ html[data-theme="dark"] .title-pill.title-golden, html[data-theme="dark"] .title
 }
 .msg-file-download .icon { display: inline-flex; }
 .msg-file-download .icon svg { width: 22px; height: 22px; }
+
+/* =====================================================================
+   UI redesign round (2026-12-21n) — Rao ke reference mockups se seekha
+   hua familiar social-app feel, original OpenTalk naam/logo/neela rang.
+   Sirf UI layer: saare feature waisi hi, koi branding copy nahi.
+   ===================================================================== */
+:root {
+  --ink: #0f1419;
+  --muted: #737373;
+  --bg: #ffffff;
+  --surface: #f5f5f5;
+  --border: #dbdbdb;
+  --bubble-me: #0b84e6;
+  --bubble-them: #efefef;
+  --chat-bg: #ffffff;
+  --hairline: #e6e6e6;
+}
+html[data-theme="dark"] {
+  --ink: #f5f5f5;
+  --muted: #a8a8a8;
+  --bg: #000000;
+  --surface: #161616;
+  --border: #262626;
+  --bubble-me: #0b84e6;
+  --bubble-them: #262626;
+  --chat-bg: #000000;
+  --hairline: #1c1c1c;
+}
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; letter-spacing: -.01em; }
+
+/* ---- header: script wordmark + patle outline icons ---- */
+.app-header { padding: calc(8px + env(safe-area-inset-top)) 10px 6px 16px; min-height: 54px; }
+.app-title, .brand, .splash-name {
+  font-family: "Segoe Script", "Brush Script MT", "Snell Roundhand", cursive;
+  font-weight: 700; letter-spacing: 0; color: var(--ink);
+}
+.app-title { font-size: 27px; line-height: 1.2; padding-right: 4px; }
+.brand { font-size: 38px; margin-top: 10px; }
+.splash-name { font-size: 40px; }
+.header-actions { display: flex; align-items: center; gap: 0; }
+.header-actions .icon-btn { width: 42px; height: 42px; min-width: 42px; min-height: 42px; }
+.header-actions .icon-btn:hover { background: transparent; opacity: .65; }
+.header-actions .icon svg { width: 25px; height: 25px; stroke-width: 1.8; }
+#btn-header-create .icon { border: 1.8px solid currentColor; border-radius: 8px; padding: 2px; }
+#btn-header-create .icon svg { width: 17px; height: 17px; }
+.notif-badge { top: 0; right: 0; background: #ff3040; }
+
+/* search sirf Chats/Communities me (feed/profile par nahi, reference jaisa) */
+.sidebar:has(#pane-updates:not([hidden])) .search-wrap,
+.sidebar:has(#pane-reels:not([hidden])) .search-wrap,
+.sidebar:has(#pane-you:not([hidden])) .search-wrap,
+.sidebar:has(#pane-updates:not([hidden])) #search-results,
+.sidebar:has(#pane-reels:not([hidden])) #search-results,
+.sidebar:has(#pane-you:not([hidden])) #search-results { display: none; }
+.search-wrap { padding: 6px 14px 10px; }
+.search-wrap input, .explore-search input {
+  height: 40px; border: 0; border-radius: 10px; background: var(--surface);
+  font-size: 15px; padding-left: 38px;
+}
+.search-icon { left: 26px; }
+.search-icon svg { width: 17px; height: 17px; }
+
+/* ---- bottom nav: sirf patle icons, active bhara hua ---- */
+.tab-bar {
+  border-top: 1px solid var(--hairline); background: var(--bg);
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+}
+.tab { font-size: 0; min-height: 50px; gap: 0; padding: 6px 2px; border-radius: 0; color: var(--ink); }
+.tab.active { background: transparent; color: var(--ink); }
+.tab-icon.icon svg { width: 27px; height: 27px; stroke-width: 1.7; }
+.tab.active .tab-icon.icon svg { fill: currentColor; stroke-width: 1.4; }
+.tab .avatar.mini { width: 28px; height: 28px; min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px; font-size: 13px; }
+.tab.active .avatar.mini { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ink); }
+.fab { bottom: calc(72px + env(safe-area-inset-bottom)); border-radius: 50%; width: 54px; height: 54px; }
+.tab-panes { padding-bottom: 76px; }
+
+/* ---- feed: story rings ---- */
+.status-rings { padding: 12px 10px 10px; gap: 4px; border-bottom: 1px solid var(--hairline); }
+.ring-item { width: 80px; gap: 5px; }
+.ring-item .avatar, .ring-item .status-avatar {
+  width: 64px; height: 64px; min-width: 64px; max-width: 64px;
+  min-height: 64px; max-height: 64px; font-size: 24px;
+}
+.status-avatar-wrap { width: 70px; height: 70px; }
+.ring-item .status-ring { padding: 3px; background: conic-gradient(from 210deg, #0b84e6, #35c4ff, #7b5cff, #0b84e6); }
+.ring-label { font-size: 12px; font-weight: 500; max-width: 80px; }
+.ring-sub { display: none; }
+.status-plus-badge { width: 22px; height: 22px; right: 2px; bottom: 2px; font-size: 16px; }
+.status-add-actions { padding: 10px 14px 2px; }
+.status-add-btn { border-radius: 10px; background: var(--surface); border-color: transparent; font-weight: 600; font-size: 13.5px; min-height: 40px; }
+.create-post-bar { padding: 8px 14px 0; }
+.create-post-btn { min-height: 42px; border-radius: 10px; font-size: 15px; }
+.feed-chips { padding: 10px 14px 6px; gap: 8px; }
+.feed-chip { min-height: 38px; border-radius: 10px; border-color: transparent; background: var(--surface); font-size: 14.5px; }
+.feed-chip.active { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+
+/* ---- post card: full-width media, kinare tak ---- */
+.post-card { padding: 0 0 14px; border-bottom: 1px solid var(--hairline); }
+.post-head { padding: 10px 12px 10px 14px; }
+.post-author { gap: 11px; min-height: 40px; }
+.post-author .avatar {
+  width: 38px; height: 38px; min-width: 38px; max-width: 38px;
+  min-height: 38px; max-height: 38px; font-size: 15px;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--blue);
+}
+.post-author .name-with-badge { font-size: 14.5px; font-weight: 700; }
+.post-author .chat-sub { font-size: 12.5px; }
+.post-media-wrap, .carousel-wrap { margin: 0; border-radius: 0; }
+.post-text-body { margin: 0; border-radius: 0; min-height: 190px; padding: 30px 22px; }
+.post-actions { padding: 6px 6px 0 8px; }
+.post-action { width: 42px; height: 42px; flex-basis: 42px; }
+.post-action .icon svg { width: 26px; height: 26px; stroke-width: 1.8; }
+.post-action.liked { color: #ff3040; }
+.post-likes { padding: 2px 14px 0; font-size: 14.5px; font-weight: 700; }
+.post-caption { padding: 4px 14px 0; font-size: 14.5px; }
+.post-view-comments { padding: 5px 14px 0; color: var(--muted); font-size: 14px; min-height: 28px; }
+.post-add-comment { display: none; }
+.post-time {
+  margin: 6px 0 0; padding: 0 14px; color: var(--muted);
+  font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase;
+}
+.follow-btn { border-radius: 8px; min-height: 34px; padding: 6px 14px; font-size: 14px; margin-top: 0; }
+
+/* ---- explore grid: bade-chhote tile, bina gap ---- */
+.explore-search { padding: 8px 14px 4px; }
+.explore-search input { padding-left: 16px; }
+.posts-grid { gap: 2px; }
+.explore-grid-inner { margin-top: 6px; }
+.grid-cell { border-radius: 0; }
+.grid-meta { display: none; }
+.grid-cell:active { opacity: .8; }
+
+/* ---- profile ---- */
+.overlay-head { border-bottom: 0; padding: 10px 8px 4px; }
+.overlay-title { font-size: 19px; font-weight: 800; text-align: left; }
+.profile-head { padding: 12px 16px 8px; gap: 22px; }
+.profile-head .avatar.big {
+  width: 86px; height: 86px; min-width: 86px; max-width: 86px;
+  min-height: 86px; max-height: 86px; font-size: 34px;
+}
+.profile-counts { justify-content: space-around; }
+.count-item { min-width: 58px; }
+.count-item strong { font-size: 17px; font-weight: 800; }
+.count-item span { font-size: 13.5px; color: var(--ink); }
+.profile-info { padding: 4px 16px 0; }
+.profile-name { font-size: 15px; font-weight: 700; }
+.profile-bio { font-size: 14.5px; }
+.profile-actions { padding: 14px 16px 6px; gap: 8px; flex-wrap: nowrap; }
+.profile-actions .btn {
+  flex: 1 1 0; min-width: 0; min-height: 36px; margin-top: 0;
+  border-radius: 9px; font-size: 14.5px; font-weight: 700; padding: 8px 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.profile-actions .btn.ghost, .edit-profile-btn {
+  background: var(--surface); color: var(--ink); width: auto;
+}
+.edit-profile-btn { width: 100%; min-height: 36px; border-radius: 9px; font-size: 14.5px; margin-top: 12px; }
+#pane-you .edit-profile-btn { margin: 12px 0 2px; }
+.profile-qr { padding: 10px 16px 0; }
+.profile-qr img { width: 112px; height: 112px; }
+.highlights-row { padding: 16px 16px 8px; gap: 18px; }
+.highlight-item { width: 68px; gap: 6px; }
+.highlight-circle { width: 60px; height: 60px; box-shadow: 0 0 0 1.5px var(--border); border: 0; padding: 3px; background: var(--bg); }
+.highlight-circle img { border-radius: 50%; }
+.highlight-title { font-size: 12px; font-weight: 500; max-width: 68px; }
+.profile-tabs {
+  padding: 8px 0 0; gap: 0; border-top: 1px solid var(--hairline);
+  margin-top: 10px;
+}
+.profile-tabs .feed-chip {
+  flex: 1; background: transparent; border: 0; border-radius: 0;
+  min-height: 46px; color: var(--muted); display: flex;
+  align-items: center; justify-content: center; gap: 6px;
+}
+.profile-tabs .feed-chip .icon svg { width: 25px; height: 25px; stroke-width: 1.7; }
+.profile-tabs .feed-chip.active { color: var(--ink); box-shadow: inset 0 -1.5px 0 var(--ink); }
+.profile-tabs .feed-chip.active .icon svg { fill: currentColor; }
+.profile-tab-label { display: none; }
+.you-grid-chips { padding: 8px 0 0; border-top: 1px solid var(--hairline); margin: 14px -16px 0; padding-left: 8px; padding-right: 8px; }
+.you-grid-chips .feed-chip { background: transparent; border: 0; border-radius: 0; color: var(--muted); min-height: 44px; font-size: 13.5px; }
+.you-grid-chips .feed-chip.active { color: var(--ink); background: transparent; box-shadow: inset 0 -1.5px 0 var(--ink); }
+#you-posts-grid { margin-top: 2px; }
+.you-head { padding: 14px 0 4px; }
+.you-head .avatar.big { width: 80px; height: 80px; min-width: 80px; max-width: 80px; min-height: 80px; max-height: 80px; font-size: 32px; }
+.you-name { font-size: 17px; font-weight: 800; }
+
+/* ---- DM list + chat ---- */
+.notes-row { border-bottom: 0; padding: 14px 12px 6px; }
+.chat-row { min-height: 72px; padding: 0 14px; }
+.chat-row .avatar {
+  width: 56px; height: 56px; min-width: 56px; max-width: 56px;
+  min-height: 56px; max-height: 56px; font-size: 21px;
+}
+.chat-row-main { border-bottom: 0; padding: 10px 0; }
+.chat-name { font-size: 15.5px; font-weight: 600; }
+.chat-sub { font-size: 13.5px; }
+.chat-time { font-size: 12.5px; }
+.chat-header { border-bottom: 1px solid var(--hairline); padding: 8px 6px; min-height: 58px; background: var(--bg); }
+.chat-header .avatar {
+  width: 40px; height: 40px; min-width: 40px; max-width: 40px;
+  min-height: 40px; max-height: 40px; font-size: 16px;
+}
+#chat-title { font-size: 16px; font-weight: 700; }
+.messages { padding: 16px 12px 10px; gap: 5px; background: var(--bg); }
+.msg { border-radius: 22px; padding: 9px 14px 7px; font-size: 15px; box-shadow: none; max-width: 74%; }
+.msg.me { background: var(--blue); color: #fff; border-bottom-right-radius: 22px; }
+.msg.me .meta { color: rgba(255,255,255,.82); }
+.msg.me .tick.read { color: #fff; }
+.msg.them { background: var(--bubble-them); border-bottom-left-radius: 22px; }
+.msg.system { border: 0; background: transparent; }
+.composer { background: var(--bg); padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); gap: 6px; }
+.composer input {
+  height: 46px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg); box-shadow: none; padding: 11px 16px;
+}
+html[data-theme="dark"] .composer input { background: var(--bg); }
+.composer-tool { background: transparent; box-shadow: none; color: var(--ink); flex-basis: 42px; width: 42px; min-width: 42px; height: 42px; min-height: 42px; }
+.composer-tool .icon svg { width: 26px; height: 26px; stroke-width: 1.8; }
+.composer .send-btn { flex-basis: 46px; width: 46px; min-width: 46px; max-width: 46px; height: 46px; min-height: 46px; max-height: 46px; }
+
+/* ---- Activity (notifications) ---- */
+.activity-sheet { border-radius: 20px 20px 0 0; }
+.activity-sheet h2 { font-size: 22px; font-weight: 800; }
+.activity-group-title { margin: 18px 2px 6px; font-size: 16px; font-weight: 800; }
+.notif-row { border-bottom: 0; padding: 9px 2px; min-height: 60px; cursor: pointer; border-radius: 12px; }
+.notif-row .avatar {
+  width: 46px; height: 46px; min-width: 46px; max-width: 46px;
+  min-height: 46px; max-height: 46px; font-size: 18px;
+}
+.notif-row .chat-row-main { padding: 2px 0; }
+.notif-text { font-size: 14.5px; }
+.notif-row .follow-btn { flex: 0 0 auto; min-width: 92px; }
+.notif-row.unread { background: transparent; }
+.notif-row.unread .notif-text { font-weight: 600; }
+
+/* ---- login / launch saaf ---- */
+.center-view { background: var(--bg); }
+.card { border: 0; box-shadow: none; padding: 24px 22px; }
+.card .logo-plate { max-width: 210px; }
+.card label { font-size: 13px; font-weight: 600; }
+.card input { background: var(--surface); border-color: var(--border); border-radius: 10px; height: 50px; }
+.card .btn.primary { border-radius: 10px; min-height: 48px; font-size: 15.5px; }
+.splash { background: var(--bg); }
+.splash-tagline { font-size: 14.5px; }
+
+/* sheets/comments saaf */
+.sheet { border-radius: 20px 20px 0 0; }
+.sheet h2 { font-size: 19px; font-weight: 800; }
+.comment-form input { background: var(--surface); border-color: transparent; }
+.switch-row { border-bottom-color: var(--hairline); }
+#pane-you .switch-row { background: transparent; border: 0; border-bottom: 1px solid var(--hairline); border-radius: 0; padding: 12px 2px; }
+.qr-card, .close-friends-card, .my-effects-card { background: transparent; border-color: var(--hairline); border-radius: 16px; }
+
+/* chhoti screen 320-380 */
+@media (max-width: 380px) {
+  .app-title { font-size: 24px; }
+  .header-actions .icon-btn { width: 38px; height: 38px; min-width: 38px; min-height: 38px; }
+  .header-actions .icon svg { width: 23px; height: 23px; }
+  #btn-calls-history { display: none; }
+  .ring-item { width: 72px; }
+  .ring-item .avatar, .ring-item .status-avatar { width: 58px; height: 58px; min-width: 58px; max-width: 58px; min-height: 58px; max-height: 58px; }
+  .profile-head { gap: 12px; padding-left: 14px; padding-right: 14px; }
+  .profile-head .avatar.big { width: 74px; height: 74px; min-width: 74px; max-width: 74px; min-height: 74px; max-height: 74px; }
+  .count-item { min-width: 50px; }
+  .chat-row .avatar { width: 50px; height: 50px; min-width: 50px; max-width: 50px; min-height: 50px; max-height: 50px; }
+  .msg { max-width: 80%; }
+  .notif-row .follow-btn { min-width: 82px; padding-left: 10px; padding-right: 10px; }
+}
+@media (min-width: 860px) {
+  .sidebar { max-width: 470px; flex-basis: 470px; }
+  .post-media-square, .carousel-track { max-height: 86dvh; }
+}

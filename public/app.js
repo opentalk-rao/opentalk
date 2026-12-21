@@ -2554,6 +2554,15 @@ function renderProfile(profile, posts) {
       await startDm(profile.username);
     });
     actions.appendChild(msg);
+  } else {
+    const edit = el('button', 'btn ghost small-btn edit-profile-btn', 'Edit Profile');
+    edit.type = 'button';
+    edit.addEventListener('click', () => {
+      $('profile-screen').hidden = true;
+      document.querySelector('[data-tab="you"]').click();
+      $('btn-edit-profile').click();
+    });
+    actions.appendChild(edit);
   }
   const share = el('button', 'btn ghost small-btn', 'Profile share karo');
   share.type = 'button';
@@ -2575,9 +2584,15 @@ function renderProfile(profile, posts) {
       .then((d) => renderHighlightsRow(hlRow, d.highlights, profile)).catch(() => {});
   }
   const tabs = el('div', 'feed-chips profile-tabs');
-  const postsTab = el('button', 'feed-chip active', 'Posts'); postsTab.type = 'button';
-  const reelsTab = el('button', 'feed-chip', 'Reels'); reelsTab.type = 'button';
-  const taggedTab = el('button', 'feed-chip', 'Tagged'); taggedTab.type = 'button';
+  const postsTab = el('button', 'feed-chip active'); postsTab.type = 'button';
+  postsTab.append(iconNode('grid'), el('span', 'profile-tab-label', 'Posts'));
+  postsTab.setAttribute('aria-label', 'Posts');
+  const reelsTab = el('button', 'feed-chip'); reelsTab.type = 'button';
+  reelsTab.append(iconNode('video'), el('span', 'profile-tab-label', 'Reels'));
+  reelsTab.setAttribute('aria-label', 'Reels');
+  const taggedTab = el('button', 'feed-chip'); taggedTab.type = 'button';
+  taggedTab.append(iconNode('user'), el('span', 'profile-tab-label', 'Tagged'));
+  taggedTab.setAttribute('aria-label', 'Tagged');
   tabs.append(postsTab, reelsTab, taggedTab);
   body.appendChild(tabs);
   const gridWrap = el('div', '');
@@ -2717,8 +2732,8 @@ function postCard(post) {
   authorBtn.type = 'button';
   authorBtn.appendChild(avatarNode(post.author.name, post.author.username, false, post.author.avatar, post.author));
   const authorText = el('span', 'chat-row-main');
-  authorText.appendChild(nameNode(post.author.name || `@${post.author.username}`, post.author));
-  authorText.appendChild(el('span', 'chat-sub', `@${post.author.username} · ${fmtRelative(post.createdAt)}`));
+  authorText.appendChild(nameNode(`@${post.author.username}`, post.author));
+  if (post.author.name) authorText.appendChild(el('span', 'chat-sub', post.author.name));
   authorBtn.appendChild(authorText);
   authorBtn.addEventListener('click', () => openProfile(post.author.username));
   head.appendChild(authorBtn);
@@ -2817,6 +2832,7 @@ function postCard(post) {
   addComment.type = 'button';
   addComment.addEventListener('click', () => openComments(post, true));
   card.appendChild(addComment);
+  card.appendChild(el('p', 'post-time', fmtRelative(post.createdAt)));
   return card;
 }
 function refreshPostCard(post) {
@@ -3114,6 +3130,18 @@ function closeCreatePost(opts = {}) {
   resetPostCompose();
 }
 $('btn-create-post').addEventListener('click', openCreatePost);
+$('btn-header-create').addEventListener('click', () => {
+  document.querySelector('[data-tab="updates"]').click();
+  openCreatePost();
+});
+$('btn-header-dm').addEventListener('click', () => {
+  document.querySelector('[data-tab="chats"]').click();
+});
+$('btn-edit-profile').addEventListener('click', () => {
+  const field = $('you-edit-name');
+  field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => field.focus({ preventScroll: true }), 350);
+});
 $('btn-close-create-post').addEventListener('click', closeCreatePost);
 $('create-post-backdrop').addEventListener('click', (e) => {
   if (e.target === $('create-post-backdrop')) closeCreatePost();
@@ -3262,9 +3290,25 @@ $('btn-notifications').addEventListener('click', async () => {
     list.appendChild(el('p', 'empty muted', 'Notifications nahi aayi. Dobara try karo.'));
     return;
   }
+  const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const todayStart = startOfDay(Date.now());
+  const groupOf = (ts) => {
+    const t = startOfDay(ts);
+    if (t >= todayStart) return 'Aaj';
+    if (t >= todayStart - 86400000) return 'Kal';
+    if (t >= todayStart - 6 * 86400000) return 'Is hafte';
+    return 'Pehle';
+  };
+  let lastGroup = '';
   for (const n of data.notifications) {
-    const row = el('button', `notif-row${n.read ? '' : ' unread'}`);
-    row.type = 'button';
+    const group = groupOf(n.createdAt);
+    if (group !== lastGroup) {
+      lastGroup = group;
+      list.appendChild(el('h3', 'activity-group-title', group));
+    }
+    const row = el('div', `notif-row${n.read ? '' : ' unread'}`);
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
     row.appendChild(avatarNode(
       n.actor ? n.actor.name : null, n.actor ? n.actor.username : null,
       false, n.actor ? n.actor.avatar : null, n.actor));
@@ -3277,10 +3321,17 @@ $('btn-notifications').addEventListener('click', async () => {
     main.appendChild(notifLine);
     main.appendChild(el('span', 'chat-sub', fmtRelative(n.createdAt)));
     row.appendChild(main);
-    row.addEventListener('click', () => {
+    if (n.type === 'follow' && n.actor && state.me && n.actor.username !== state.me.username) {
+      row.appendChild(followButton({ username: n.actor.username, isFollowing: false }));
+    }
+    const openNotif = () => {
       $('notif-backdrop').hidden = true;
       if (n.postId) openPost(n.postId);
       else if (n.actor) openProfile(n.actor.username);
+    };
+    row.addEventListener('click', openNotif);
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNotif(); }
     });
     list.appendChild(row);
   }

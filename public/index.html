@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221m">
+<link rel="stylesheet" href="/style.css?v=20261221n">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -70,8 +70,10 @@
       <header class="app-header">
         <span class="app-title">OpenTalk</span>
         <div class="header-actions">
+          <button id="btn-header-create" class="icon-btn" aria-label="Nayi post banao" title="Nayi post"><span class="icon" data-icon="plus"></span></button>
+          <button id="btn-notifications" class="icon-btn bell-btn" aria-label="Activity"><span class="icon" data-icon="heart"></span><span id="notif-badge" class="notif-badge" hidden></span></button>
+          <button id="btn-header-dm" class="icon-btn" aria-label="Messages" title="Messages"><span class="icon" data-icon="send"></span></button>
           <button id="btn-calls-history" class="icon-btn" aria-label="Call history" title="Calls"><span class="icon" data-icon="phone"></span></button>
-          <button id="btn-notifications" class="icon-btn bell-btn" aria-label="Notifications"><span class="icon" data-icon="bell"></span><span id="notif-badge" class="notif-badge" hidden></span></button>
           <button id="btn-menu" class="icon-btn" aria-label="Menu"><span class="icon" data-icon="menu"></span></button>
           <div id="menu-dropdown" class="dropdown" hidden>
             <button id="menu-dark"><span class="icon" data-icon="moon"></span>Dark mode</button>
@@ -219,6 +221,7 @@
             </div>
           </div>
           <div id="you-counts" class="profile-counts"></div>
+          <button id="btn-edit-profile" class="btn ghost block edit-profile-btn" type="button">Edit Profile</button>
           <div id="you-highlights" class="highlights-row" aria-label="Mere highlights"></div>
           <section id="my-effects-card" class="my-effects-card" aria-label="Mere special effects">
             <h3>Mere effects</h3>
@@ -493,8 +496,8 @@
 
 <!-- Notifications -->
 <div id="notif-backdrop" class="sheet-backdrop" hidden>
-  <div class="sheet sheet-tall">
-    <h2>Notifications</h2>
+  <div class="sheet sheet-tall activity-sheet">
+    <h2>Activity</h2>
     <div id="notif-list" class="notif-list"></div>
     <p id="notif-empty" class="empty muted" hidden>Abhi koi notification nahi hai.</p>
     <button id="btn-close-notif" class="btn ghost block" type="button">Band karo</button>
@@ -613,6 +616,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221m"></script>
+<script src="/app.js?v=20261221n"></script>
 </body>
 </html>
