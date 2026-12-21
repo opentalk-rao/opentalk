@@ -4165,6 +4165,9 @@ function youtubeShortView(row) {
     title: row.title || '',
     channelName: row.channel_name || '',
     channelHandle: row.channel_handle || '',
+    channelUrl: row.channel_handle
+      ? `https://www.youtube.com/@${String(row.channel_handle).replace(/^@/, '')}`
+      : (row.channel_id ? `https://www.youtube.com/channel/${row.channel_id}` : ''),
     sortOrder: row.sort_order,
     source: row.source || 'manual',
     category: normalizeYtCategory(row.category),
@@ -4597,6 +4600,8 @@ function instagramEmbedView(row) {
     title: row.title || '',
     accountName: row.account_name || '',
     accountHandle: row.account_handle || '',
+    profileUrl: row.account_handle
+      ? `https://www.instagram.com/${String(row.account_handle).replace(/^@/, '')}/` : '',
     sortOrder: row.sort_order,
   };
 }
