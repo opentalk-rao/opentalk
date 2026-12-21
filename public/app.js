@@ -421,6 +421,10 @@ const GOOGLE_ERROR_MESSAGES = {
 // login ke baad wahi video par wapas aate hain.
 function currentGuestContext(action) {
   const mode = state.reelsMode === 'instagram' ? 'instagram' : 'youtube';
+  if (mode === 'youtube' && state.ytView === 'watch' && state.ytWatchVideo) {
+    return { action: action || 'login', mode, view: 'watch',
+      videoId: state.ytWatchVideo.videoId };
+  }
   const feed = $(mode === 'instagram' ? 'ig-feed' : 'yt-shorts-feed');
   const items = feed ? [...feed.querySelectorAll('.reel-item')] : [];
   const item = items.find((x) => x.dataset.playing === '1')
@@ -468,6 +472,10 @@ async function restoreGuestReturn() {
   state.guestReturn = null;
   showReelsPane(false);
   setReelsMode(ret.mode, false);
+  if (ret.mode === 'youtube' && ret.view === 'watch' && ret.videoId) {
+    await openYtWatch({ videoId: ret.videoId });
+    return true;
+  }
   const feed = $(ret.mode === 'instagram' ? 'ig-feed' : 'yt-shorts-feed');
   let item = null;
   const findItem = () => [...feed.querySelectorAll('.reel-item')].find((x) =>
@@ -2415,6 +2423,10 @@ function rememberQrUserFromUrl() {
   const shortId = params.get('shorts');
   if (shortId && /^[A-Za-z0-9_-]{5,20}$/.test(shortId)) {
     sessionStorage.setItem('ot-pending-short', shortId);
+  }
+  const watchId = params.get('watch');
+  if (watchId && /^[A-Za-z0-9_-]{11}$/.test(watchId)) {
+    sessionStorage.setItem('ot-pending-watch', watchId);
   }
 }
 async function openPendingQrUser() {
@@ -5149,6 +5161,9 @@ state.ytSearchQuery = '';
 state.ytSearchSuggestions = [];
 state.ytSearchTimer = null;
 state.ytObserver = null;
+state.ytView = 'home'; // 'home' | 'shorts' | 'watch' | 'channel' | 'search'
+state.ytHomeCategory = 'mix';
+state.ytWatchVideo = null;
 
 function pauseAllReels() {
   document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
@@ -5164,9 +5179,13 @@ function unloadYtShorts(exceptItem) {
   });
 }
 async function loadReels() {
-  // Reels tab me sirf YouTube Shorts / Instagram embed chalte hain.
+  // Reels tab: YouTube wali poori jagah (home/Shorts/watch/channel/
+  // search) ya Instagram embed — sab OpenTalk ke andar.
   if (state.reelsMode === 'instagram') return loadIgEmbeds();
-  return loadYtShorts();
+  if (state.ytView === 'shorts') return loadYtShorts();
+  if (['watch', 'channel', 'search'].includes(state.ytView)
+      && $('yt-home').children.length) return undefined;
+  return loadYtHome();
 }
 
 // Shorts search: title/channel/category se, guest bhi khoj sakta hai.
@@ -5178,7 +5197,8 @@ function renderShortsSearchSuggestions(box, suggestions) {
     chip.addEventListener('click', () => {
       $('shorts-search-input').value = s.id;
       $('shorts-search-bar').hidden = false;
-      runShortsSearch();
+      state.ytSearchQuery = s.id;
+      openYtSearch(s.id);
     });
     box.appendChild(chip);
   }
@@ -5193,7 +5213,8 @@ function clearShortsSearch(reload = true) {
   state.ytSearchQuery = '';
   $('shorts-search-input').value = '';
   $('btn-shorts-search-clear').hidden = true;
-  if (reload && state.reelsMode === 'youtube') loadYtShorts();
+  $('shorts-search-bar').hidden = true;
+  if (reload && state.reelsMode === 'youtube') setYtView('home');
 }
 function runShortsSearch() {
   const q = $('shorts-search-input').value.trim().slice(0, 80);
@@ -5201,7 +5222,7 @@ function runShortsSearch() {
   if (!q) { clearShortsSearch(); return; }
   if (q.length < 2) { showToast('Kam se kam 2 akshar likho.'); return; }
   state.ytSearchQuery = q;
-  loadYtShorts();
+  openYtSearch(q);
 }
 $('btn-shorts-search').addEventListener('click', openShortsSearch);
 $('shorts-search-form').addEventListener('submit', (e) => {
@@ -5249,7 +5270,9 @@ function setReelsMode(mode, load = true) {
   }
   document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
   $('reel-feed').hidden = true;
-  $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube';
+  $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube' || state.ytView !== 'shorts';
+  $('yt-home').hidden = state.reelsMode !== 'youtube' || state.ytView === 'shorts';
+  $('yt-subnav').hidden = state.reelsMode !== 'youtube';
   $('ig-feed').hidden = state.reelsMode !== 'instagram';
   $('btn-shorts-search').hidden = state.reelsMode !== 'youtube';
   if (state.reelsMode !== 'youtube') $('shorts-search-bar').hidden = true;
@@ -5261,6 +5284,8 @@ $('reels-mode-youtube').addEventListener('click', () => setReelsMode('youtube'))
 $('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagram'));
 
 async function loadYtShorts() {
+  state.ytView = 'shorts';
+  syncYtViewUi();
   const pendingShort = sessionStorage.getItem('ot-pending-short');
   if (pendingShort && !state.ytSearchQuery) {
     sessionStorage.removeItem('ot-pending-short');
@@ -5399,7 +5424,7 @@ function embedCreatorBar({ handle, name, url, actionLabel, title,
     initials(name, clean.replace(/^@/, '')));
   if (onCreator) {
     avatar.type = 'button';
-    avatar.setAttribute('aria-label', `${displayHandle || name} ki Shorts OpenTalk me dekho`);
+    avatar.setAttribute('aria-label', `${displayHandle || name} ka channel OpenTalk me dekho`);
     avatar.addEventListener('click', onCreator);
   } else {
     avatar.setAttribute('aria-hidden', 'true');
@@ -5410,7 +5435,7 @@ function embedCreatorBar({ handle, name, url, actionLabel, title,
     // Shorts kholta hai — YouTube app/site par redirect kabhi nahi.
     const idBtn = el('button', 'embed-creator-id', displayHandle || name);
     idBtn.type = 'button';
-    idBtn.setAttribute('aria-label', `${displayHandle || name} ki Shorts OpenTalk me dekho`);
+    idBtn.setAttribute('aria-label', `${displayHandle || name} ka channel OpenTalk me dekho`);
     idBtn.addEventListener('click', onCreator);
     row.appendChild(idBtn);
     const action = el('button', 'embed-subscribe-btn', actionText || actionLabel);
@@ -5482,15 +5507,7 @@ function ytShortNode(short) {
     handle: short.channelHandle, name: short.channelName, url: '',
     actionLabel: 'Subscribe', title: short.title,
     actionText: subKey && readSubs().includes(subKey) ? 'Subscribed' : 'Subscribe',
-    onCreator: () => {
-      const q = String(short.channelHandle || short.channelName || '')
-        .replace(/^@/, '').trim();
-      if (!q) return;
-      $('shorts-search-input').value = q;
-      $('shorts-search-bar').hidden = false;
-      runShortsSearch();
-      showToast(`${short.channelHandle || short.channelName} ki Shorts OpenTalk me`);
-    },
+    onCreator: () => openYtChannel(short),
     onAction: (btn) => {
       if (!subKey) return;
       const subs = readSubs();
@@ -5534,6 +5551,385 @@ function ytShortNode(short) {
   return item;
 }
 
+
+
+// ---------------------------------------------------------------- YouTube home/watch/channel/search
+// Poori YouTube-jaisi jagah OpenTalk ke andar: home par lambi video +
+// Shorts kataar, tap par andar hi original YouTube player, channel page
+// aur search bhi andar. youtube.com iframe me nahi dal sakte (YouTube
+// rokta hai), isliye ye apni jagah hai — nakli YouTube nahi, video
+// YouTube se aati hain aur official player me chalti hain.
+function syncYtViewUi() {
+  const yt = state.reelsMode === 'youtube';
+  $('yt-home').hidden = !yt || state.ytView === 'shorts';
+  $('yt-shorts-feed').hidden = !yt || state.ytView !== 'shorts';
+  $('yt-subnav').hidden = !yt;
+  for (const v of ['home', 'shorts']) {
+    const btn = $(`yt-view-${v}`);
+    const active = state.ytView === v
+      || (v === 'home' && ['watch', 'channel', 'search'].includes(state.ytView));
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  }
+  if (state.ytView !== 'shorts') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
+  if (state.ytView !== 'watch') {
+    const frame = document.querySelector('#yt-home .yt-watch-iframe');
+    if (frame) frame.removeAttribute('src');
+  }
+}
+function setYtView(view) {
+  state.ytView = view;
+  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
+  syncYtViewUi();
+  if (view === 'home') loadYtHome();
+  else if (view === 'shorts') loadYtShorts();
+}
+$('yt-view-home').addEventListener('click', () => setYtView('home'));
+$('yt-view-shorts').addEventListener('click', () => setYtView('shorts'));
+function ytTimeAgo(publishedAt) {
+  const pub = Number(publishedAt) || 0;
+  if (!pub) return '';
+  const mins = Math.max(1, Math.round((Date.now() - pub) / 60000));
+  if (mins < 60) return `${mins} minute pehle`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} ghante pehle`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days} din pehle`;
+  const months = Math.round(days / 30);
+  if (months < 12) return `${months} mahine pehle`;
+  return `${Math.round(months / 12)} saal pehle`;
+}
+function ytSubKey(video) {
+  return String(video.channelHandle || video.channelId || video.channelName || '')
+    .toLowerCase();
+}
+function ytReadSubs() {
+  try { return JSON.parse(localStorage.getItem('opentalk-yt-subs') || '[]'); }
+  catch { return []; }
+}
+function ytSubscribeBtn(video) {
+  const key = ytSubKey(video);
+  const btn = el('button', 'yt-subscribe-btn',
+    key && ytReadSubs().includes(key) ? 'Subscribed' : 'Subscribe');
+  btn.type = 'button';
+  btn.addEventListener('click', () => {
+    if (!key) return;
+    const subs = ytReadSubs();
+    const at = subs.indexOf(key);
+    if (at >= 0) subs.splice(at, 1); else subs.push(key);
+    try { localStorage.setItem('opentalk-yt-subs', JSON.stringify(subs)); } catch { /* ignore */ }
+    btn.textContent = at >= 0 ? 'Subscribe' : 'Subscribed';
+    showToast(at >= 0 ? 'Subscribe hata diya.' : 'Subscribe ho gaya — OpenTalk me hi rahega.');
+  });
+  return btn;
+}
+function ytChannelBtn(video, className) {
+  const btn = el('button', className,
+    video.channelHandle || video.channelName || 'Channel');
+  btn.type = 'button';
+  btn.addEventListener('click', (e) => { e.stopPropagation(); openYtChannel(video); });
+  return btn;
+}
+function ytLongCard(video) {
+  const card = el('article', 'yt-long-card');
+  const thumbBtn = el('button', 'yt-long-thumb-btn');
+  thumbBtn.type = 'button';
+  thumbBtn.setAttribute('aria-label', `${video.title} OpenTalk me dekho`);
+  const img = document.createElement('img');
+  img.className = 'yt-long-thumb';
+  img.src = video.thumbnailUrl;
+  img.alt = video.title || 'YouTube video';
+  img.loading = 'lazy';
+  thumbBtn.appendChild(img);
+  thumbBtn.addEventListener('click', () => openYtWatch(video));
+  card.appendChild(thumbBtn);
+  const meta = el('div', 'yt-long-meta');
+  const avatar = el('button', 'yt-channel-avatar',
+    initials(video.channelName, String(video.channelHandle || '').replace(/^@/, '')));
+  avatar.type = 'button';
+  avatar.setAttribute('aria-label', `${video.channelName} ka channel OpenTalk me dekho`);
+  avatar.addEventListener('click', () => openYtChannel(video));
+  const texts = el('div', 'yt-long-texts');
+  const title = el('button', 'yt-long-title', video.title || 'YouTube video');
+  title.type = 'button';
+  title.addEventListener('click', () => openYtWatch(video));
+  const sub = el('div', 'yt-long-sub');
+  sub.appendChild(ytChannelBtn(video, 'yt-channel-name'));
+  const when = ytTimeAgo(video.publishedAt);
+  if (when) sub.appendChild(el('span', '', ` • ${when}`));
+  texts.append(title, sub);
+  meta.append(avatar, texts);
+  card.appendChild(meta);
+  return card;
+}
+function ytShortShelfCard(video) {
+  const card = el('button', 'yt-shelf-card');
+  card.type = 'button';
+  const img = document.createElement('img');
+  img.className = 'yt-shelf-thumb';
+  img.src = video.thumbnailUrl;
+  img.alt = video.title || 'YouTube Short';
+  img.loading = 'lazy';
+  card.append(img, el('span', 'yt-shelf-title', video.title || 'Short'));
+  card.addEventListener('click', () => {
+    state.ytSearchQuery = video.videoId;
+    $('shorts-search-input').value = video.videoId;
+    setYtView('shorts');
+  });
+  return card;
+}
+function ytShortsShelf(videos, heading = '📱 Shorts') {
+  const wrap = el('section', 'yt-shorts-shelf');
+  const head = el('div', 'yt-shelf-head');
+  head.appendChild(el('h3', '', heading));
+  const all = el('button', 'yt-shelf-all', 'Sab Shorts ›');
+  all.type = 'button';
+  all.addEventListener('click', () => {
+    state.ytSearchQuery = '';
+    $('shorts-search-input').value = '';
+    setYtView('shorts');
+  });
+  head.appendChild(all);
+  const row = el('div', 'yt-shelf-row');
+  for (const v of videos) row.appendChild(ytShortShelfCard(v));
+  wrap.append(head, row);
+  return wrap;
+}
+async function loadYtHome() {
+  state.ytView = 'home';
+  syncYtViewUi();
+  const pendingWatch = sessionStorage.getItem('ot-pending-watch');
+  if (pendingWatch) {
+    sessionStorage.removeItem('ot-pending-watch');
+    history.replaceState(null, '', location.pathname);
+    return openYtWatch({ videoId: pendingWatch });
+  }
+  const home = $('yt-home');
+  home.textContent = '';
+  home.appendChild(skeletonFeed());
+  try {
+    const data = await api(`/api/youtube-home?category=${encodeURIComponent(state.ytHomeCategory)}`);
+    renderYtHome(data);
+  } catch (e) {
+    home.textContent = '';
+    const box = el('div', 'yt-home-empty');
+    box.append(el('p', '', e.message), el('p', 'muted', 'Thodi der baad phir koshish karo.'));
+    home.appendChild(box);
+  }
+  return undefined;
+}
+function renderYtHome(data) {
+  const home = $('yt-home');
+  home.textContent = '';
+  home.scrollTop = 0;
+  const head = el('div', 'yt-home-head');
+  head.appendChild(el('h2', 'yt-home-title', '▶ YouTube — OpenTalk ke andar'));
+  head.appendChild(el('p', 'yt-home-note',
+    'Shorts aur lambi video, sab yahi chalengi. Video YouTube se aati hain, '
+    + 'official player me chalti hain — Chrome ya YouTube app par nahi bhejegi.'));
+  home.appendChild(head);
+  const chips = el('div', 'yt-chips');
+  for (const c of data.categories || []) {
+    const chip = el('button', 'yt-chip' + (c.id === data.category ? ' active' : ''),
+      c.id === 'mix' ? 'Sab' : c.label.replace(/^\S+\s/, ''));
+    chip.type = 'button';
+    chip.addEventListener('click', () => {
+      state.ytHomeCategory = c.id;
+      loadYtHome();
+    });
+    chips.appendChild(chip);
+  }
+  home.appendChild(chips);
+  if (!data.items || !data.items.length) {
+    const box = el('div', 'yt-home-empty');
+    box.append(el('p', '', 'Abhi is category me koi video nahi hai.'),
+      el('p', 'muted', 'Taaza video khud aati rahengi.'));
+    home.appendChild(box);
+    return;
+  }
+  for (const item of data.items) {
+    if (item.type === 'long') home.appendChild(ytLongCard(item.video));
+    else if (item.type === 'shorts' && item.videos.length) {
+      home.appendChild(ytShortsShelf(item.videos));
+    }
+  }
+}
+async function openYtWatch(video) {
+  state.ytView = 'watch';
+  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
+  syncYtViewUi();
+  const home = $('yt-home');
+  home.textContent = '';
+  home.appendChild(skeletonFeed());
+  try {
+    const data = await api(`/api/youtube-watch/${encodeURIComponent(video.videoId)}`);
+    const full = { ...data.video };
+    if (video.title && full.source === 'link') Object.assign(full, video);
+    state.ytWatchVideo = full;
+    renderYtWatch(full, data.related || { longs: [], shorts: [] });
+  } catch (e) {
+    home.textContent = '';
+    const box = el('div', 'yt-home-empty');
+    box.append(el('p', '', e.message));
+    const back = el('button', 'btn ghost', '‹ Home');
+    back.type = 'button';
+    back.addEventListener('click', () => setYtView('home'));
+    box.appendChild(back);
+    home.appendChild(box);
+  }
+}
+function renderYtWatch(video, related) {
+  const home = $('yt-home');
+  home.textContent = '';
+  home.scrollTop = 0;
+  const back = el('button', 'yt-back-btn', '‹ Home');
+  back.type = 'button';
+  back.addEventListener('click', () => setYtView('home'));
+  home.appendChild(back);
+  const playerWrap = el('div', 'yt-watch-player');
+  const frame = document.createElement('iframe');
+  frame.className = 'yt-watch-iframe';
+  frame.title = video.title || 'YouTube video';
+  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  const params = new URLSearchParams({
+    autoplay: '1', playsinline: '1', controls: '1', rel: '0',
+  });
+  frame.src = `${video.embedUrl}?${params.toString()}`;
+  playerWrap.appendChild(frame);
+  home.appendChild(playerWrap);
+  home.appendChild(el('h2', 'yt-watch-title', video.title || 'YouTube video'));
+  const when = ytTimeAgo(video.publishedAt);
+  if (when) home.appendChild(el('p', 'yt-watch-when', when));
+  const chanRow = el('div', 'yt-watch-channel');
+  const avatar = el('button', 'yt-channel-avatar',
+    initials(video.channelName, String(video.channelHandle || '').replace(/^@/, '')));
+  avatar.type = 'button';
+  avatar.addEventListener('click', () => openYtChannel(video));
+  chanRow.append(avatar, ytChannelBtn(video, 'yt-channel-name'), ytSubscribeBtn(video));
+  home.appendChild(chanRow);
+  const actions = el('div', 'yt-watch-actions');
+  for (const [action, label] of [['like', '👍 Like'], ['comment', '💬 Comment'],
+    ['save', '🔖 Save'], ['share', '↗ Share']]) {
+    const btn = el('button', 'yt-action-chip', label);
+    btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      if (requireLoginFor(action, { mode: 'youtube', view: 'watch', videoId: video.videoId })) return;
+      if (action === 'share') {
+        const url = `${location.origin}/?watch=${encodeURIComponent(video.videoId)}`;
+        try {
+          if (navigator.share) await navigator.share({ title: video.title, url });
+          else { await navigator.clipboard.writeText(url); showToast('OpenTalk link copy ho gaya.'); }
+        } catch { /* share band kiya */ }
+        return;
+      }
+      showToast('Ye official player me chalta hai — like/comment wahi hoga.');
+    });
+    actions.appendChild(btn);
+  }
+  home.appendChild(actions);
+  if (related.shorts && related.shorts.length) {
+    home.appendChild(ytShortsShelf(related.shorts));
+  }
+  if (related.longs && related.longs.length) {
+    home.appendChild(el('h3', 'yt-related-head', 'Aur video'));
+    for (const v of related.longs) home.appendChild(ytLongCard(v));
+  }
+}
+async function openYtChannel(video) {
+  state.ytView = 'channel';
+  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
+  syncYtViewUi();
+  const home = $('yt-home');
+  home.textContent = '';
+  home.appendChild(skeletonFeed());
+  const params = new URLSearchParams();
+  if (video.channelId) params.set('channelId', video.channelId);
+  else if (video.channelHandle) params.set('handle', video.channelHandle);
+  else params.set('name', video.channelName || '');
+  try {
+    const data = await api(`/api/youtube-channel?${params.toString()}`);
+    renderYtChannel(data);
+  } catch (e) {
+    home.textContent = '';
+    const box = el('div', 'yt-home-empty');
+    box.append(el('p', '', e.message),
+      el('p', 'muted', 'Search me channel ka naam likhkar bhi khoj sakte ho.'));
+    const back = el('button', 'btn ghost', '‹ Home');
+    back.type = 'button';
+    back.addEventListener('click', () => setYtView('home'));
+    box.appendChild(back);
+    home.appendChild(box);
+  }
+}
+function renderYtChannel(data) {
+  const home = $('yt-home');
+  home.textContent = '';
+  home.scrollTop = 0;
+  const back = el('button', 'yt-back-btn', '‹ Home');
+  back.type = 'button';
+  back.addEventListener('click', () => setYtView('home'));
+  home.appendChild(back);
+  const ch = data.channel;
+  const head = el('div', 'yt-channel-head');
+  head.appendChild(el('div', 'yt-channel-avatar big',
+    initials(ch.name, String(ch.handle || '').replace(/^@/, ''))));
+  head.appendChild(el('h2', 'yt-channel-title', ch.name || ch.handle));
+  if (ch.handle) head.appendChild(el('p', 'muted', ch.handle));
+  head.appendChild(ytSubscribeBtn({
+    channelHandle: ch.handle, channelId: ch.channelId, channelName: ch.name,
+  }));
+  home.appendChild(head);
+  if (data.shorts && data.shorts.length) {
+    home.appendChild(ytShortsShelf(data.shorts, '📱 Is channel ki Shorts'));
+  }
+  if (data.longs && data.longs.length) {
+    home.appendChild(el('h3', 'yt-related-head', '🎬 Lambi video'));
+    for (const v of data.longs) home.appendChild(ytLongCard(v));
+  }
+  if (!(data.shorts || []).length && !(data.longs || []).length) {
+    home.appendChild(el('p', 'muted', 'Abhi is channel ki video pool me nahi hain.'));
+  }
+}
+async function openYtSearch(q) {
+  state.ytView = 'search';
+  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
+  syncYtViewUi();
+  const home = $('yt-home');
+  home.textContent = '';
+  home.appendChild(skeletonFeed());
+  try {
+    const data = await api(`/api/youtube-search?q=${encodeURIComponent(q)}`);
+    renderYtSearch(data);
+  } catch (e) {
+    home.textContent = '';
+    const box = el('div', 'yt-home-empty');
+    box.append(el('p', '', e.message));
+    home.appendChild(box);
+  }
+}
+function renderYtSearch(data) {
+  const home = $('yt-home');
+  home.textContent = '';
+  home.scrollTop = 0;
+  home.appendChild(el('h2', 'yt-search-title', `“${data.query}” ke nateeje`));
+  if (data.scopeNote) home.appendChild(el('p', 'yt-home-note', data.scopeNote));
+  if (!data.videos || !data.videos.length) {
+    const box = el('div', 'yt-home-empty');
+    box.append(el('p', '', 'Koi video nahi mili.'),
+      el('p', 'muted', 'Doosra shabd likho, ya sujhav chuno:'));
+    const sugg = el('div', 'shorts-search-suggestions');
+    renderShortsSearchSuggestions(sugg, data.suggestions);
+    box.appendChild(sugg);
+    home.appendChild(box);
+    return;
+  }
+  if (data.shorts && data.shorts.length) {
+    home.appendChild(ytShortsShelf(data.shorts));
+  }
+  for (const v of data.longs || []) home.appendChild(ytLongCard(v));
+}
 
 // ---------------------------------------------------------------- Instagram embeds
 // Sirf Instagram ka official embed dikhta hai — download/copy nahi,
@@ -5868,6 +6264,8 @@ async function openReelById(id) {
   }
   $('yt-shorts-feed').hidden = true;
   $('yt-shorts-empty').hidden = true;
+  $('yt-home').hidden = true;
+  $('yt-subnav').hidden = true;
   $('ig-feed').hidden = true;
   $('ig-empty').hidden = true;
   $('reel-feed').hidden = false;

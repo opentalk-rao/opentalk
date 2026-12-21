@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222o">
+<link rel="stylesheet" href="/style.css?v=20261222p">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -178,22 +178,27 @@
 
         <div id="pane-reels" class="pane pane-reels" hidden>
           <div class="reels-topbar">
-            <div class="reels-switch" role="tablist" aria-label="YouTube Shorts ya Instagram">
-              <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube Shorts</button>
+            <div class="reels-switch" role="tablist" aria-label="YouTube ya Instagram">
+              <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube</button>
               <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
             </div>
             <span class="reels-topbar-spacer"></span>
-            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Shorts khojo"><span class="icon" data-icon="search"></span></button>
+            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="YouTube khojo"><span class="icon" data-icon="search"></span></button>
             <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Login karo</button>
           </div>
           <div id="shorts-search-bar" class="shorts-search-bar" hidden>
             <form id="shorts-search-form" class="shorts-search-form">
-              <input id="shorts-search-input" type="search" maxlength="80" placeholder="Shorts khojo — title, channel ya category" aria-label="Shorts khojo" autocomplete="off">
+              <input id="shorts-search-input" type="search" maxlength="80" placeholder="YouTube khojo — title, channel ya category" aria-label="YouTube khojo" autocomplete="off">
               <button id="btn-shorts-search-clear" class="shorts-search-clear" type="button" aria-label="Search saaf karo" hidden>✕</button>
               <button class="shorts-search-go" type="submit">Khojo</button>
             </form>
             <div id="shorts-search-suggestions" class="shorts-search-suggestions"></div>
           </div>
+          <div id="yt-subnav" class="yt-subnav" role="tablist" aria-label="YouTube hisse">
+            <button id="yt-view-home" class="yt-subnav-btn active" type="button" role="tab" aria-selected="true">🏠 Home</button>
+            <button id="yt-view-shorts" class="yt-subnav-btn" type="button" role="tab" aria-selected="false">📱 Shorts</button>
+          </div>
+          <div id="yt-home" class="yt-home"></div>
           <div id="reel-feed" class="reel-feed" hidden></div>
           <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed"></div>
           <div id="yt-shorts-empty" class="reels-empty" hidden>
@@ -668,6 +673,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222o"></script>
+<script src="/app.js?v=20261222p"></script>
 </body>
 </html>
