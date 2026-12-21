@@ -1136,6 +1136,11 @@ const writeLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, max: limiterMax(600), standardHeaders: true, legacyHeaders: false,
   message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
 });
+// Guest (bina login) sirf public Shorts/Instagram list dekh sakta hai.
+const guestFeedLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: limiterMax(300), standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
+});
 
 app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
 app.get('/api/site-status', (req, res) => {
@@ -4314,9 +4319,10 @@ function shuffledYouTubeShorts() {
   return rows.slice(0, 200).map(youtubeShortView);
 }
 
-app.get('/api/youtube-shorts', requireAuth, requireProfile, async (req, res) => {
+app.get('/api/youtube-shorts', guestFeedLimiter, async (req, res) => {
   await refreshYouTubeAutoFeed(false).catch(() => {});
-  res.json({ ok: true, shorts: shuffledYouTubeShorts(), autoEnabled: youtubeAutoEnabled() });
+  res.json({ ok: true, guest: !userFromRequest(req),
+    shorts: shuffledYouTubeShorts(), autoEnabled: youtubeAutoEnabled() });
 });
 app.get('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   ensureYouTubeColumns();
@@ -4480,8 +4486,8 @@ function listInstagramEmbeds() {
     'SELECT * FROM instagram_embeds ORDER BY sort_order ASC, id ASC LIMIT 200'
   ).all().map(instagramEmbedView);
 }
-app.get('/api/instagram-embeds', requireAuth, requireProfile, (req, res) => {
-  res.json({ ok: true, embeds: listInstagramEmbeds() });
+app.get('/api/instagram-embeds', guestFeedLimiter, (req, res) => {
+  res.json({ ok: true, guest: !userFromRequest(req), embeds: listInstagramEmbeds() });
 });
 app.get('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) => {
   res.json({ ok: true, embeds: listInstagramEmbeds() });
