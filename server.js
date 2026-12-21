@@ -677,7 +677,13 @@ function servePage(file) {
 }
 app.get('/privacy', servePage('privacy.html'));
 app.get('/terms', servePage('terms.html'));
-app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: IS_PROD ? '1h' : 0 }));
+app.use(express.static(path.join(__dirname, 'public'), {
+  index: 'index.html',
+  maxAge: IS_PROD ? '1h' : 0,
+  setHeaders(res, filePath) {
+    if (/\.(html|css|js)$/.test(filePath)) res.setHeader('Cache-Control', 'no-cache');
+  },
+}));
 app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ye rasta nahi mila.' }));
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 // eslint-disable-next-line no-unused-vars
