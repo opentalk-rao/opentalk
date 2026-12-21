@@ -40,6 +40,8 @@ const BREVO_SETUP_CODE_HASH = '1000e50dae3d81aa78252211cffbd53019dc7523262c2f41c
 // DB layer alag rakha hai taaki baad me Postgres par jaana aasan ho.
 // Render free disk ephemeral hai: restart par SQLite file ud sakti hai.
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+const STATUS_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'status-media');
+fs.mkdirSync(STATUS_MEDIA_DIR, { recursive: true });
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
@@ -104,9 +106,20 @@ CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id);
 CREATE TABLE IF NOT EXISTS statuses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  body TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'text' CHECK (type IN ('text','image','video')),
+  media_mime TEXT,
+  media_path TEXT,
+  media_size INTEGER,
+  duration_seconds REAL,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS status_views (
+  status_id INTEGER NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
+  viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  viewed_at INTEGER NOT NULL,
+  PRIMARY KEY (status_id, viewer_id)
 );
 CREATE TABLE IF NOT EXISTS blocks (
   blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -155,6 +168,18 @@ CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_id, id);
   if (!msgCols.includes('call_status')) db.exec('ALTER TABLE messages ADD COLUMN call_status TEXT');
   if (!msgCols.includes('call_duration')) db.exec('ALTER TABLE messages ADD COLUMN call_duration INTEGER NOT NULL DEFAULT 0');
   if (!msgCols.includes('actor_id')) db.exec('ALTER TABLE messages ADD COLUMN actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  const statusCols = db.prepare('PRAGMA table_info(statuses)').all().map((c) => c.name);
+  if (!statusCols.includes('type')) db.exec("ALTER TABLE statuses ADD COLUMN type TEXT NOT NULL DEFAULT 'text'");
+  if (!statusCols.includes('media_mime')) db.exec('ALTER TABLE statuses ADD COLUMN media_mime TEXT');
+  if (!statusCols.includes('media_path')) db.exec('ALTER TABLE statuses ADD COLUMN media_path TEXT');
+  if (!statusCols.includes('media_size')) db.exec('ALTER TABLE statuses ADD COLUMN media_size INTEGER');
+  if (!statusCols.includes('duration_seconds')) db.exec('ALTER TABLE statuses ADD COLUMN duration_seconds REAL');
+  db.exec(`CREATE TABLE IF NOT EXISTS status_views (
+    status_id INTEGER NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
+    viewer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    viewed_at INTEGER NOT NULL,
+    PRIMARY KEY (status_id, viewer_id)
+  )`);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -341,8 +366,10 @@ app.use(helmet({
 }));
 const jsonSmall = express.json({ limit: '64kb' });
 const jsonAvatar = express.json({ limit: '450kb' });
+const jsonStatusMedia = express.json({ limit: '15mb' });
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/me/avatar') return jsonAvatar(req, res, next);
+  if (req.method === 'POST' && req.path === '/api/status/media') return jsonStatusMedia(req, res, next);
   return jsonSmall(req, res, next);
 });
 
@@ -651,6 +678,9 @@ app.patch('/api/me', requireAuth, (req, res) => {
 
 app.delete('/api/me', requireAuth, (req, res) => {
   // asal deletion: profile, messages, status, sessions sab jata hai
+  for (const row of db.prepare('SELECT media_path FROM statuses WHERE user_id = ? AND media_path IS NOT NULL').all(req.user.id)) {
+    try { fs.unlinkSync(path.join(STATUS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* file pehle se gayab */ }
+  }
   db.prepare('DELETE FROM messages WHERE sender_id = ?').run(req.user.id);
   db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
   res.setHeader('Set-Cookie', 'ot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (IS_PROD ? '; Secure' : ''));
@@ -1034,31 +1064,210 @@ app.post('/api/chats/:id/read', requireAuth, requireProfile, (req, res) => {
 });
 
 // ---------------------------------------------------------------- status
+// Status sirf khud ko aur un logon ko dikhta hai jinke saath koi chat
+// (DM ya group) hai. Block either-way ho to status/media/reply sab band.
+const STATUS_TTL_MS = 24 * 3600 * 1000;
+const STATUS_IMAGE_MAX = 2 * 1024 * 1024;
+const STATUS_VIDEO_MAX = 10 * 1024 * 1024;
+const STATUS_VIDEO_MAX_SECONDS = 30;
+const STATUS_MEDIA_TYPES = {
+  'image/jpeg': { type: 'image', ext: 'jpg' },
+  'image/png': { type: 'image', ext: 'png' },
+  'image/webp': { type: 'image', ext: 'webp' },
+  'video/mp4': { type: 'video', ext: 'mp4' },
+  'video/webm': { type: 'video', ext: 'webm' },
+  'video/quicktime': { type: 'video', ext: 'mov' },
+};
+function deleteStatusFile(row) {
+  if (!row || !row.media_path) return;
+  try { fs.unlinkSync(path.join(STATUS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* gayab hai */ }
+}
+function cleanupExpiredStatuses() {
+  const rows = db.prepare('SELECT id, media_path FROM statuses WHERE expires_at <= ?').all(now());
+  for (const row of rows) {
+    deleteStatusFile(row);
+    db.prepare('DELETE FROM statuses WHERE id = ?').run(row.id);
+  }
+}
+function statusVisibleTo(status, userId) {
+  if (!status || status.expires_at <= now()) return false;
+  if (status.user_id === userId) return true;
+  if (isBlockedEither(userId, status.user_id)) return false;
+  return !!db.prepare(
+    `SELECT 1 FROM chat_members cm1 JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id
+     WHERE cm1.user_id = ? AND cm2.user_id = ? LIMIT 1`
+  ).get(userId, status.user_id);
+}
+function statusView(s, userId) {
+  return {
+    id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s),
+    type: s.type || 'text', body: s.body || '', caption: s.body || '',
+    mediaUrl: s.media_path ? `/api/statuses/${s.id}/media` : null,
+    mediaMime: s.media_mime || null,
+    durationSeconds: s.duration_seconds || null,
+    createdAt: s.created_at, expiresAt: s.expires_at,
+    mine: s.user_id === userId,
+    seen: s.user_id === userId ? true : !!s.seen_at,
+    viewCount: s.view_count || 0,
+  };
+}
+function getStatusRow(id) {
+  return db.prepare(
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at
+     FROM statuses s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
+  ).get(id);
+}
 app.post('/api/status', requireAuth, requireProfile, (req, res) => {
+  cleanupExpiredStatuses();
   const body = String((req.body && req.body.body) || '').trim();
   if (!body || body.length > 280) return res.status(400).json({ ok: false, error: 'Status 1-280 akshar ka rakho.' });
   const t = now();
-  const info = db.prepare('INSERT INTO statuses (user_id, body, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(req.user.id, body, t, t + 24 * 3600 * 1000);
-  res.json({ ok: true, status: { id: info.lastInsertRowid, body, createdAt: t } });
+  const info = db.prepare(
+    "INSERT INTO statuses (user_id, body, type, created_at, expires_at) VALUES (?, ?, 'text', ?, ?)"
+  ).run(req.user.id, body, t, t + STATUS_TTL_MS);
+  const row = getStatusRow(Number(info.lastInsertRowid));
+  res.json({ ok: true, status: statusView(row, req.user.id) });
+});
+app.post('/api/status/media', requireAuth, requireProfile, (req, res) => {
+  cleanupExpiredStatuses();
+  const caption = String((req.body && req.body.caption) || '').trim();
+  if (caption.length > 280) return res.status(400).json({ ok: false, error: 'Caption 280 akshar se chhota rakho.' });
+  const dataUrl = String((req.body && req.body.media) || '');
+  const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
+  if (!match || !STATUS_MEDIA_TYPES[match[1]]) {
+    return res.status(400).json({ ok: false, error: 'Status me sirf photo (JPEG/PNG/WebP) ya video (MP4/WebM/MOV) chalega.' });
+  }
+  const mime = match[1];
+  const meta = STATUS_MEDIA_TYPES[mime];
+  let bytes;
+  try { bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64'); } catch { bytes = null; }
+  if (!bytes || bytes.length < 50) {
+    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dusri photo/video chuno.' });
+  }
+  const maxBytes = meta.type === 'video' ? STATUS_VIDEO_MAX : STATUS_IMAGE_MAX;
+  if (bytes.length > maxBytes) {
+    return res.status(413).json({
+      ok: false,
+      error: meta.type === 'video'
+        ? 'Video bahut bada hai. 10 MB se chhota, 30 second tak ka video chuno.'
+        : 'Photo bahut badi hai. 2 MB se chhoti photo chuno.',
+    });
+  }
+  const signatures = {
+    'image/jpeg': bytes[0] === 0xff && bytes[1] === 0xd8,
+    'image/png': bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    'image/webp': bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP',
+    'video/mp4': bytes.subarray(4, 8).toString('ascii') === 'ftyp',
+    'video/quicktime': bytes.subarray(4, 8).toString('ascii') === 'ftyp',
+    'video/webm': bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3,
+  };
+  if (!signatures[mime]) {
+    return res.status(400).json({ ok: false, error: 'Ye asal photo/video nahi lag raha. Dusri file chuno.' });
+  }
+  let duration = null;
+  if (meta.type === 'video') {
+    duration = Number(req.body && req.body.durationSeconds);
+    if (!Number.isFinite(duration) || duration <= 0) duration = null;
+    if (duration !== null && duration > STATUS_VIDEO_MAX_SECONDS + 0.5) {
+      return res.status(400).json({ ok: false, error: 'Video 30 second se lamba hai. Chhota video chuno.' });
+    }
+  }
+  const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
+  const filePath = path.join(STATUS_MEDIA_DIR, fileName);
+  try {
+    fs.writeFileSync(filePath, bytes);
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Status save nahi ho paya. Dobara try karo.' });
+  }
+  const t = now();
+  try {
+    const info = db.prepare(
+      `INSERT INTO statuses
+         (user_id, body, type, media_mime, media_path, media_size, duration_seconds, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.user.id, caption, meta.type, mime, fileName, bytes.length, duration, t, t + STATUS_TTL_MS);
+    const row = getStatusRow(Number(info.lastInsertRowid));
+    res.json({ ok: true, status: statusView(row, req.user.id), message: 'Status lag gaya.' });
+  } catch (e) {
+    try { fs.unlinkSync(filePath); } catch { /* ignore */ }
+    throw e;
+  }
 });
 app.get('/api/status', requireAuth, requireProfile, (req, res) => {
+  cleanupExpiredStatuses();
   const t = now();
   const rows = db.prepare(
-    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at FROM statuses s JOIN users u ON u.id = s.user_id
-     WHERE s.expires_at > ? AND (s.user_id = ? OR s.user_id IN (
-       SELECT DISTINCT cm2.user_id FROM chat_members cm1
-       JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id
-       WHERE cm1.user_id = ? AND cm2.user_id != ?))
-     ORDER BY s.created_at DESC LIMIT 100`
-  ).all(t, req.user.id, req.user.id, req.user.id);
-  res.json({
-    ok: true,
-    statuses: rows.map(s => ({
-      id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s),
-      body: s.body, createdAt: s.created_at, mine: s.user_id === req.user.id,
-    })),
-  });
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at,
+       sv.viewed_at AS seen_at,
+       (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id) AS view_count
+     FROM statuses s JOIN users u ON u.id = s.user_id
+     LEFT JOIN status_views sv ON sv.status_id = s.id AND sv.viewer_id = ?
+     WHERE s.expires_at > ? AND (s.user_id = ? OR (
+       s.user_id IN (
+         SELECT DISTINCT cm2.user_id FROM chat_members cm1
+         JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id
+         WHERE cm1.user_id = ? AND cm2.user_id != ?)
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = s.user_id)
+         OR (b.blocker_id = s.user_id AND b.blocked_id = ?))))
+     ORDER BY s.created_at ASC LIMIT 300`
+  ).all(req.user.id, t, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id);
+  res.json({ ok: true, statuses: rows.map((s) => statusView(s, req.user.id)) });
+});
+app.get('/api/statuses/:id/media', requireAuth, requireProfile, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || !row.media_path || !statusVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  const filePath = path.join(STATUS_MEDIA_DIR, path.basename(row.media_path));
+  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Status media nahi mila.' });
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('Content-Disposition', 'inline');
+  res.type(row.media_mime || 'application/octet-stream');
+  res.sendFile(filePath);
+});
+app.post('/api/statuses/:id/view', requireAuth, requireProfile, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || !statusVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  if (row.user_id !== req.user.id) {
+    db.prepare(
+      'INSERT OR IGNORE INTO status_views (status_id, viewer_id, viewed_at) VALUES (?, ?, ?)'
+    ).run(row.id, req.user.id, now());
+  }
+  const viewCount = db.prepare('SELECT COUNT(*) AS c FROM status_views WHERE status_id = ?').get(row.id).c;
+  res.json({ ok: true, seen: true, viewCount });
+});
+app.post('/api/statuses/:id/reply', requireAuth, requireProfile, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || row.user_id === req.user.id || !statusVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  const text = validateBody(req.body && req.body.body);
+  if (!text) return res.status(400).json({ ok: false, error: 'Reply khaali ya bahut lamba hai.' });
+  const label = row.type === 'image' ? 'photo status' : row.type === 'video' ? 'video status' : 'status';
+  const quoted = row.body ? ` "${row.body.slice(0, 120)}"` : '';
+  const body = validateBody(`Status par reply (${label}${quoted}): ${text}`);
+  const chat = findOrCreateDm(req.user.id, row.user_id);
+  const m = insertMessage(chat.id, req.user.id, body);
+  broadcastMessage(m);
+  for (const uid of [req.user.id, row.user_id]) {
+    emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
+  }
+  db.prepare(
+    'INSERT OR IGNORE INTO status_views (status_id, viewer_id, viewed_at) VALUES (?, ?, ?)'
+  ).run(row.id, req.user.id, now());
+  res.json({ ok: true, chatId: chat.id, message: messageView(m, req.user.id) });
+});
+app.delete('/api/statuses/:id', requireAuth, requireProfile, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || row.user_id !== req.user.id) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  deleteStatusFile(row);
+  db.prepare('DELETE FROM statuses WHERE id = ?').run(row.id);
+  res.json({ ok: true, message: 'Status hat gaya.' });
 });
 
 // ---------------------------------------------------------------- calls
@@ -1114,6 +1323,9 @@ app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ye rasta
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
+  if (err && err.type === 'entity.too.large') {
+    return res.status(413).json({ ok: false, error: 'File bahut badi hai. Video 10 MB se chhota aur photo 2 MB se chhoti rakho.' });
+  }
   console.error(err);
   res.status(500).json({ ok: false, error: 'Server me kuch gadbad ho gayi. Dobara try karo.' });
 });
