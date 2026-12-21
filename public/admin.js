@@ -1,5 +1,5 @@
 'use strict';
-/* OpenTalk Admin Panel. Saara user text textContent se render hota hai. */
+/* OpenTalk Admin Panel. All user text is rendered with textContent. */
 const $ = (id) => document.getElementById(id);
 
 function applyTheme(dark) {
@@ -27,7 +27,7 @@ async function api(pathName, options = {}) {
   let data = {};
   try { data = await resp.json(); } catch { /* ignore */ }
   if (!resp.ok) {
-    const err = new Error(data.error || 'Kuch gadbad ho gayi. Dobara try karo.');
+    const err = new Error(data.error || 'Something went wrong. Please try again.');
     err.status = resp.status;
     err.code = data.code;
     throw err;
@@ -45,14 +45,14 @@ function toast(message, isError = false) {
 }
 function fmtDate(ts) {
   if (!ts) return '—';
-  return new Date(ts).toLocaleString('hi-IN', {
+  return new Date(ts).toLocaleString('en-IN', {
     day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
   });
 }
-// Badge: none/blue/silver/golden tick, owner crown + khaas title pill.
-// verified:true ho to blue tick fallback hai (purana data).
+// Badge: none/blue/silver/golden tick, owner crown + special title pill.
+// If verified:true, blue tick is the fallback (old data).
 const BADGE_OPTIONS = [
-  ['none', 'Koi badge nahi'],
+  ['none', 'No badge'],
   ['blue', 'Blue tick'],
   ['silver', 'Silver tick'],
   ['golden', 'Golden tick'],
@@ -60,9 +60,9 @@ const BADGE_OPTIONS = [
 ];
 const BADGE_LABELS = {
   blue: 'Blue tick — verified account',
-  silver: 'Silver tick — khaas verified account',
-  golden: 'Golden tick — sabse khaas verified account',
-  owner: 'Owner — OpenTalk ke malik',
+  silver: 'Silver tick — special verified account',
+  golden: 'Golden tick — most special verified account',
+  owner: 'Owner — owner of OpenTalk',
 };
 function badgeKindOf(user) {
   if (!user) return 'none';
@@ -132,23 +132,23 @@ function actionBtn(label, className, onClick) {
 
 // ---------------------------------------------------------------- dashboard
 const STAT_LABELS = [
-  ['totalUsers', 'Kul users'],
-  ['onlineNow', 'Abhi online'],
-  ['newToday', 'Aaj naye users'],
-  ['new7d', '7 din me naye'],
-  ['totalChats', 'Kul chats'],
+  ['totalUsers', 'Total users'],
+  ['onlineNow', 'Online now'],
+  ['newToday', 'New users today'],
+  ['new7d', 'New in 7 days'],
+  ['totalChats', 'Total chats'],
   ['groups', 'Groups'],
-  ['messagesToday', 'Aaj ke messages'],
-  ['callsToday', 'Aaj ki calls'],
+  ['messagesToday', 'Messages today'],
+  ['callsToday', 'Calls today'],
   ['statusesActive', 'Active status'],
-  ['totalPosts', 'Kul post'],
-  ['totalReels', 'Kul reels'],
-  ['postsToday', 'Aaj ki post'],
-  ['totalFollows', 'Kul follow'],
+  ['totalPosts', 'Total posts'],
+  ['totalReels', 'Total reels'],
+  ['postsToday', 'Posts today'],
+  ['totalFollows', 'Total follows'],
   ['reportsPending', 'Pending reports'],
-  ['feedbackNew', 'Naya feedback'],
-  ['verifiedUsers', 'Badge wale users'],
-  ['suspendedUsers', 'Suspend users'],
+  ['feedbackNew', 'New feedback'],
+  ['verifiedUsers', 'Users with a badge'],
+  ['suspendedUsers', 'Suspended users'],
 ];
 function userItem(u, withActions) {
   const item = el('div', 'item');
@@ -156,7 +156,7 @@ function userItem(u, withActions) {
   top.appendChild(avatarNode(u));
   const main = el('div', 'item-main');
   const name = el('div', 'item-name');
-  const userNameText = el('span', '', u.name || '(naam nahi banaya)');
+  const userNameText = el('span', '', u.name || '(no name set)');
   if (typeof effectClass === 'function') {
     const nameCls = effectClass('name', effectsOfUser(u).name);
     if (nameCls) userNameText.classList.add('effect-name-text', nameCls);
@@ -165,13 +165,13 @@ function userItem(u, withActions) {
   appendBadgeTitle(name, u);
   if (u.isAdmin) name.appendChild(el('span', 'tag resolved', 'ADMIN'));
   if (u.isBot) name.appendChild(el('span', 'tag pending', 'BOT'));
-  if (u.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
+  if (u.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPENDED'));
   if (u.online) name.appendChild(el('span', 'tag online', 'online'));
   main.appendChild(name);
   main.appendChild(el('div', 'item-sub',
     `${u.username ? `@${u.username} · ` : ''}${u.email}`));
   main.appendChild(el('div', 'item-sub',
-    `Join: ${fmtDate(u.createdAt)} · Last active: ${u.lastSeenAt ? fmtDate(u.lastSeenAt) : 'kabhi nahi'}`));
+    `Join: ${fmtDate(u.createdAt)} · Last active: ${u.lastSeenAt ? fmtDate(u.lastSeenAt) : 'never'}`));
   top.appendChild(main);
   item.appendChild(top);
   if (withActions) {
@@ -179,7 +179,7 @@ function userItem(u, withActions) {
     const badgeLabel = el('label', 'badge-control-label', 'Badge');
     const badgeSelect = document.createElement('select');
     badgeSelect.className = 'badge-select';
-    badgeSelect.setAttribute('aria-label', 'Badge chuno');
+    badgeSelect.setAttribute('aria-label', 'Choose a badge');
     for (const [value, label] of BADGE_OPTIONS) {
       const opt = document.createElement('option');
       opt.value = value; opt.textContent = label;
@@ -187,25 +187,25 @@ function userItem(u, withActions) {
     }
     badgeSelect.value = badgeKindOf(u);
     badgeLabel.appendChild(badgeSelect);
-    const titleLabel = el('label', 'badge-control-label badge-title-label', 'Khaas title (40 akshar tak)');
+    const titleLabel = el('label', 'badge-control-label badge-title-label', 'Special title (up to 40 characters)');
     const titleInput = document.createElement('input');
     titleInput.type = 'text';
     titleInput.className = 'badge-title-input';
     titleInput.maxLength = 40;
-    titleInput.placeholder = 'Jaise: Founder, Creator, VIP';
+    titleInput.placeholder = 'Example: Founder, Creator, VIP';
     titleInput.value = u.title || '';
-    titleInput.setAttribute('aria-label', 'Khaas title');
+    titleInput.setAttribute('aria-label', 'Special title');
     titleLabel.appendChild(titleInput);
     const preview = el('span', 'badge-preview');
     const syncPreview = () => {
       preview.textContent = '';
       appendBadgeTitle(preview, { badge: badgeSelect.value, title: titleInput.value.trim() || null });
-      if (!preview.childNodes.length) preview.appendChild(el('span', 'muted small', 'koi badge nahi'));
+      if (!preview.childNodes.length) preview.appendChild(el('span', 'muted small', 'no badge'));
     };
     badgeSelect.addEventListener('change', syncPreview);
     titleInput.addEventListener('input', syncPreview);
     syncPreview();
-    const saveBadge = actionBtn('Badge save karo', 'primary', async () => {
+    const saveBadge = actionBtn('Save badge', 'primary', async () => {
       const title = titleInput.value.trim().slice(0, 40);
       const data = await api(`/api/admin/users/${u.id}`, {
         method: 'PATCH',
@@ -214,7 +214,7 @@ function userItem(u, withActions) {
       u.badge = badgeSelect.value;
       u.title = title || null;
       u.verified = badgeSelect.value !== 'none';
-      toast(data.message || 'Badge save ho gaya.');
+      toast(data.message || 'Badge saved.');
       await Promise.all([loadUsers(), loadStats()]);
     });
     badgeRow.append(badgeLabel, titleLabel, preview, saveBadge);
@@ -223,17 +223,17 @@ function userItem(u, withActions) {
   if (withActions && !u.isAdmin) {
     const actions = el('div', 'actions');
     actions.appendChild(actionBtn(
-      u.suspended ? 'Suspend hatao' : 'Suspend karo', u.suspended ? 'ok' : 'warn',
+      u.suspended ? 'Remove suspend' : 'Suspend', u.suspended ? 'ok' : 'warn',
       async () => {
-        if (!u.suspended && !confirm(`@${u.username || u.email} ko suspend kar dein? Uska login, chat, call, status sab band ho jayega.`)) return;
+        if (!u.suspended && !confirm(`@${u.username || u.email}: suspend this user? Their login, chat, calls and status will all stop.`)) return;
         const data = await api(`/api/admin/users/${u.id}`, {
           method: 'PATCH', body: { suspended: !u.suspended },
         });
         toast(data.message);
         await Promise.all([loadUsers(), loadStats()]);
       }));
-    actions.appendChild(actionBtn('Delete karo', 'danger', async () => {
-      if (!confirm(`@${u.username || u.email} ko hamesha ke liye delete kar dein? Uska data wapas nahi aayega.`)) return;
+    actions.appendChild(actionBtn('Delete', 'danger', async () => {
+      if (!confirm(`@${u.username || u.email}: delete forever? Their data cannot come back.`)) return;
       const data = await api(`/api/admin/users/${u.id}`, { method: 'DELETE' });
       toast(data.message);
       await Promise.all([loadUsers(), loadStats()]);
@@ -267,7 +267,7 @@ async function loadStats() {
   fb.textContent = String(data.stats.feedbackNew || '');
 }
 $('btn-refresh-stats').addEventListener('click', async () => {
-  try { await loadStats(); loadAnalytics(); toast('Dashboard refresh ho gaya.'); }
+  try { await loadStats(); loadAnalytics(); toast('Dashboard refreshed.'); }
   catch (e) { toast(e.message, true); }
 });
 
@@ -297,11 +297,11 @@ async function loadReports() {
     const name = el('div', 'item-name');
     name.appendChild(el('span', '', `Report: ${r.reported.name || ''} @${r.reported.username || ''}`));
     appendBadgeTitle(name, r.reported);
-    if (r.reported.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
+    if (r.reported.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPENDED'));
     name.appendChild(el('span', `tag ${r.status}`, r.status));
     item.appendChild(name);
     item.appendChild(el('div', 'item-sub',
-      `Report karne wala: ${r.reporter.name || ''} @${r.reporter.username || ''} · ${fmtDate(r.createdAt)} · Reported email: ${r.reported.email}`));
+      `Reported by: ${r.reporter.name || ''} @${r.reporter.username || ''} · ${fmtDate(r.createdAt)} · Reported email: ${r.reported.email}`));
     item.appendChild(el('div', 'item-body', r.reason));
     if (r.post) {
       item.appendChild(el('div', 'item-sub',
@@ -309,30 +309,30 @@ async function loadReports() {
     }
     const actions = el('div', 'actions');
     if (r.status !== 'resolved') {
-      actions.appendChild(actionBtn('Resolve karo', 'ok', async () => {
+      actions.appendChild(actionBtn('Resolve', 'ok', async () => {
         const d = await api(`/api/admin/reports/${r.id}`, { method: 'PATCH', body: { status: 'resolved' } });
         toast(d.message);
         await Promise.all([loadReports(), loadStats()]);
       }));
     }
     if (r.status !== 'dismissed') {
-      actions.appendChild(actionBtn('Dismiss karo', 'ghost', async () => {
+      actions.appendChild(actionBtn('Dismiss', 'ghost', async () => {
         const d = await api(`/api/admin/reports/${r.id}`, { method: 'PATCH', body: { status: 'dismissed' } });
         toast(d.message);
         await Promise.all([loadReports(), loadStats()]);
       }));
     }
     if (r.post) {
-      actions.appendChild(actionBtn('Post delete karo', 'danger', async () => {
-        if (!confirm(`Post #${r.post.id} delete kar dein?`)) return;
+      actions.appendChild(actionBtn('Delete post', 'danger', async () => {
+        if (!confirm(`Post #${r.post.id} — delete this?`)) return;
         const d = await api(`/api/admin/posts/${r.post.id}`, { method: 'DELETE' });
         toast(d.message);
         await Promise.all([loadReports(), loadStats()]);
       }));
     }
     if (!r.reported.suspended) {
-      actions.appendChild(actionBtn('User suspend karo', 'warn', async () => {
-        if (!confirm(`@${r.reported.username} ko suspend kar dein?`)) return;
+      actions.appendChild(actionBtn('Suspend user', 'warn', async () => {
+        if (!confirm(`@${r.reported.username}: suspend this user?`)) return;
         const d = await api(`/api/admin/users/${r.reported.id}`, {
           method: 'PATCH', body: { suspended: true },
         });
@@ -375,15 +375,15 @@ async function loadPosts() {
       item.appendChild(video);
     }
     const actions = el('div', 'actions');
-    actions.appendChild(actionBtn(post.featured ? 'Featured hatao' : 'Featured karo', post.featured ? 'ghost' : 'ok', async () => {
+    actions.appendChild(actionBtn(post.featured ? 'Remove featured' : 'Make featured', post.featured ? 'ghost' : 'ok', async () => {
       const d = await api(`/api/admin/content/posts/${post.id}`, {
         method: 'PATCH', body: { featured: !post.featured },
       });
-      toast(d.message || (post.featured ? 'Featured hat gaya.' : 'Featured ho gaya.'));
+      toast(d.message || (post.featured ? 'Featured removed.' : 'Now featured.'));
       await loadPosts();
     }));
-    actions.appendChild(actionBtn('Post delete karo', 'danger', async () => {
-      if (!confirm(`@${post.author.username} ki ye post delete kar dein?`)) return;
+    actions.appendChild(actionBtn('Delete post', 'danger', async () => {
+      if (!confirm(`@${post.author.username}: delete this post?`)) return;
       const d = await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
       toast(d.message);
       await Promise.all([loadPosts(), loadStats()]);
@@ -401,7 +401,7 @@ $('post-search').addEventListener('input', () => {
 
 // ---------------------------------------------------------------- feedback
 const CATEGORY_LABELS = {
-  bug: 'Dikkat / bug', feature: 'Naya feature', account: 'Account', other: 'Kuch aur',
+  bug: 'Problem / bug', feature: 'New feature', account: 'Account', other: 'Something else',
 };
 async function loadFeedback() {
   const status = $('feedback-filter').value;
@@ -419,18 +419,18 @@ async function loadFeedback() {
     item.appendChild(el('div', 'item-sub', `${f.user.email} · ${fmtDate(f.createdAt)}`));
     item.appendChild(el('div', 'item-body', f.message));
     if (f.adminReply) {
-      item.appendChild(el('div', 'item-sub', `Tumhara reply: ${f.adminReply}`));
+      item.appendChild(el('div', 'item-sub', `Your reply: ${f.adminReply}`));
     }
     const actions = el('div', 'actions');
     if (f.status === 'new') {
-      actions.appendChild(actionBtn('Padha hua mark karo', 'ghost', async () => {
+      actions.appendChild(actionBtn('Mark as read', 'ghost', async () => {
         const d = await api(`/api/admin/feedback/${f.id}`, { method: 'PATCH', body: { status: 'read' } });
         toast(d.message);
         await Promise.all([loadFeedback(), loadStats()]);
       }));
     }
     if (f.status !== 'resolved') {
-      actions.appendChild(actionBtn('Resolve karo', 'ok', async () => {
+      actions.appendChild(actionBtn('Resolve', 'ok', async () => {
         const d = await api(`/api/admin/feedback/${f.id}`, { method: 'PATCH', body: { status: 'resolved' } });
         toast(d.message);
         await Promise.all([loadFeedback(), loadStats()]);
@@ -441,11 +441,11 @@ async function loadFeedback() {
     const input = el('input');
     input.type = 'text';
     input.maxLength = 1000;
-    input.placeholder = 'User ko chat me reply bhejo…';
+    input.placeholder = 'Send a reply to the user in chat…';
     replyRow.appendChild(input);
-    replyRow.appendChild(actionBtn('Reply bhejo', 'primary', async () => {
+    replyRow.appendChild(actionBtn('Send reply', 'primary', async () => {
       const reply = input.value.trim();
-      if (!reply) { toast('Pehle reply likho.', true); input.focus(); return; }
+      if (!reply) { toast('Write a reply first.', true); input.focus(); return; }
       const d = await api(`/api/admin/feedback/${f.id}`, { method: 'PATCH', body: { reply } });
       toast(d.message);
       await Promise.all([loadFeedback(), loadStats()]);
@@ -467,21 +467,21 @@ async function loadAnnouncements() {
     const name = el('div', 'item-name');
     name.appendChild(el('span', '', a.title));
     name.appendChild(el('span', `tag ${a.active ? 'resolved' : 'dismissed'}`,
-      a.active ? 'CHALU' : 'BAND'));
+      a.active ? 'ON' : 'OFF'));
     item.appendChild(name);
     item.appendChild(el('div', 'item-sub',
-      `${fmtDate(a.createdAt)}${a.expiresAt ? ` · Khatam: ${fmtDate(a.expiresAt)}` : ' · Koi expiry nahi'}`));
+      `${fmtDate(a.createdAt)}${a.expiresAt ? ` · Ends: ${fmtDate(a.expiresAt)}` : ' · No expiry'}`));
     item.appendChild(el('div', 'item-body', a.body));
     const actions = el('div', 'actions');
-    actions.appendChild(actionBtn(a.active ? 'Band karo' : 'Chalu karo', 'ghost', async () => {
+    actions.appendChild(actionBtn(a.active ? 'Turn off' : 'Turn on', 'ghost', async () => {
       const d = await api(`/api/admin/announcements/${a.id}`, {
         method: 'PATCH', body: { active: !a.active },
       });
       toast(d.message);
       await loadAnnouncements();
     }));
-    actions.appendChild(actionBtn('Delete karo', 'danger', async () => {
-      if (!confirm('Ye announcement delete kar dein?')) return;
+    actions.appendChild(actionBtn('Delete', 'danger', async () => {
+      if (!confirm('Delete this announcement?')) return;
       const d = await api(`/api/admin/announcements/${a.id}`, { method: 'DELETE' });
       toast(d.message);
       await loadAnnouncements();
@@ -496,9 +496,9 @@ $('btn-create-ann').addEventListener('click', async () => {
   if (btn.disabled) return;
   const title = $('ann-title').value.trim();
   const body = $('ann-body').value.trim();
-  if (!title || !body) { toast('Title aur baat dono likho.', true); return; }
+  if (!title || !body) { toast('Write both a title and a message.', true); return; }
   btn.disabled = true;
-  btn.textContent = 'Lag raha hai…';
+  btn.textContent = 'Posting…';
   try {
     const data = await api('/api/admin/announcements', {
       method: 'POST',
@@ -512,23 +512,23 @@ $('btn-create-ann').addEventListener('click', async () => {
     toast(e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Announcement lagao';
+    btn.textContent = 'Post announcement';
   }
 });
 
 // ---------------------------------------------------------------- audit
 const ACTION_LABELS = {
-  'user.verify': 'Blue tick diya', 'user.unverify': 'Blue tick hataya', 'user.badge': 'Badge/title badla', 'user.effects': 'Special effects badle',
-  'user.suspend': 'User suspend kiya', 'user.unsuspend': 'Suspend hataya',
-  'user.delete': 'User delete kiya',
-  'report.resolved': 'Report resolve ki', 'report.dismissed': 'Report dismiss ki',
-  'report.pending': 'Report pending me ki',
-  'feedback.read': 'Feedback padha', 'feedback.resolved': 'Feedback resolve kiya',
-  'feedback.new': 'Feedback naya mark kiya', 'feedback.reply': 'Feedback ka reply bheja',
-  'content.delete': 'Content delete kiya', 'content.featured': 'Featured badla',
-  'settings.update': 'Site settings badli', 'reel.delete': 'Reel delete ki',
-  'announcement.create': 'Announcement lagaya', 'announcement.on': 'Announcement chalu kiya',
-  'announcement.off': 'Announcement band kiya', 'announcement.delete': 'Announcement delete kiya',
+  'user.verify': 'Blue tick given', 'user.unverify': 'Blue tick removed', 'user.badge': 'Badge/title changed', 'user.effects': 'Special effects changed',
+  'user.suspend': 'User suspended', 'user.unsuspend': 'Suspend removed',
+  'user.delete': 'User deleted',
+  'report.resolved': 'Report resolved', 'report.dismissed': 'Report dismissed',
+  'report.pending': 'Report set to pending',
+  'feedback.read': 'Feedback read', 'feedback.resolved': 'Feedback resolved',
+  'feedback.new': 'Feedback marked as new', 'feedback.reply': 'Feedback reply sent',
+  'content.delete': 'Content deleted', 'content.featured': 'Featured changed',
+  'settings.update': 'Site settings changed', 'reel.delete': 'Reel deleted',
+  'announcement.create': 'Announcement posted', 'announcement.on': 'Announcement turned on',
+  'announcement.off': 'Announcement turned off', 'announcement.delete': 'Announcement deleted',
 };
 async function loadAudit() {
   const data = await api('/api/admin/audit');
@@ -553,7 +553,7 @@ async function loadAnalytics(days = analyticsDays) {
   $('btn-analytics-30').className = `btn small-btn ${days === 30 ? 'primary' : 'ghost'}`;
   const chart = $('analytics-chart');
   chart.textContent = '';
-  chart.appendChild(el('p', 'muted small', 'Analytics aa raha hai…'));
+  chart.appendChild(el('p', 'muted small', 'Loading analytics…'));
   try {
     const data = await api(`/api/admin/analytics?days=${days}`);
     const series = data.series || data.days || data.analytics || [];
@@ -573,7 +573,7 @@ async function loadAnalytics(days = analyticsDays) {
       }
       group.appendChild(bars);
       const label = d.date
-        ? new Date(d.date).toLocaleDateString('hi-IN', { day: 'numeric', month: 'short' })
+        ? new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
         : (d.label || '');
       group.appendChild(el('span', 'chart-label', label));
       group.title = `${label} · Users ${d.users || 0} · Posts ${d.posts || 0} · Reels ${d.reels || 0}`;
@@ -582,7 +582,7 @@ async function loadAnalytics(days = analyticsDays) {
   } catch (e) {
     chart.textContent = '';
     $('analytics-empty').hidden = false;
-    $('analytics-empty').textContent = `Analytics nahi aaya: ${e.message}`;
+    $('analytics-empty').textContent = `Could not load analytics: ${e.message}`;
   }
 }
 $('btn-analytics-7').addEventListener('click', () => loadAnalytics(7));
@@ -596,7 +596,7 @@ async function loadModeration(type = moderationType) {
   document.querySelectorAll('.mod-chip').forEach((c) => c.classList.toggle('active', c.dataset.modType === type));
   const list = $('moderation-list');
   list.textContent = '';
-  list.appendChild(el('p', 'muted small', 'Content aa raha hai…'));
+  list.appendChild(el('p', 'muted small', 'Loading content…'));
   try {
     const data = await api(`/api/admin/content?type=${encodeURIComponent(type)}`);
     const items = data.items || data[type] || data.content || [];
@@ -641,18 +641,18 @@ function moderationItem(type, item) {
   }
   const actions = el('div', 'actions');
   if (type === 'posts' || type === 'reels') {
-    actions.appendChild(actionBtn(item.featured ? 'Featured hatao' : 'Featured karo', item.featured ? 'ghost' : 'ok', async () => {
+    actions.appendChild(actionBtn(item.featured ? 'Remove featured' : 'Make featured', item.featured ? 'ghost' : 'ok', async () => {
       const d = await api(`/api/admin/content/${type}/${item.id}`, {
         method: 'PATCH', body: { featured: !item.featured },
       });
-      toast(d.message || (item.featured ? 'Featured hat gaya.' : 'Featured ho gaya.'));
+      toast(d.message || (item.featured ? 'Featured removed.' : 'Now featured.'));
       await loadModeration(type);
     }));
   }
-  actions.appendChild(actionBtn(`${MOD_LABELS[type]} delete karo`, 'danger', async () => {
-    if (!confirm(`Ye ${MOD_LABELS[type].toLowerCase()} hamesha ke liye delete kar dein?`)) return;
+  actions.appendChild(actionBtn(`Delete ${MOD_LABELS[type]}`, 'danger', async () => {
+    if (!confirm(`Delete this ${MOD_LABELS[type].toLowerCase()} forever?`)) return;
     const d = await api(`/api/admin/content/${type}/${item.id}${item.kind ? `?kind=${encodeURIComponent(item.kind)}` : ''}`, { method: 'DELETE' });
-    toast(d.message || 'Delete ho gaya.');
+    toast(d.message || 'Deleted.');
     await loadModeration(type);
     loadStats().catch(() => {});
   }));
@@ -678,8 +678,8 @@ async function loadSettings() {
   const gStatus = $('google-login-status');
   if (gStatus) {
     gStatus.textContent = google.configured
-      ? '✅ Google login chalu hai — GOOGLE_CLIENT_ID aur GOOGLE_CLIENT_SECRET lage hue hain.'
-      : '⚠️ Google login setup baaki hai — Railway Variables me GOOGLE_CLIENT_ID aur GOOGLE_CLIENT_SECRET nahi lage hain. Neeche ke kadam follow karo.';
+      ? '✅ Google login is on — GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set.'
+      : '⚠️ Google login setup is pending — GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set in Railway Variables. Follow the steps below.';
   }
   const gUri = $('google-redirect-uri');
   if (gUri && google.redirectUri) gUri.textContent = google.redirectUri;
@@ -688,7 +688,7 @@ $('btn-save-settings').addEventListener('click', async () => {
   const btn = $('btn-save-settings');
   if (btn.disabled) return;
   btn.disabled = true;
-  btn.textContent = 'Save ho raha hai…';
+  btn.textContent = 'Saving…';
   try {
     const wordFilter = $('set-word-filter').value.split('\n').map((w) => w.trim()).filter(Boolean);
     const data = await api('/api/admin/settings', {
@@ -701,14 +701,14 @@ $('btn-save-settings').addEventListener('click', async () => {
         wordFilter,
       },
     });
-    $('settings-msg').textContent = data.message || 'Settings save ho gayi.';
-    toast(data.message || 'Settings save ho gayi.');
+    $('settings-msg').textContent = data.message || 'Settings saved.';
+    toast(data.message || 'Settings saved.');
   } catch (e) {
     $('settings-msg').textContent = e.message;
     toast(e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Settings save karo';
+    btn.textContent = 'Save settings';
   }
 });
 
@@ -720,7 +720,7 @@ let effectsSelectedUser = null;
 let adminSelf = null;
 const EFFECT_CATEGORIES = [
   ['frame', 'frames', 'Avatar frame', 'effects-frame', 'gallery-frames'],
-  ['name', 'nameEffects', 'Naam rang', 'effects-name', 'gallery-name'],
+  ['name', 'nameEffects', 'Name color', 'effects-name', 'gallery-name'],
   ['bg', 'backgrounds', 'Profile background', 'effects-bg', 'gallery-bg'],
   ['badgeAnim', 'badgeAnims', 'Badge animation', 'effects-badge-anim', 'gallery-badge-anim'],
 ];
@@ -857,7 +857,7 @@ function fillEffectSelects() {
     const select = $(selectId);
     select.textContent = '';
     const noneOpt = document.createElement('option');
-    noneOpt.value = 'none'; noneOpt.textContent = 'Koi nahi (hatao)';
+    noneOpt.value = 'none'; noneOpt.textContent = 'None (remove)';
     select.appendChild(noneOpt);
     for (const t of effectTemplates[templateKey]) {
       const opt = document.createElement('option');
@@ -886,7 +886,7 @@ function renderEffectsGrants() {
     }
   }
   if (!box.childNodes.length) {
-    box.appendChild(el('p', 'muted small', 'Grant karne ke liye koi template nahi mila.'));
+    box.appendChild(el('p', 'muted small', 'No template found to grant.'));
   }
 }
 function selectEffectsUser(user) {
@@ -896,7 +896,7 @@ function selectEffectsUser(user) {
   });
   $('effects-editor').hidden = false;
   $('effects-editor-title').textContent =
-    `${user.name || ''} ${user.username ? `@${user.username}` : ''} ko effect lagao`.trim();
+    `${user.name || ''} ${user.username ? `@${user.username}` : ''} — set effects`.trim();
   $('effects-msg').textContent = '';
   const fx = user.effects || {};
   for (const [key, , , selectId] of EFFECT_CATEGORIES) {
@@ -921,7 +921,7 @@ async function loadEffectsUsers() {
     row.appendChild(avatarNode(u));
     const main = el('span', 'effects-user-main');
     const name = el('span', 'item-name');
-    const nameText = el('span', '', u.name || '(naam nahi banaya)');
+    const nameText = el('span', '', u.name || '(no name set)');
     const nameCls = effectClass('name', effectsOfUser(u).name);
     if (nameCls) nameText.classList.add('effect-name-text', nameCls);
     name.appendChild(nameText);
@@ -945,11 +945,11 @@ function renderEffectsGallery() {
     noneCard.type = 'button';
     noneCard.dataset.category = key;
     noneCard.dataset.effectId = 'none';
-    noneCard.append(el('span', 'muted', 'Koi nahi'), el('span', 'effect-card-label', 'Effect hatao'));
+    noneCard.append(el('span', 'muted', 'None'), el('span', 'effect-card-label', 'Remove effect'));
     noneCard.addEventListener('click', () => {
       $(selectId).value = 'none';
       syncEffectsPreview();
-      if (!effectsSelectedUser) toast('Pehle upar se user chuno, phir Save dabao.');
+      if (!effectsSelectedUser) toast('Choose a user above first, then press Save.');
     });
     gallery.appendChild(noneCard);
     for (const t of effectTemplates[templateKey]) {
@@ -983,8 +983,8 @@ function renderEffectsGallery() {
       card.addEventListener('click', () => {
         $(selectId).value = t.id;
         syncEffectsPreview();
-        if (!effectsSelectedUser) toast('Pehle upar se user chuno, phir Save dabao.');
-        else $('effects-msg').textContent = `${t.label} select ho gaya — Save dabane par lagega.`;
+        if (!effectsSelectedUser) toast('Choose a user above first, then press Save.');
+        else $('effects-msg').textContent = `${t.label} selected — it will apply when you press Save.`;
       });
       gallery.appendChild(card);
     }
@@ -992,7 +992,7 @@ function renderEffectsGallery() {
   const total = EFFECT_CATEGORIES.reduce((sum, [, k]) => sum + effectTemplates[k].length, 0);
   $('effects-gallery-note').textContent = total
     ? ''
-    : 'Template list khaali aayi hai — backend se effects templates nahi mile.';
+    : 'The template list is empty — no effect templates came from the server.';
 }
 async function loadEffectsAdmin() {
   await loadEffectTemplates();
@@ -1013,27 +1013,27 @@ $('btn-effects-self').addEventListener('click', async () => {
       adminSelf = users.find((u) => u.isAdmin) || adminSelf;
     }
     if (adminSelf) selectEffectsUser(adminSelf);
-    else toast('Owner wala account list me nahi mila. Search me apna @username likhkar chuno.', true);
+    else toast('The owner account was not found in the list. Search for your @username and choose it.', true);
   } catch (e) { toast(e.message, true); }
 });
 $('btn-effects-clear').addEventListener('click', () => {
   for (const [, , , selectId] of EFFECT_CATEGORIES) $(selectId).value = 'none';
   syncEffectsPreview();
-  $('effects-msg').textContent = 'Saare effect hatane ke liye select ho gaye — Save dabao. Grant wale checkbox waise hi rahenge.';
+  $('effects-msg').textContent = 'All effects are set to be removed — press Save. Grant checkboxes will stay as they are.';
 });
 $('btn-effects-grant-all').addEventListener('click', () => {
   document.querySelectorAll('.grant-checkbox').forEach((cb) => { cb.checked = true; });
-  $('effects-msg').textContent = 'Sab grant select ho gaye — Save dabao.';
+  $('effects-msg').textContent = 'All grants selected — press Save.';
 });
 $('btn-effects-save').addEventListener('click', async () => {
   const btn = $('btn-effects-save');
-  if (!effectsSelectedUser) { toast('Pehle user chuno.', true); return; }
+  if (!effectsSelectedUser) { toast('Choose a user first.', true); return; }
   if (btn.disabled) return;
   const effects = currentEditorEffects();
   const grantedEffects = [...document.querySelectorAll('.grant-checkbox:checked')]
     .map((cb) => cb.dataset.effectId);
   btn.disabled = true;
-  btn.textContent = 'Save ho raha hai…';
+  btn.textContent = 'Saving…';
   try {
     const data = await api(`/api/admin/users/${effectsSelectedUser.id}`, {
       method: 'PATCH',
@@ -1042,8 +1042,8 @@ $('btn-effects-save').addEventListener('click', async () => {
     effectsSelectedUser.effects = effects;
     effectsSelectedUser.grantedEffects = grantedEffects;
     if (adminSelf && String(adminSelf.id) === String(effectsSelectedUser.id)) adminSelf = effectsSelectedUser;
-    $('effects-msg').textContent = data.message || 'Effects save ho gaye.';
-    toast(data.message || 'Effects save ho gaye.');
+    $('effects-msg').textContent = data.message || 'Effects saved.';
+    toast(data.message || 'Effects saved.');
     await loadEffectsUsers();
     syncEffectsPreview();
   } catch (e) {
@@ -1051,17 +1051,17 @@ $('btn-effects-save').addEventListener('click', async () => {
     toast(e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Effects save karo';
+    btn.textContent = 'Save effects';
   }
 });
 
 
 // ---------------------------------------------------------------- bots
 const BOT_FREQUENCY_OPTIONS = [
-  ['off', 'Band (post nahi)'],
-  ['slow', 'Dheere (12–18 ghante)'],
-  ['normal', 'Normal (4–6 ghante)'],
-  ['fast', 'Tez (1–2 ghante)'],
+  ['off', 'Off (no posts)'],
+  ['slow', 'Slow (12–18 hours)'],
+  ['normal', 'Normal (4–6 hours)'],
+  ['fast', 'Fast (1–2 hours)'],
 ];
 function botField(labelText, input) {
   const label = el('label', 'bot-field', labelText);
@@ -1094,7 +1094,7 @@ async function botPhotoDataUrl(file) {
     return canvas.toDataURL('image/jpeg', 0.85);
   } finally { URL.revokeObjectURL(url); }
 }
-// ---- AI Bot Factory (categories/personas/content types server se aate hain) ----
+// ---- AI Bot Factory (categories/personas/content types come from the server) ----
 let factoryMeta = null;
 const FALLBACK_CONTENT_TYPES = [
   { id: 'text', label: 'Text' }, { id: 'image', label: 'Image' },
@@ -1105,7 +1105,7 @@ const JOB_KIND_LABELS = {
   image: 'Image', video: 'Video', reel: 'Reel', 'status-image': 'Status image',
 };
 const JOB_STATUS_LABELS = {
-  queued: 'Line me hai', running: 'Ban raha hai', done: 'Ho gaya', failed: 'Fail',
+  queued: 'In queue', running: 'Creating', done: 'Done', failed: 'Fail',
 };
 function factoryContentTypes() {
   const types = factoryMeta && factoryMeta.contentTypes;
@@ -1192,7 +1192,7 @@ function factoryJobItem(job) {
     JOB_STATUS_LABELS[job.status] || job.status));
   main.appendChild(name);
   main.appendChild(el('div', 'item-sub',
-    `Shuru: ${fmtDate(job.createdAt)}${job.finishedAt ? ` · Khatam: ${fmtDate(job.finishedAt)}` : ''}`));
+    `Started: ${fmtDate(job.createdAt)}${job.finishedAt ? ` · Ends: ${fmtDate(job.finishedAt)}` : ''}`));
   if (job.status === 'failed' && job.error) {
     main.appendChild(el('div', 'item-sub factory-job-error', String(job.error)));
   }
@@ -1201,8 +1201,8 @@ function factoryJobItem(job) {
 }
 function renderFactory(data) {
   factoryMeta = data;
-  fillFactorySelect($('factory-category'), data.categories || [], 'Category nahi mili');
-  fillFactorySelect($('factory-persona'), data.personas || [], 'Persona nahi mila');
+  fillFactorySelect($('factory-category'), data.categories || [], 'No category found');
+  fillFactorySelect($('factory-persona'), data.personas || [], 'No persona found');
   const checks = $('factory-content-types');
   const previous = checkedContentTypes(checks);
   contentTypeChecks(checks, previous.length ? previous : ['text', 'image', 'status']);
@@ -1210,15 +1210,15 @@ function renderFactory(data) {
   const note = $('factory-ffmpeg-note');
   if (data.ffmpegAvailable === false) {
     note.hidden = false;
-    note.textContent = 'Sach ye hai: server par ffmpeg nahi mila, isliye video generation abhi nahi chalegi. Text, image aur status chalenge; video ke liye server par ffmpeg install hona chahiye.';
+    note.textContent = 'The truth is: ffmpeg was not found on the server, so video generation will not work yet. Text, image and status will work; for video, ffmpeg must be installed on the server.';
   } else {
     note.hidden = true;
     note.textContent = '';
   }
   const s = data.stats || {};
   $('factory-stats').textContent =
-    `Kul bot: ${s.totalBots ?? 0} · Chalu: ${s.enabledBots ?? 0} · Aaj ki post: ${s.postsToday ?? 0}`
-    + ` · Jobs — line me: ${s.jobsQueued ?? 0}, ho gaye: ${s.jobsDone ?? 0}, fail: ${s.jobsFailed ?? 0}`;
+    `Total bots: ${s.totalBots ?? 0} · On: ${s.enabledBots ?? 0} · Posts today: ${s.postsToday ?? 0}`
+    + ` · Jobs — in queue: ${s.jobsQueued ?? 0}, done: ${s.jobsDone ?? 0}, fail: ${s.jobsFailed ?? 0}`;
   const jobsBox = $('factory-jobs');
   jobsBox.textContent = '';
   const jobs = Array.isArray(data.jobs) ? data.jobs : [];
@@ -1232,9 +1232,9 @@ async function loadFactory() {
     renderFactory(data);
     return data;
   } catch (e) {
-    // Factory API na mile to bhi purani bot list chalti rahe.
-    $('factory-msg').textContent = `Factory load nahi hui: ${e.message}`;
-    $('factory-stats').textContent = 'Factory stats nahi aaye.';
+    // Even if the Factory API is not found, the old bot list keeps working.
+    $('factory-msg').textContent = `Could not load factory: ${e.message}`;
+    $('factory-stats').textContent = 'Factory stats did not load.';
     if (!$('factory-content-types').childNodes.length) {
       contentTypeChecks($('factory-content-types'), ['text', 'image', 'status']);
     }
@@ -1249,7 +1249,7 @@ document.querySelectorAll('.traffic-btn').forEach((btn) => {
     try {
       const data = await api('/api/admin/bots/traffic', { method: 'POST', body: { mode } });
       renderTrafficMode(data.trafficMode || mode);
-      toast(data.message || 'Traffic mode badal gaya.');
+      toast(data.message || 'Traffic mode changed.');
       await loadBots();
     } catch (e) { toast(e.message, true); }
     finally {
@@ -1264,16 +1264,16 @@ $('btn-factory-create').addEventListener('click', async () => {
   const persona = $('factory-persona').value;
   const count = Number($('factory-count').value);
   const contentTypes = checkedContentTypes($('factory-content-types'));
-  if (!category) { toast('Pehle category chuno.', true); return; }
-  if (!persona) { toast('Pehle persona chuno.', true); return; }
+  if (!category) { toast('Choose a category first.', true); return; }
+  if (!persona) { toast('Choose a persona first.', true); return; }
   if (!Number.isInteger(count) || count < 1 || count > 20) {
-    toast('Bot ki sankhya 1 se 20 ke beech rakho.', true);
+    toast('Keep the number of bots between 1 and 20.', true);
     $('factory-count').focus();
     return;
   }
-  if (!contentTypes.length) { toast('Kam se kam ek content type tick karo.', true); return; }
+  if (!contentTypes.length) { toast('Tick at least one content type.', true); return; }
   btn.disabled = true;
-  btn.textContent = 'Bot ban rahe hain…';
+  btn.textContent = 'Creating bots…';
   try {
     const data = await api('/api/admin/bots/factory', {
       method: 'POST',
@@ -1284,15 +1284,15 @@ $('btn-factory-create').addEventListener('click', async () => {
       },
     });
     const made = Array.isArray(data.bots) ? data.bots.length : count;
-    toast(data.message || `${made} bot ban gaye.`);
-    $('factory-msg').textContent = data.message || `${made} bot ban gaye — neeche list me dikh rahe hain.`;
+    toast(data.message || `${made} bots created.`);
+    $('factory-msg').textContent = data.message || `${made} bots created — see them in the list below.`;
     await loadBots();
   } catch (e) {
     $('factory-msg').textContent = e.message;
     toast(e.message, true);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Bot banao';
+    btn.textContent = 'Create bots';
   }
 });
 
@@ -1305,7 +1305,7 @@ async function loadBots() {
     const current = select.value;
     select.textContent = '';
     const all = document.createElement('option');
-    all.value = ''; all.textContent = 'Saari category';
+    all.value = ''; all.textContent = 'All categories';
     select.appendChild(all);
     for (const c of data.categories || []) {
       const opt = document.createElement('option');
@@ -1328,24 +1328,24 @@ function renderBots() {
   for (const bot of bots) list.appendChild(botItem(bot));
   $('bots-empty').hidden = bots.length > 0;
   $('bots-empty').textContent = allBotsCache.length
-    ? 'Is search/category me koi bot nahi mila.'
-    : '🗑️ Saare bot delete ho gaye hain — bot ginati 0 hai. Naya bot banana band hai.';
+    ? 'No bot found in this search/category.'
+    : '🗑️ All bots deleted — bot count is 0. Creating new bots is off.';
 }
 async function botBulk(action, scope, btn) {
   const category = scope === 'category' ? $('bot-category-filter').value : null;
   if (scope === 'category' && !category) {
-    toast('Pehle upar category chuno, phir ye button dabao.', true);
+    toast('Choose a category above first, then press this button.', true);
     return;
   }
   const keepPosts = $('bot-bulk-keep-posts').checked;
   if (action === 'delete') {
-    const who = category ? `"${category}" category ke saare bot` : 'SAARE bot';
-    if (!confirm(`${who} ${keepPosts ? 'band (retire) kar dein? Purani post rahengi.' : 'unki post samet hamesha ke liye delete kar dein? Wapas nahi aayenge.'}`)) return;
+    const who = category ? `"${category}" category — all bots` : 'ALL bots';
+    if (!confirm(`${who} ${keepPosts ? '— turn off (retire)? Old posts will stay.' : '— delete forever with their posts? They cannot come back.'}`)) return;
   }
   if (action === 'suspend' && !confirm(
-    `${category ? `"${category}" category ke` : 'Saare'} bot suspend kar dein? Unki post/profile bhi band ho jayegi.`)) return;
+    `${category ? `"${category}" category` : 'All'} bots — suspend them? Their posts/profile will also stop.`)) return;
   if (action === 'hide' && !confirm(
-    `${category ? `"${category}" category ke` : 'Saare'} bot dusre users se chhupa dein? Bot post karte rahenge, par aam user ko kahin nahi dikhenge. Sirf admin ko dikhenge.`)) return;
+    `${category ? `"${category}" category` : 'All'} bots — hide them from other users? Bots will keep posting, but normal users will not see them anywhere. Only the admin will see them.`)) return;
   btn.disabled = true;
   try {
     const data = await api('/api/admin/bots/bulk', {
@@ -1367,18 +1367,18 @@ function botItem(bot) {
   name.appendChild(el('span', '', bot.name || 'Bot'));
   appendBadgeTitle(name, bot);
   name.appendChild(el('span', `tag ${bot.enabled ? 'online' : 'dismissed'}`,
-    bot.enabled ? 'CHALU' : 'PAUSE'));
-  if (bot.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
-  if (bot.hiddenFromUsers) name.appendChild(el('span', 'tag dismissed', '🙈 CHHUPA HAI'));
+    bot.enabled ? 'ON' : 'PAUSED'));
+  if (bot.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPENDED'));
+  if (bot.hiddenFromUsers) name.appendChild(el('span', 'tag dismissed', '🙈 HIDDEN'));
   main.appendChild(name);
   main.appendChild(el('div', 'item-sub',
     `@${bot.username} · ${bot.category} · ${bot.followersCount} followers`));
   if (bot.hiddenFromUsers) main.appendChild(el('div', 'item-sub',
-    '🙈 Dusre users se chhupa hai — feed/search/profile/status/reels/LifeVerse me aam user ko nahi dikhta. Sirf admin ko dikhta hai, post karta rehta hai.'));
+    '🙈 Hidden from other users — normal users do not see it in feed/search/profile/status/reels/LifeVerse. Only the admin sees it; it keeps posting.'));
   main.appendChild(el('div', 'item-sub',
-    `Kul post: ${bot.postCount} · Active status: ${bot.statusCount} · Content: ${bot.contentCount} lines (${bot.contentSource === 'custom' ? 'owner ki jodi hui' : 'library'})`));
+    `Total posts: ${bot.postCount} · Active status: ${bot.statusCount} · Content: ${bot.contentCount} lines (${bot.contentSource === 'custom' ? 'added by owner' : 'library'})`));
   main.appendChild(el('div', 'item-sub',
-    `Aakhri post: ${bot.lastPostAt ? fmtDate(bot.lastPostAt) : 'abhi nahi'} · Agli post: ${bot.nextPostAt ? fmtDate(bot.nextPostAt) : '—'}`));
+    `Last post: ${bot.lastPostAt ? fmtDate(bot.lastPostAt) : 'not yet'} · Next post: ${bot.nextPostAt ? fmtDate(bot.nextPostAt) : '—'}`));
   const botContentTypes = Array.isArray(bot.contentTypes) ? bot.contentTypes : [];
   main.appendChild(el('div', 'item-sub',
     `Persona: ${personaLabel(bot.persona) || '—'} · Content: ${botContentTypes.length ? botContentTypes.map(contentTypeLabel).join(', ') : '—'}`));
@@ -1388,33 +1388,33 @@ function botItem(bot) {
   }
   if (bot.jobs) {
     main.appendChild(el('div', 'item-sub',
-      `Generation jobs: ${bot.jobs.queued ?? 0} line me · ${bot.jobs.done ?? 0} ho gaye · ${bot.jobs.failed ?? 0} fail`));
+      `Generation jobs: ${bot.jobs.queued ?? 0} in queue · ${bot.jobs.done ?? 0} done · ${bot.jobs.failed ?? 0} fail`));
   }
   if (bot.trend) {
     main.appendChild(el('div', 'item-sub',
-      `Khabar source: ${bot.trend.sourceEnabled ? 'CHALU' : 'BAND'} · ${bot.trend.sources.join(', ')} · Dekhi khabar: ${bot.trend.seenCount}`));
+      `News source: ${bot.trend.sourceEnabled ? 'ON' : 'OFF'} · ${bot.trend.sources.join(', ')} · News seen: ${bot.trend.seenCount}`));
     if (bot.trend.lastCheckedAt) main.appendChild(el('div', 'item-sub',
-      `Aakhri source check: ${fmtDate(bot.trend.lastCheckedAt)}${bot.trend.lastError ? ` · Dikkat: ${bot.trend.lastError}` : ''}`));
+      `Last source check: ${fmtDate(bot.trend.lastCheckedAt)}${bot.trend.lastError ? ` · Problem: ${bot.trend.lastError}` : ''}`));
   }
   main.appendChild(el('div', 'item-sub',
     bot.avatarSource === 'owner'
-      ? 'DP: owner ki lagayi photo (auto-change se surakshit)'
-      : `DP: bot ki khud banayi generated design ${bot.avatarVariant || 1}${bot.avatarNextChangeAt ? ` · agli khud badlegi: ${fmtDate(bot.avatarNextChangeAt)}` : ''}`));
+      ? 'DP: photo added by the owner (safe from auto-change)'
+      : `DP: bot's own generated design ${bot.avatarVariant || 1}${bot.avatarNextChangeAt ? ` · next auto-change: ${fmtDate(bot.avatarNextChangeAt)}` : ''}`));
   if (bot.health) {
     const healthLabel = {
-      theek: '🟢 Health theek', pause: '⏸ Pause hai',
-      suspend: '⛔ Suspend hai', dikkat: '🟠 Dikkat hai',
+      theek: '🟢 Health good', pause: '⏸ Paused',
+      suspend: '⛔ Suspended', dikkat: '🟠 Problem',
     }[bot.health.status] || bot.health.status;
     main.appendChild(el('div', 'item-sub',
-      `${healthLabel} · Aakhri post: ${bot.health.lastPostAt ? fmtDate(bot.health.lastPostAt) : 'abhi nahi'}`
-      + ` · Fail job: ${bot.health.failedJobs} · Line me job: ${bot.health.queuedJobs}`
-      + (bot.health.lastError ? ` · Aakhri dikkat: ${bot.health.lastError}` : '')));
+      `${healthLabel} · Last post: ${bot.health.lastPostAt ? fmtDate(bot.health.lastPostAt) : 'not yet'}`
+      + ` · Failed jobs: ${bot.health.failedJobs} · Jobs in queue: ${bot.health.queuedJobs}`
+      + (bot.health.lastError ? ` · Last problem: ${bot.health.lastError}` : '')));
   }
   if (bot.about) main.appendChild(el('div', 'item-body', bot.about));
   top.appendChild(main);
   item.appendChild(top);
 
-  // On/off + frequency + abhi post
+  // On/off + frequency + post now
   const controls = el('div', 'actions bot-controls');
   const freqSelect = document.createElement('select');
   freqSelect.setAttribute('aria-label', 'Bot frequency');
@@ -1424,8 +1424,8 @@ function botItem(bot) {
     freqSelect.appendChild(opt);
   }
   freqSelect.value = bot.frequency || 'normal';
-  controls.appendChild(botField('Kitni baar post kare', freqSelect));
-  controls.appendChild(actionBtn(bot.enabled ? 'Pause karo' : 'Chalu karo',
+  controls.appendChild(botField('How often to post', freqSelect));
+  controls.appendChild(actionBtn(bot.enabled ? 'Pause' : 'Turn on',
     bot.enabled ? 'warn' : 'ok', async () => {
       const data = await api(`/api/admin/bots/${bot.id}`, {
         method: 'PATCH',
@@ -1435,59 +1435,59 @@ function botItem(bot) {
       await loadBots();
     }));
   controls.appendChild(actionBtn(
-    bot.hiddenFromUsers ? '👀 Dusre user ko dikhao' : '🙈 Dusre user se chhupao',
+    bot.hiddenFromUsers ? '👀 Show to other users' : '🙈 Hide from other users',
     bot.hiddenFromUsers ? 'ok' : 'warn', async () => {
       if (!bot.hiddenFromUsers && !confirm(
-        `@${bot.username} ko dusre users se chhupa dein? Bot post karta rahega, par aam user ko kahin nahi dikhega. Sirf admin ko dikhega.`)) return;
+        `@${bot.username}: hide from other users? The bot will keep posting, but normal users will not see it anywhere. Only the admin will see it.`)) return;
       const data = await api(`/api/admin/bots/${bot.id}`, {
         method: 'PATCH', body: { hiddenFromUsers: !bot.hiddenFromUsers },
       });
       toast(data.message);
       await loadBots();
     }));
-  controls.appendChild(actionBtn('🗑 Bot delete karo', 'danger', async () => {
-    if (!confirm(`@${bot.username} aur uski saari post hamesha ke liye delete kar dein? Wapas nahi aayega.`)) return;
+  controls.appendChild(actionBtn('🗑 Delete bot', 'danger', async () => {
+    if (!confirm(`@${bot.username}: delete this bot and all its posts forever? It cannot come back.`)) return;
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'DELETE', body: { keepPosts: false },
     });
     toast(data.message);
     await loadBots();
   }));
-  controls.appendChild(actionBtn('Frequency save karo', 'ghost', async () => {
+  controls.appendChild(actionBtn('Save frequency', 'ghost', async () => {
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'PATCH', body: { frequency: freqSelect.value },
     });
     toast(data.message);
     await loadBots();
   }));
-  controls.appendChild(actionBtn('Abhi post karo', 'primary', async () => {
+  controls.appendChild(actionBtn('Post now', 'primary', async () => {
     const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
       method: 'POST', body: { kind: 'post' },
     });
     toast(data.message);
     await loadBots();
   }));
-  controls.appendChild(actionBtn('Abhi status lagao', 'ghost', async () => {
+  controls.appendChild(actionBtn('Post status now', 'ghost', async () => {
     const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
       method: 'POST', body: { kind: 'status' },
     });
     toast(data.message);
     await loadBots();
   }));
-  for (const [label, kind] of [['Image banao', 'image'], ['Video banao', 'video']]) {
+  for (const [label, kind] of [['Create image', 'image'], ['Create video', 'video']]) {
     controls.appendChild(actionBtn(label, 'ghost', async () => {
       const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
         method: 'POST', body: { kind },
       });
       toast(data.message || (data.queued
-        ? `${label.replace(' banao', '')} line me lag gaya — upar jobs me dikhega.`
-        : 'Ho gaya.'));
+        ? `${label.replace('Create ', '')} is in the queue — see it in jobs above.`
+        : 'Done.'));
       await loadBots();
     }));
   }
   if (bot.trend) {
     controls.appendChild(actionBtn(
-      bot.trend.sourceEnabled ? 'Khabar source band karo' : 'Khabar source chalu karo',
+      bot.trend.sourceEnabled ? 'Turn off news source' : 'Turn on news source',
       bot.trend.sourceEnabled ? 'warn' : 'ok', async () => {
         const data = await api(`/api/admin/bots/${bot.id}`, {
           method: 'PATCH', body: { trendSourceEnabled: !bot.trend.sourceEnabled },
@@ -1498,19 +1498,19 @@ function botItem(bot) {
   }
   item.appendChild(controls);
 
-  // Naam / category / bio / photo
+  // Name / category / bio / photo
   const edit = el('div', 'bot-edit');
   const nameInput = botInput(bot.name, 50);
   const catInput = botInput(bot.category, 30);
   const bioInput = document.createElement('textarea');
   bioInput.rows = 2; bioInput.maxLength = 140; bioInput.value = bot.about || '';
-  edit.append(botField('Naam', nameInput), botField('Category', catInput),
+  edit.append(botField('Name', nameInput), botField('Category', catInput),
     botField('Bio', bioInput));
   const photoInput = document.createElement('input');
   photoInput.type = 'file'; photoInput.accept = 'image/*'; photoInput.hidden = true;
   edit.appendChild(photoInput);
   const editActions = el('div', 'actions');
-  editActions.appendChild(actionBtn('Naam/bio save karo', 'primary', async () => {
+  editActions.appendChild(actionBtn('Save name/bio', 'primary', async () => {
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'PATCH',
       body: { name: nameInput.value.trim(), category: catInput.value.trim(), about: bioInput.value.trim() },
@@ -1518,13 +1518,13 @@ function botItem(bot) {
     toast(data.message);
     await loadBots();
   }));
-  editActions.appendChild(actionBtn('Nayi DP banao', 'ghost', async () => {
+  editActions.appendChild(actionBtn('Make new DP', 'ghost', async () => {
     const data = await api(`/api/admin/bots/${bot.id}/avatar/regenerate`, { method: 'POST', body: {} });
     toast(data.message);
     await loadBots();
   }));
-  editActions.appendChild(actionBtn('Photo badlo', 'ghost', async () => { photoInput.click(); }));
-  editActions.appendChild(actionBtn('Photo hatao', 'ghost', async () => {
+  editActions.appendChild(actionBtn('Change photo', 'ghost', async () => { photoInput.click(); }));
+  editActions.appendChild(actionBtn('Remove photo', 'ghost', async () => {
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'PATCH', body: { avatar: null },
     });
@@ -1542,7 +1542,7 @@ function botItem(bot) {
       });
       toast(data.message);
       await loadBots();
-    } catch (e) { toast(e.message || 'Photo nahi lagi.', true); }
+    } catch (e) { toast(e.message || 'Photo could not be added.', true); }
   });
   edit.appendChild(editActions);
   item.appendChild(edit);
@@ -1556,14 +1556,14 @@ function botItem(bot) {
     badgeSelect.appendChild(opt);
   }
   badgeSelect.value = badgeKindOf(bot);
-  const titleInput = botInput(bot.title || 'Bot', 40, 'Jaise: Bot, Creator, VIP');
+  const titleInput = botInput(bot.title || 'Bot', 40, 'Example: Bot, Creator, VIP');
   badgeRow.append(botField('Badge', badgeSelect), botField('Title', titleInput));
   const effectSelects = {};
-  for (const [key, label] of [['frame', 'Frame'], ['name', 'Naam rang'],
+  for (const [key, label] of [['frame', 'Frame'], ['name', 'Name color'],
     ['bg', 'Background'], ['badgeAnim', 'Badge animation']]) {
     const select = document.createElement('select');
     const none = document.createElement('option');
-    none.value = 'none'; none.textContent = 'Koi nahi';
+    none.value = 'none'; none.textContent = 'None';
     select.appendChild(none);
     select.dataset.effectKey = key;
     effectSelects[key] = select;
@@ -1585,7 +1585,7 @@ function botItem(bot) {
     }
   }).catch(() => {});
   const badgeActions = el('div', 'actions');
-  badgeActions.appendChild(actionBtn('Badge/title/effect save karo', 'primary', async () => {
+  badgeActions.appendChild(actionBtn('Save badge/title/effects', 'primary', async () => {
     const effects = {};
     for (const [key, select] of Object.entries(effectSelects)) effects[key] = select.value;
     const data = await api(`/api/admin/users/${bot.id}`, {
@@ -1608,7 +1608,7 @@ function botItem(bot) {
   }
   if (!personaOptions.length) {
     const opt = document.createElement('option');
-    opt.value = ''; opt.textContent = 'Persona list nahi aayi';
+    opt.value = ''; opt.textContent = 'Persona list did not load';
     personaSelect.appendChild(opt);
   }
   for (const p of personaOptions) {
@@ -1617,7 +1617,7 @@ function botItem(bot) {
     personaSelect.appendChild(opt);
   }
   if (bot.persona) personaSelect.value = bot.persona;
-  factoryRow.appendChild(botField('Persona (andaaz)', personaSelect));
+  factoryRow.appendChild(botField('Persona (style)', personaSelect));
   const botTypeChecks = el('div', 'content-type-row');
   contentTypeChecks(botTypeChecks, botContentTypes);
   const typesField = el('div', 'bot-field');
@@ -1625,39 +1625,39 @@ function botItem(bot) {
   typesField.appendChild(botTypeChecks);
   factoryRow.appendChild(typesField);
   const factoryActions = el('div', 'actions');
-  factoryActions.appendChild(actionBtn('Persona/content save karo', 'primary', async () => {
+  factoryActions.appendChild(actionBtn('Save persona/content', 'primary', async () => {
     const contentTypes = checkedContentTypes(botTypeChecks);
-    if (!contentTypes.length) { toast('Kam se kam ek content type tick karo.', true); return; }
+    if (!contentTypes.length) { toast('Tick at least one content type.', true); return; }
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'PATCH',
       body: { persona: personaSelect.value || null, contentTypes },
     });
-    toast(data.message || 'Persona aur content type save ho gaye.');
+    toast(data.message || 'Persona and content type saved.');
     await loadBots();
   }));
   factoryRow.appendChild(factoryActions);
   item.appendChild(factoryRow);
 
-  // Content lines + posts (khulne par load)
+  // Content lines + posts (loaded when opened)
   const detail = el('div', 'bot-detail');
   detail.hidden = true;
   const detailActions = el('div', 'actions');
-  detailActions.appendChild(actionBtn('Content aur post dekho', 'ghost', async () => {
+  detailActions.appendChild(actionBtn('See content and posts', 'ghost', async () => {
     if (!detail.hidden) { detail.hidden = true; return; }
-    detail.textContent = 'Load ho raha hai…';
+    detail.textContent = 'Loading…';
     detail.hidden = false;
     const [content, postsData] = await Promise.all([
       api(`/api/admin/bots/${bot.id}/content`),
       api(`/api/admin/bots/${bot.id}/posts?limit=30`),
     ]);
     detail.textContent = '';
-    detail.appendChild(el('h4', '', `Content lines (${content.source === 'custom' ? 'owner ki' : 'library'})`));
+    detail.appendChild(el('h4', '', `Content lines (${content.source === 'custom' ? 'by owner' : 'library'})`));
     const linesBox = el('div', 'bot-lines');
     for (const line of content.lines) {
       const row = el('div', 'bot-line');
       row.appendChild(el('span', '', line.body));
       if (line.id) {
-        row.appendChild(actionBtn('Hatao', 'danger', async () => {
+        row.appendChild(actionBtn('Remove', 'danger', async () => {
           const data = await api(`/api/admin/bots/${bot.id}/content/${line.id}`, { method: 'DELETE' });
           toast(data.message);
           await loadBots();
@@ -1668,31 +1668,31 @@ function botItem(bot) {
     detail.appendChild(linesBox);
     const addBox = document.createElement('textarea');
     addBox.rows = 3;
-    addBox.placeholder = 'Nayi content line likho — har line ek post/status. Jodte hi bot yahi lines use karega.';
+    addBox.placeholder = 'Write new content lines — each line is one post/status. As soon as you add them, the bot will use these lines.';
     detail.appendChild(addBox);
-    detail.appendChild(actionBtn('Content lines jodo', 'primary', async () => {
+    detail.appendChild(actionBtn('Add content lines', 'primary', async () => {
       const data = await api(`/api/admin/bots/${bot.id}/content`, {
         method: 'POST', body: { lines: addBox.value },
       });
       toast(data.message);
       await loadBots();
     }));
-    detail.appendChild(el('h4', '', 'Bot ki post'));
-    if (!postsData.posts.length) detail.appendChild(el('p', 'muted small', 'Abhi koi post nahi hai.'));
+    detail.appendChild(el('h4', '', 'Bot posts'));
+    if (!postsData.posts.length) detail.appendChild(el('p', 'muted small', 'No posts yet.'));
     for (const post of postsData.posts) {
       const row = el('div', 'bot-line');
       row.appendChild(el('span', '',
         `${fmtDate(post.createdAt)} · ${String(post.caption || '').slice(0, 140)} · ${post.likeCount} like`));
       row.appendChild(actionBtn('Post delete', 'danger', async () => {
-        if (!confirm('Ye bot post delete kar dein?')) return;
+        if (!confirm('Delete this bot post?')) return;
         const data = await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
-        toast(data.message || 'Post delete ho gayi.');
+        toast(data.message || 'Post deleted.');
         await loadBots();
       }));
       detail.appendChild(row);
     }
     if (postsData.statuses.length) {
-      detail.appendChild(el('h4', '', 'Bot ke status'));
+      detail.appendChild(el('h4', '', 'Bot statuses'));
       for (const st of postsData.statuses) {
         detail.appendChild(el('div', 'bot-line',
           `${fmtDate(st.createdAt)} · ${String(st.body || '').slice(0, 140)}`));
@@ -1700,7 +1700,7 @@ function botItem(bot) {
     }
   }));
   detailActions.appendChild(actionBtn(
-    bot.suspended ? 'Suspend hatao' : 'Suspend karo', bot.suspended ? 'ok' : 'warn',
+    bot.suspended ? 'Remove suspend' : 'Suspend', bot.suspended ? 'ok' : 'warn',
     async () => {
       const data = await api(`/api/admin/users/${bot.id}`, {
         method: 'PATCH', body: { suspended: !bot.suspended },
@@ -1708,16 +1708,16 @@ function botItem(bot) {
       toast(data.message);
       await loadBots();
     }));
-  detailActions.appendChild(actionBtn('Bot band karo, post rakho', 'warn', async () => {
-    if (!confirm(`@${bot.username} band (retire) kar dein? Purani post feed me dikhti rahengi, nayi post nahi aayegi.`)) return;
+  detailActions.appendChild(actionBtn('Turn off bot, keep posts', 'warn', async () => {
+    if (!confirm(`@${bot.username}: turn off (retire) this bot? Old posts will keep showing in the feed; no new posts will come.`)) return;
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'DELETE', body: { keepPosts: true },
     });
     toast(data.message);
     await loadBots();
   }));
-  detailActions.appendChild(actionBtn('Bot + post delete karo', 'danger', async () => {
-    if (!confirm(`@${bot.username} aur uski saari post hamesha ke liye delete kar dein?`)) return;
+  detailActions.appendChild(actionBtn('Delete bot + posts', 'danger', async () => {
+    if (!confirm(`@${bot.username}: delete this bot and all its posts forever?`)) return;
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'DELETE', body: { keepPosts: false },
     });
@@ -1768,7 +1768,7 @@ document.querySelectorAll('[data-bulk]').forEach((btn) => {
   btn.addEventListener('click', () => botBulk(btn.dataset.bulk, btn.dataset.scope, btn));
 });
 $('btn-refresh-bots').addEventListener('click', () => {
-  loadBots().then(() => toast('Bots refresh ho gaye.')).catch((e) => toast(e.message, true));
+  loadBots().then(() => toast('Bots refreshed.')).catch((e) => toast(e.message, true));
 });
 
 
@@ -1778,7 +1778,7 @@ async function loadLifeVerseAdmin() {
   const data = await api('/api/admin/lifeverse');
   lifeVerseMoods = data.moods || [];
   $('lifeverse-admin-stats').textContent =
-    `${data.stats.citizens} AI Citizens · ${data.stats.communities} mohalle · ${data.stats.friendships} AI dostiyan — ${data.tagline}`;
+    `${data.stats.citizens} AI Citizens · ${data.stats.communities} communities · ${data.stats.friendships} AI friendships — ${data.tagline}`;
   const fillSelect = (id, items, keepFirst) => {
     const select = $(id);
     const current = select.value;
@@ -1812,10 +1812,10 @@ async function loadLifeVerseAdmin() {
     top.appendChild(main);
     item.appendChild(top);
     const actions = el('div', 'actions');
-    const del = el('button', 'btn danger', 'Mohalla hatao');
+    const del = el('button', 'btn danger', 'Remove community');
     del.type = 'button';
     del.addEventListener('click', async () => {
-      if (!confirm(`"${community.name}" mohalla hata dein? Post feed me rahengi, sirf mohalla jayega.`)) return;
+      if (!confirm(`"${community.name}" — remove this community? Posts will stay in the feed; only the community will go.`)) return;
       del.disabled = true;
       try {
         const result = await api(`/api/admin/lifeverse/communities/${community.id}`,
@@ -1842,10 +1842,10 @@ function renderEngineAdmin(engine) {
   $('lv-engine-speed').value = engine.speed;
   const st = engine.stats || {};
   $('lv-engine-stats').textContent =
-    `${engine.enabled ? '🟢 Chalu' : '⏸ Band'} · raftaar ${engine.speed} · line me ${st.queuedJobs || 0} post`
-    + ` · aaj 🤖 ${st.reactionsToday || 0} AI reaction, ${st.commentsToday || 0} AI comment,`
+    `${engine.enabled ? '🟢 On' : '⏸ Off'} · speed ${engine.speed} · in queue ${st.queuedJobs || 0} post`
+    + ` · today 🤖 ${st.reactionsToday || 0} AI reaction, ${st.commentsToday || 0} AI comment,`
     + ` ${st.sharesToday || 0} AI share, ${st.ignoresToday || 0} ignore`
-    + ` · kul ${st.doneJobs || 0} post par faisla ho chuka`;
+    + ` · total ${st.doneJobs || 0} posts decided`;
   const list = $('lv-engine-actions');
   list.textContent = '';
   for (const a of engine.recentActions || []) {
@@ -1854,7 +1854,7 @@ function renderEngineAdmin(engine) {
     const kindLabel = { react: '🤖 AI reaction', comment: '🤖 AI comment', share: '🤖 AI share' }[a.kind] || a.kind;
     main.appendChild(el('div', 'item-name', `${kindLabel} — ${a.citizen} (@${a.username})`));
     main.appendChild(el('p', 'muted small',
-      `${a.targetType === 'reel' ? 'Reel' : 'Post'} #${a.targetId}${a.reason ? ` · wajah: ${a.reason}` : ''}`));
+      `${a.targetType === 'reel' ? 'Reel' : 'Post'} #${a.targetId}${a.reason ? ` · reason: ${a.reason}` : ''}`));
     if (a.body) main.appendChild(el('p', 'small', a.body));
     item.appendChild(main);
     list.appendChild(item);
@@ -1870,15 +1870,15 @@ function lifeVerseCitizenItem(citizen) {
   name.appendChild(el('span', '', citizen.name || 'AI Citizen'));
   appendBadgeTitle(name, citizen);
   name.appendChild(el('span', 'tag online', 'AI CITIZEN'));
-  if (citizen.paused) name.appendChild(el('span', 'tag dismissed', 'PAUSE'));
-  if (citizen.hiddenFromUsers) name.appendChild(el('span', 'tag dismissed', '🙈 CHHUPA HAI'));
+  if (citizen.paused) name.appendChild(el('span', 'tag dismissed', 'PAUSED'));
+  if (citizen.hiddenFromUsers) name.appendChild(el('span', 'tag dismissed', '🙈 HIDDEN'));
   main.appendChild(name);
   main.appendChild(el('p', 'muted small',
-    `@${citizen.username} · ${citizen.moodEmoji} ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.friendsCount} AI dost · diary ${citizen.diaryCount} entry`));
+    `@${citizen.username} · ${citizen.moodEmoji} ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.friendsCount} AI friends · diary ${citizen.diaryCount} entries`));
   if (citizen.personality) main.appendChild(el('p', 'small', citizen.personality));
   if (citizen.communities && citizen.communities.length) {
     main.appendChild(el('p', 'muted small',
-      `Mohalle: ${citizen.communities.map((c) => `${c.emoji} ${c.name}`).join(', ')}`));
+      `Communities: ${citizen.communities.map((c) => `${c.emoji} ${c.name}`).join(', ')}`));
   }
   top.appendChild(main);
   item.appendChild(top);
@@ -1888,7 +1888,7 @@ function lifeVerseCitizenItem(citizen) {
   const moodSelect = document.createElement('select');
   const autoOpt = document.createElement('option');
   autoOpt.value = 'auto';
-  autoOpt.textContent = 'Auto (samay se badle)';
+  autoOpt.textContent = 'Auto (changes with time)';
   moodSelect.appendChild(autoOpt);
   for (const mood of lifeVerseMoods) {
     const opt = document.createElement('option');
@@ -1904,13 +1904,13 @@ function lifeVerseCitizenItem(citizen) {
   personalityInput.maxLength = 200;
   personalityInput.value = citizen.personality || '';
   personalityLabel.appendChild(personalityInput);
-  const cityLabel = el('label', 'bot-field', 'Sheher');
+  const cityLabel = el('label', 'bot-field', 'City');
   const cityInput = document.createElement('input');
   cityInput.type = 'text';
   cityInput.maxLength = 60;
   cityInput.value = citizen.city || '';
   cityLabel.appendChild(cityInput);
-  const interestsLabel = el('label', 'bot-field', 'Pasand (comma se alag)');
+  const interestsLabel = el('label', 'bot-field', 'Interests (separate with commas)');
   const interestsInput = document.createElement('input');
   interestsInput.type = 'text';
   interestsInput.value = (citizen.interests || []).join(', ');
@@ -1919,7 +1919,7 @@ function lifeVerseCitizenItem(citizen) {
   item.appendChild(form);
 
   const actions = el('div', 'actions');
-  const save = el('button', 'btn primary', 'Save karo');
+  const save = el('button', 'btn primary', 'Save');
   save.type = 'button';
   save.addEventListener('click', async () => {
     save.disabled = true;
@@ -1939,7 +1939,7 @@ function lifeVerseCitizenItem(citizen) {
     finally { save.disabled = false; }
   });
   const pause = el('button', `btn ${citizen.paused ? 'ok' : 'ghost'}`,
-    citizen.paused ? 'Citizen chalu karo' : 'Citizen pause karo');
+    citizen.paused ? 'Resume citizen' : 'Pause citizen');
   pause.type = 'button';
   pause.addEventListener('click', async () => {
     pause.disabled = true;
@@ -1947,32 +1947,32 @@ function lifeVerseCitizenItem(citizen) {
       await api(`/api/admin/lifeverse/citizens/${citizen.id}`, {
         method: 'PATCH', body: { paused: !citizen.paused },
       });
-      toast(citizen.paused ? 'Citizen chalu ho gaya.' : 'Citizen pause ho gaya — post aur jawab band.');
+      toast(citizen.paused ? 'Citizen resumed.' : 'Citizen paused — posts and replies are off.');
       await loadLifeVerseAdmin();
     } catch (e) { toast(e.message, true); }
     finally { pause.disabled = false; }
   });
   const hide = el('button', `btn ${citizen.hiddenFromUsers ? 'ok' : 'warn'}`,
-    citizen.hiddenFromUsers ? '👀 Dusre user ko dikhao' : '🙈 Dusre user se chhupao');
+    citizen.hiddenFromUsers ? '👀 Show to other users' : '🙈 Hide from other users');
   hide.type = 'button';
   hide.addEventListener('click', async () => {
     if (!citizen.hiddenFromUsers && !confirm(
-      `@${citizen.username} ko dusre users se chhupa dein? Citizen post karta rahega, par aam user ko kahin nahi dikhega.`)) return;
+      `@${citizen.username}: hide from other users? The citizen will keep posting, but normal users will not see it anywhere.`)) return;
     hide.disabled = true;
     try {
       const result = await api(`/api/admin/lifeverse/citizens/${citizen.id}`, {
         method: 'PATCH', body: { hiddenFromUsers: !citizen.hiddenFromUsers },
       });
       toast(result.message || (citizen.hiddenFromUsers
-        ? 'Citizen dusre users ko phir dikhne laga.' : 'Citizen dusre users se chhup gaya.'));
+        ? 'Citizen is visible to other users again.' : 'Citizen is now hidden from other users.'));
       await loadLifeVerseAdmin();
     } catch (e) { toast(e.message, true); }
     finally { hide.disabled = false; }
   });
-  const del = el('button', 'btn danger', 'Citizen delete karo');
+  const del = el('button', 'btn danger', 'Delete citizen');
   del.type = 'button';
   del.addEventListener('click', async () => {
-    if (!confirm(`@${citizen.username} citizen uski post samet hamesha ke liye delete kar dein?`)) return;
+    if (!confirm(`@${citizen.username}: delete this citizen and its posts forever?`)) return;
     del.disabled = true;
     try {
       const result = await api(`/api/admin/lifeverse/citizens/${citizen.id}`,
@@ -2062,11 +2062,11 @@ $('btn-lv-community-create').addEventListener('click', async () => {
 });
 
 
-// Ek ya kai link (har line me ek) ek-ek karke jodo; duplicate/galat chhod do.
+// Add one or many links (one on each line) one by one; skip duplicates/wrong ones.
 async function addEmbedLinks({ textareaId, msgId, path, extra, common, render, listKey, noun }) {
   const urls = [...new Set($(textareaId).value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
-  if (!urls.length) throw new Error('Pehle link dalo.');
-  if (urls.length > 50) throw new Error('Ek baar me 50 link tak dalo.');
+  if (!urls.length) throw new Error('Add a link first.');
+  if (urls.length > 50) throw new Error('Add up to 50 links at a time.');
   let added = 0; const failed = []; const failedUrls = []; let latest = null;
   for (const url of urls) {
     try {
@@ -2075,7 +2075,7 @@ async function addEmbedLinks({ textareaId, msgId, path, extra, common, render, l
     } catch (e) { failed.push(e.message); failedUrls.push(url); }
   }
   if (latest) render(latest[listKey] || []);
-  const msg = `${added} ${noun} jud gaya${failed.length ? `, ${failed.length} nahi juda (${failed[0]})` : ''}. App ke andar hi chalega.`;
+  const msg = `${added} ${noun} added${failed.length ? `, ${failed.length} not added (${failed[0]})` : ''}. It will play inside the app.`;
   $(msgId).textContent = msg;
   toast(msg, added === 0);
   if (added) $(textareaId).value = failedUrls.join('\n');
@@ -2083,12 +2083,12 @@ async function addEmbedLinks({ textareaId, msgId, path, extra, common, render, l
 }
 
 // ---------------------------------------------------------------- YouTube Shorts
-const YT_SIZE_LABELS = { bada: '⭐ Bada', medium: '👤 Medium', chhota: '🌱 Chhota' };
-const YT_KIND_LABELS = { short: '📱 Short', long: '🎬 Lambi (~4%)' };
+const YT_SIZE_LABELS = { bada: '⭐ Big', medium: '👤 Medium', chhota: '🌱 Small' };
+const YT_KIND_LABELS = { short: '📱 Short', long: '🎬 Long (~4%)' };
 function ytKindSelect(current, onChange) {
   const sel = document.createElement('select');
   sel.className = 'yt-kind-select';
-  sel.title = 'Video prakar — lambi video feed me sirf ~4% aati hai';
+  sel.title = 'Video type — long videos are only ~4% of the feed';
   for (const [value, label] of Object.entries(YT_KIND_LABELS)) {
     const opt = document.createElement('option');
     opt.value = value; opt.textContent = label;
@@ -2101,7 +2101,7 @@ function ytKindSelect(current, onChange) {
 function ytSizeSelect(current, onChange) {
   const sel = document.createElement('select');
   sel.className = 'yt-size-select';
-  sel.title = 'Creator size — bada feed me ~5%, medium sabse zyada';
+  sel.title = 'Creator size — big is ~5% of the feed, medium the most';
   for (const [value, label] of Object.entries(YT_SIZE_LABELS)) {
     const opt = document.createElement('option');
     opt.value = value; opt.textContent = label;
@@ -2122,8 +2122,8 @@ function renderYouTubeAuto(data) {
   const paused = data.autoPaused === true || data.autoEnabled === false;
   const statusEl = $('yt-auto-status');
   if (statusEl) statusEl.textContent = paused
-    ? '⏸️ Paused — YouTube RSS se nayi video nahi aa rahi. Pool ki purani video home/Shorts me dikhti rahengi. Resume karne ke liye upar wala switch chalu karo.'
-    : '🟢 Auto feed chalu hai — channel RSS se nayi video khud aati rahengi.';
+    ? '⏸️ Paused — no new videos are coming from YouTube RSS. Old videos from the pool will keep showing on home/Shorts. Turn on the switch above to resume.'
+    : '🟢 Auto feed is on — new videos will keep coming on their own from channel RSS.';
   const refreshBtn = $('btn-yt-auto-refresh');
   if (refreshBtn) refreshBtn.disabled = paused;
   const list = $('yt-channels-list');
@@ -2141,19 +2141,19 @@ function renderYouTubeAuto(data) {
     const meta = document.createElement('p');
     meta.className = 'muted small';
     meta.textContent = `${ch.category || 'mix'} · ${YT_SIZE_LABELS[ch.creatorSize] || '👤 Medium'} · ${ch.videoCount} auto video` +
-      (ch.lastFetchedAt ? ` · aakhri check ${new Date(ch.lastFetchedAt).toLocaleString('hi-IN')}` : ' · abhi check nahi hua') +
-      (ch.lastError ? ` · dikkat: ${ch.lastError}` : '');
+      (ch.lastFetchedAt ? ` · last check ${new Date(ch.lastFetchedAt).toLocaleString('en-IN')}` : ' · not checked yet') +
+      (ch.lastError ? ` · problem: ${ch.lastError}` : '');
     info.append(title, meta);
     const actions = document.createElement('div');
     actions.className = 'yt-admin-actions';
     const del = document.createElement('button');
-    del.type = 'button'; del.className = 'btn small-btn danger'; del.textContent = 'Channel hatao';
+    del.type = 'button'; del.className = 'btn small-btn danger'; del.textContent = 'Remove channel';
     del.addEventListener('click', async () => {
-      if (!confirm(`"${ch.name || ch.channelId}" aur uski auto video hat jayengi. Pakka?`)) return;
+      if (!confirm(`"${ch.name || ch.channelId}" and its auto videos will be removed. Sure?`)) return;
       try {
         const d = await api(`/api/admin/youtube-auto/channels/${ch.id}`, { method: 'DELETE' });
         renderYouTubeShorts(d.shorts || []); renderYouTubeAuto(d);
-        toast(d.message || 'Channel hat gaya.');
+        toast(d.message || 'Channel removed.');
       } catch (e) { toast(e.message, true); }
     });
     actions.appendChild(ytSizeSelect(ch.creatorSize, async (creatorSize) => {
@@ -2162,7 +2162,7 @@ function renderYouTubeAuto(data) {
           method: 'PATCH', body: { creatorSize },
         });
         renderYouTubeShorts(d.shorts || []); renderYouTubeAuto(d);
-        toast(d.message || 'Creator size badal gaya.');
+        toast(d.message || 'Creator size changed.');
       } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
     }));
     actions.appendChild(del);
@@ -2199,7 +2199,7 @@ function renderYouTubeShorts(shorts) {
     channel.className = 'muted small';
     channel.textContent = [short.category || 'mix', YT_SIZE_LABELS[short.creatorSize] || '👤 Medium',
       YT_KIND_LABELS[short.videoKind] || '📱 Short',
-      short.publishedAt ? (short.isFresh ? '🆕 nayi (1 mahine ke andar)' : new Date(short.publishedAt).toLocaleDateString('hi-IN')) : '',
+      short.publishedAt ? (short.isFresh ? '🆕 new (within 1 month)' : new Date(short.publishedAt).toLocaleDateString('en-IN')) : '',
       short.channelName, short.channelHandle].filter(Boolean).join(' · ');
     const link = document.createElement('a');
     link.href = short.watchUrl;
@@ -2235,7 +2235,7 @@ function renderYouTubeShorts(shorts) {
           method: 'PATCH', body: { videoKind },
         });
         renderYouTubeShorts(data.shorts || []);
-        toast('Video prakar badal gaya.');
+        toast('Video type changed.');
       } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
     }));
     actions.appendChild(ytSizeSelect(short.creatorSize, async (creatorSize) => {
@@ -2244,17 +2244,17 @@ function renderYouTubeShorts(shorts) {
           method: 'PATCH', body: { creatorSize },
         });
         renderYouTubeShorts(data.shorts || []);
-        toast('Creator size badal gaya.');
+        toast('Creator size changed.');
       } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
     }));
-    if (index > 0) actions.appendChild(mkBtn('↑ Upar', 'ghost', () => move('up')));
-    if (index < shorts.length - 1) actions.appendChild(mkBtn('↓ Neeche', 'ghost', () => move('down')));
-    actions.appendChild(mkBtn('Hatao', 'danger', async () => {
-      if (!confirm(`"${short.title || short.videoId}" list se hat jayega. Pakka?`)) return;
+    if (index > 0) actions.appendChild(mkBtn('↑ Up', 'ghost', () => move('up')));
+    if (index < shorts.length - 1) actions.appendChild(mkBtn('↓ Down', 'ghost', () => move('down')));
+    actions.appendChild(mkBtn('Remove', 'danger', async () => {
+      if (!confirm(`"${short.title || short.videoId}" will be removed from the list. Sure?`)) return;
       try {
         const data = await api(`/api/admin/youtube-shorts/${short.id}`, { method: 'DELETE' });
         renderYouTubeShorts(data.shorts || []);
-        toast(data.message || 'Short hat gaya.');
+        toast(data.message || 'Short removed.');
       } catch (e) { toast(e.message, true); }
     }));
     row.append(thumb, info, actions);
@@ -2267,28 +2267,28 @@ $('btn-refresh-youtube').addEventListener('click', () => {
 $('yt-auto-enabled').addEventListener('change', async (e) => {
   try {
     await youtubeAutoAction({ enabled: e.target.checked },
-      e.target.checked ? 'Auto feed resume ho gaya.' : '⏸️ Auto feed paused — pool ki purani video dikhti rahengi.');
+      e.target.checked ? 'Auto feed resumed.' : '⏸️ Auto feed paused — old videos from the pool will keep showing.');
   } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
 });
 $('btn-yt-auto-refresh').addEventListener('click', async () => {
   try {
     const d = await youtubeAutoAction({ refresh: true });
     $('yt-auto-msg').textContent = d.refresh && d.refresh.paused
-      ? '⏸️ Auto feed paused hai — pehle resume karo.'
-      : `Taaza check ho gaya — ${d.refresh && d.refresh.added ? d.refresh.added + ' nayi video judi.' : 'koi nayi video nahi mili.'}`;
+      ? '⏸️ Auto feed is paused — resume it first.'
+      : `Fresh check done — ${d.refresh && d.refresh.added ? d.refresh.added + ' new videos added.' : 'no new videos found.'}`;
   } catch (err) { toast(err.message, true); }
 });
 $('btn-add-yt-channel').addEventListener('click', async () => {
   const url = $('yt-channel-url').value.trim();
-  if (!url) { toast('Channel link ya ID dalo.', true); return; }
+  if (!url) { toast('Add a channel link or ID.', true); return; }
   try {
     const data = await api('/api/admin/youtube-auto/channels', {
       method: 'POST', body: { url, name: $('yt-channel-name').value.trim(), category: $('yt-channel-category').value, creatorSize: $('yt-channel-size').value },
     });
     renderYouTubeShorts(data.shorts || []); renderYouTubeAuto(data);
     $('yt-channel-url').value = ''; $('yt-channel-name').value = '';
-    $('yt-auto-msg').textContent = data.message || 'Channel jud gaya.';
-    toast(data.message || 'Channel jud gaya.');
+    $('yt-auto-msg').textContent = data.message || 'Channel added.';
+    toast(data.message || 'Channel added.');
   } catch (err) { $('yt-auto-msg').textContent = err.message; toast(err.message, true); }
 });
 $('btn-add-youtube').addEventListener('click', async () => {
@@ -2331,14 +2331,14 @@ function renderIgLinkBot(bot) {
   const speedMin = Math.round(1440 / (bot.perDay || 96));
   $('ig-bot-speed').value = [15, 30, 60, 120].includes(speedMin) ? String(speedMin) : '15';
   renderIgBots(bot);
-  // Bot delete ho gaye hain: discovery band, queue se haath se lagana chalu.
+  // Bots are deleted: discovery is off, adding by hand from the queue is on.
   const postBtn = $('btn-ig-bot-post-now');
   if (postBtn) postBtn.disabled = !(bot.queuedCount > 0);
   const bits = [
-    '🗑️ Saare Instagram Link Bot delete ho gaye hain (0 bot) — feed ki reel dikhti rahengi, queue ki reel haath se lagayi ja sakti hai',
-    `queue me ${bot.queuedCount}`,
-    `manzoori me ${bot.pendingCount}`,
-    `feed me kul ${bot.activeCount}`,
+    '🗑️ All Instagram Link Bots deleted (0 bots) — feed reels will keep showing; queue reels can be added by hand',
+    `in queue ${bot.queuedCount}`,
+    `waiting for approval ${bot.pendingCount}`,
+    `total in feed ${bot.activeCount}`,
   ];
   if (bot.lastMessage) bits.push(bot.lastMessage);
   if (bot.lastError) bits.push(`⚠️ ${bot.lastError}`);
@@ -2357,7 +2357,7 @@ function renderIgLinkBot(bot) {
       a.textContent = row.permalink;
       const meta = document.createElement('p');
       meta.className = 'muted small';
-      meta.textContent = `🤖 Bot · category: ${row.category} · source: ${row.source} · ${row.seenCount || 1} jagah dikhi${(row.seenCount || 1) > 1 ? ' (popular)' : ''}`;
+      meta.textContent = `🤖 Bot · category: ${row.category} · source: ${row.source} · ${row.seenCount || 1} places seen${(row.seenCount || 1) > 1 ? ' (popular)' : ''}`;
       info.append(a, meta);
       div.appendChild(info);
       if (withApproval) {
@@ -2382,7 +2382,7 @@ function renderIgLinkBot(bot) {
 function renderIgBots(bot) {
   const bots = bot.bots || [];
   $('ig-bots-summary').textContent =
-    `Kul ${bot.totalBots} bot (${bot.enabledBots} chalu) · aaj ${bot.postedToday} reel lagi · kul ${bot.postedTotal} reel bot ne dali`;
+    `Total ${bot.totalBots} bots (${bot.enabledBots} on) · today ${bot.postedToday} reels added · total ${bot.postedTotal} reels added by bots`;
   const list = $('ig-bots-list');
   list.textContent = '';
   bots.forEach((b) => {
@@ -2392,23 +2392,23 @@ function renderIgBots(bot) {
     info.className = 'yt-admin-info';
     const title = document.createElement('p');
     const strong = document.createElement('strong');
-    strong.textContent = `🤖 ${b.name} · ${b.category} · ${b.enabled ? '🟢 chalu' : '🔴 band'}`;
+    strong.textContent = `🤖 ${b.name} · ${b.category} · ${b.enabled ? '🟢 on' : '🔴 off'}`;
     title.appendChild(strong);
     const meta = document.createElement('p');
     meta.className = 'muted small';
-    meta.textContent = `dali reel: ${b.reelsPosted} · queue me: ${b.queuedCount} · manzoori me: ${b.pendingCount}`
-      + (b.lastPostedAt ? ` · aakhri: ${new Date(b.lastPostedAt).toLocaleString('hi-IN')}` : ' · abhi tak koi reel nahi');
+    meta.textContent = `reels added: ${b.reelsPosted} · in queue: ${b.queuedCount} · waiting for approval: ${b.pendingCount}`
+      + (b.lastPostedAt ? ` · last: ${new Date(b.lastPostedAt).toLocaleString('en-IN')}` : ' · no reels yet');
     info.append(title, meta);
     const actions = document.createElement('div');
     actions.className = 'yt-admin-actions';
     const viewBtn = document.createElement('button');
     viewBtn.type = 'button'; viewBtn.className = 'btn small-btn ghost';
-    viewBtn.textContent = 'Reel dekho';
+    viewBtn.textContent = 'See reels';
     viewBtn.addEventListener('click', () => showIgBotDetail(b.id).catch((e) => toast(e.message, true)));
     const toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = `btn small-btn ${b.enabled ? 'danger' : 'primary'}`;
-    toggleBtn.textContent = b.enabled ? 'Band karo' : 'Chalu karo';
+    toggleBtn.textContent = b.enabled ? 'Turn off' : 'Turn on';
     toggleBtn.addEventListener('click', () => {
       igBotAction({ botId: b.id, botEnabled: !b.enabled }).catch((e) => toast(e.message, true));
     });
@@ -2422,11 +2422,11 @@ async function showIgBotDetail(botId) {
   const box = $('ig-bot-detail');
   box.textContent = '';
   const head = document.createElement('h4');
-  head.textContent = `🤖 ${data.bot.name} (${data.bot.category}) — dali hui reel (${data.reels.length})`;
+  head.textContent = `🤖 ${data.bot.name} (${data.bot.category}) — added reels (${data.reels.length})`;
   box.appendChild(head);
   if (!data.reels.length) {
     box.appendChild(Object.assign(document.createElement('p'),
-      { className: 'muted small', textContent: 'Is bot ne abhi tak koi reel nahi dali.' }));
+      { className: 'muted small', textContent: 'This bot has not added any reels yet.' }));
   }
   data.reels.forEach((reel) => {
     const p = document.createElement('p');
@@ -2435,7 +2435,7 @@ async function showIgBotDetail(botId) {
     a.href = reel.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer';
     a.textContent = reel.permalink;
     p.append(a, document.createTextNode(
-      ` · ${new Date(reel.createdAt || Date.now()).toLocaleString('hi-IN')}`));
+      ` · ${new Date(reel.createdAt || Date.now()).toLocaleString('en-IN')}`));
     box.appendChild(p);
   });
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2444,7 +2444,7 @@ async function igBotAction(body) {
   const data = await api('/api/admin/instagram-link-bot', { method: 'POST', body });
   renderInstagramEmbeds(data.embeds || []);
   renderIgLinkBot(data.bot);
-  toast(data.message || 'Ho gaya.');
+  toast(data.message || 'Done.');
   return data;
 }
 $('btn-ig-bot-save').addEventListener('click', () => {
@@ -2489,7 +2489,7 @@ function renderInstagramEmbeds(embeds) {
     account.className = 'muted small';
     account.textContent = [embed.botLabel, embed.accountName, embed.accountHandle,
       embed.addedBy === 'bot' ? `source: ${embed.source} · ${embed.category}` : '']
-      .filter(Boolean).join(' ') || 'Account naam nahi diya';
+      .filter(Boolean).join(' ') || 'No account name given';
     const link = document.createElement('a');
     link.href = embed.permalink;
     link.target = '_blank';
@@ -2518,14 +2518,14 @@ function renderInstagramEmbeds(embeds) {
         renderInstagramEmbeds(data.embeds || []);
       } catch (e) { toast(e.message, true); }
     };
-    if (index > 0) actions.appendChild(mkBtn('↑ Upar', 'ghost', () => move('up')));
-    if (index < embeds.length - 1) actions.appendChild(mkBtn('↓ Neeche', 'ghost', () => move('down')));
-    actions.appendChild(mkBtn('Hatao', 'danger', async () => {
-      if (!confirm(`"${embed.title || embed.shortcode}" list se hat jayega. Pakka?`)) return;
+    if (index > 0) actions.appendChild(mkBtn('↑ Up', 'ghost', () => move('up')));
+    if (index < embeds.length - 1) actions.appendChild(mkBtn('↓ Down', 'ghost', () => move('down')));
+    actions.appendChild(mkBtn('Remove', 'danger', async () => {
+      if (!confirm(`"${embed.title || embed.shortcode}" will be removed from the list. Sure?`)) return;
       try {
         const data = await api(`/api/admin/instagram-embeds/${embed.id}`, { method: 'DELETE' });
         renderInstagramEmbeds(data.embeds || []);
-        toast(data.message || 'Instagram item hat gaya.');
+        toast(data.message || 'Instagram item removed.');
       } catch (e) { toast(e.message, true); }
     }));
     row.append(info, actions);
@@ -2541,10 +2541,10 @@ $('btn-add-instagram').addEventListener('click', async () => {
   btn.disabled = true;
   try {
     const urls = [...new Set($('ig-url').value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
-    if (!urls.length) throw new Error('Pehle link dalo.');
-    if (urls.length > 50) throw new Error('Ek baar me 50 link tak dalo.');
+    if (!urls.length) throw new Error('Add a link first.');
+    if (urls.length > 50) throw new Error('Add up to 50 links at a time.');
     if (urls.length > 1) {
-      // Kai link ek saath: bot ki queue me, seedha feed me nahi.
+      // Many links at once: into the bot queue, not straight into the feed.
       const data = await api('/api/admin/instagram-embeds', {
         method: 'POST', body: { urls },
       });
@@ -2599,13 +2599,13 @@ document.querySelectorAll('.tab').forEach((tab) => {
     $('state-loading').hidden = true;
     $('state-denied').hidden = false;
     if (e.status === 401) {
-      $('denied-title').textContent = 'Pehle login karo';
+      $('denied-title').textContent = 'Log in first';
       $('denied-text').textContent =
-        'Admin panel ke liye pehle OpenTalk me owner wale email se login karo, phir ye page dobara kholo.';
-      $('admin-who').textContent = 'Login nahi hai';
+        'For the admin panel, first log in to OpenTalk with the owner email, then open this page again.';
+      $('admin-who').textContent = 'Not logged in';
     } else {
       $('denied-text').textContent = e.message;
-      $('admin-who').textContent = 'Admin access nahi hai';
+      $('admin-who').textContent = 'No admin access';
     }
   }
 })();

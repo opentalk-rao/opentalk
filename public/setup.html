@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>OpenTalk Setup — Brevo key lagao</title>
+<title>OpenTalk Setup — Add Brevo key</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/style.css?v=20261222n">
 </head>
@@ -13,19 +13,19 @@
   <div class="card">
     <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
     <h1 class="brand">OpenTalk Setup</h1>
-    <p class="muted">Ye page sirf ek baar ke liye hai. Setup code aur apni <strong>Brevo API key</strong> daalo, phir OTP sabke email par jaana shuru ho jayega — bina domain ke bhi.</p>
+    <p class="muted">This page is only for one time. Enter the setup code and your <strong>Brevo API key</strong>, then OTP will start going to everyone's email — even without a domain.</p>
     <p id="setup-status" class="small muted"></p>
     <div id="setup-form">
       <label for="setup-code">Setup code (8-digit)</label>
       <input id="setup-code" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••••••">
       <label for="setup-key">Brevo API key</label>
       <input id="setup-key" type="password" autocomplete="off" placeholder="xkeysib-...">
-      <p class="small muted">Key <strong>xkeysib-</strong> se shuru hoti hai. Brevo site par Settings → SMTP &amp; API → API Keys me milegi.</p>
-      <button id="btn-setup" class="btn primary">Key lagao</button>
+      <p class="small muted">The key starts with <strong>xkeysib-</strong>. You will find it on the Brevo site in Settings → SMTP &amp; API → API Keys.</p>
+      <button id="btn-setup" class="btn primary">Add key</button>
     </div>
     <p id="setup-msg" class="error" role="alert"></p>
-    <p class="small muted">Key kisi ke saath share mat karo. Setup ho jane ke baad ye page band ho jayega.</p>
-    <p class="small"><a href="/">← OpenTalk par wapas</a></p>
+    <p class="small muted">Do not share the key with anyone. After setup, this page will close.</p>
+    <p class="small"><a href="/">← Back to OpenTalk</a></p>
   </div>
 </section>
 <script src="/setup.js?v=20261222n"></script>

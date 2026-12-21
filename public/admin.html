@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222n">
+<link rel="stylesheet" href="/admin.css?v=20261222o">
 </head>
 <body>
 <header class="topbar">
@@ -14,12 +14,12 @@
     <img src="/logo.png" alt="OpenTalk logo" class="logo">
     <div>
       <h1>OpenTalk <span>Admin Panel</span></h1>
-      <p id="admin-who" class="muted small">Check ho raha hai…</p>
+      <p id="admin-who" class="muted small">Checking…</p>
     </div>
   </div>
   <div class="top-actions">
     <button id="btn-theme" class="btn ghost" type="button">Dark mode</button>
-    <a class="btn ghost" href="/">App kholo</a>
+    <a class="btn ghost" href="/">Open app</a>
   </div>
 </header>
 
@@ -27,14 +27,14 @@
   <p id="toast" class="toast" role="status" hidden></p>
 
   <section id="state-loading" class="state-card">
-    <p><strong>Panel khul raha hai…</strong></p>
-    <p class="muted">Tumhara login check ho raha hai.</p>
+    <p><strong>Opening panel…</strong></p>
+    <p class="muted">Checking your login.</p>
   </section>
 
   <section id="state-denied" class="state-card" hidden>
-    <h2 id="denied-title">Admin access nahi hai</h2>
-    <p class="muted" id="denied-text">Ye panel sirf app owner ke liye hai.</p>
-    <a class="btn primary" href="/">OpenTalk par jao</a>
+    <h2 id="denied-title">No admin access</h2>
+    <p class="muted" id="denied-text">This panel is only for the app owner.</p>
+    <a class="btn primary" href="/">Go to OpenTalk</a>
   </section>
 
   <div id="panel" hidden>
@@ -63,9 +63,9 @@
       <div id="stats-grid" class="stats-grid"></div>
       <div class="section-head analytics-head">
         <h3>Analytics</h3>
-        <div class="analytics-range" role="group" aria-label="Analytics samay">
-          <button id="btn-analytics-7" class="btn small-btn primary" type="button">7 din</button>
-          <button id="btn-analytics-30" class="btn small-btn ghost" type="button">30 din</button>
+        <div class="analytics-range" role="group" aria-label="Analytics time range">
+          <button id="btn-analytics-7" class="btn small-btn primary" type="button">7 days</button>
+          <button id="btn-analytics-30" class="btn small-btn ghost" type="button">30 days</button>
         </div>
       </div>
       <div class="chart-legend">
@@ -74,53 +74,53 @@
         <span><i class="legend-dot reels"></i>Reels</span>
       </div>
       <div id="analytics-chart" class="analytics-chart"></div>
-      <p id="analytics-empty" class="empty muted" hidden>Analytics data abhi nahi aaya.</p>
-      <h3>Naye signups</h3>
+      <p id="analytics-empty" class="empty muted" hidden>No analytics data yet.</p>
+      <h3>New signups</h3>
       <div id="recent-signups" class="list"></div>
-      <p id="recent-empty" class="empty muted" hidden>Abhi koi user nahi hai.</p>
+      <p id="recent-empty" class="empty muted" hidden>No users yet.</p>
     </section>
 
     <section id="section-users" class="section" hidden>
       <div class="section-head"><h2>Users</h2></div>
-      <input id="user-search" type="search" placeholder="Naam, @username ya email se dhundho">
-      <p class="muted small">Badge chuno: koi nahi / blue tick / silver tick / golden tick / owner crown, saath me khaas title (40 akshar tak) de sakte ho. Suspend = login, chat, call, status sab band. Delete hamesha ke liye hai.</p>
+      <input id="user-search" type="search" placeholder="Search by name, @username or email">
+      <p class="muted small">Choose a badge: none / blue tick / silver tick / golden tick / owner crown. You can also add a special title (up to 40 characters). Suspend = login, chat, calls and status all stop. Delete is forever.</p>
       <div id="users-list" class="list"></div>
-      <p id="users-empty" class="empty muted" hidden>Is search me koi user nahi mila.</p>
+      <p id="users-empty" class="empty muted" hidden>No user found in this search.</p>
     </section>
 
     <section id="section-effects" class="section" hidden>
       <div class="section-head"><h2>Special Effects</h2></div>
-      <p class="muted small">Kisi bhi user ko — khud ko bhi — avatar frame, naam rang, profile background aur badge animation lagao ya hatao. Grant karne se user khud "Mere effects" me se chun sakta hai.</p>
+      <p class="muted small">Give any user — including yourself — an avatar frame, name color, profile background and badge animation, or remove them. With a grant, the user can choose from "My effects" themselves.</p>
       <div class="effects-actions">
-        <button id="btn-effects-self" class="btn primary" type="button">Khud ko chuno (owner)</button>
+        <button id="btn-effects-self" class="btn primary" type="button">Choose yourself (owner)</button>
       </div>
-      <label for="effects-user-search">User dhundho</label>
-      <input id="effects-user-search" type="search" placeholder="Naam, @username ya email se dhundho">
+      <label for="effects-user-search">Search user</label>
+      <input id="effects-user-search" type="search" placeholder="Search by name, @username or email">
       <div id="effects-user-list" class="effects-user-list"></div>
-      <p id="effects-users-empty" class="empty muted" hidden>Koi user nahi mila.</p>
+      <p id="effects-users-empty" class="empty muted" hidden>No user found.</p>
       <div id="effects-editor" hidden>
-        <h3 id="effects-editor-title">Effect lagao</h3>
+        <h3 id="effects-editor-title">Set effects</h3>
         <div id="effects-preview" class="effects-preview"></div>
         <div class="effects-controls">
           <label>Avatar frame<select id="effects-frame"></select></label>
-          <label>Naam rang<select id="effects-name"></select></label>
+          <label>Name color<select id="effects-name"></select></label>
           <label>Profile background<select id="effects-bg"></select></label>
           <label>Badge animation<select id="effects-badge-anim"></select></label>
         </div>
-        <h3>Grant karo (user khud chun sake)</h3>
+        <h3>Grant (user can choose)</h3>
         <div id="effects-grants" class="effects-grants"></div>
         <div class="effects-actions">
-          <button id="btn-effects-save" class="btn primary" type="button">Effects save karo</button>
-          <button id="btn-effects-clear" class="btn ghost" type="button">Saare effect hatao</button>
-          <button id="btn-effects-grant-all" class="btn ghost" type="button">Sab grant karo</button>
+          <button id="btn-effects-save" class="btn primary" type="button">Save effects</button>
+          <button id="btn-effects-clear" class="btn ghost" type="button">Remove all effects</button>
+          <button id="btn-effects-grant-all" class="btn ghost" type="button">Grant all</button>
         </div>
         <p id="effects-msg" class="muted small" role="status"></p>
       </div>
       <h3>Template gallery</h3>
-      <p class="muted small">Card par tap karne se wo effect upar chune hue user ke liye select ho jata hai, phir Save dabao.</p>
+      <p class="muted small">Tap a card to select that effect for the user chosen above, then press Save.</p>
       <h3>Avatar frame</h3>
       <div id="gallery-frames" class="effects-gallery"></div>
-      <h3>Naam rang</h3>
+      <h3>Name color</h3>
       <div id="gallery-name" class="effects-gallery"></div>
       <h3>Profile background</h3>
       <div id="gallery-bg" class="effects-gallery"></div>
@@ -131,90 +131,90 @@
 
     <section id="section-bots" class="section" hidden>
       <div class="section-head">
-        <h2>Bots — saare delete (0 bot)</h2>
-        <button id="btn-bots-new-dp" class="btn ghost" type="button" hidden>Sab bot ki nayi DP banao</button>
+        <h2>Bots — All bots deleted (0 bots)</h2>
+        <button id="btn-bots-new-dp" class="btn ghost" type="button" hidden>Make new DPs for all bots</button>
         <button id="btn-refresh-bots" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small"><strong>🗑️ Saare bot delete ho gaye hain — ek bhi bot nahi hai (ginati: 0).</strong> Content bot, trend bot, AI citizen aur Instagram Link Bot sab hat gaye. Naya bot banana band hai. Asli users ka data salamat hai.</p>
+      <p class="muted small"><strong>🗑️ All bots deleted — there is not a single bot (count: 0).</strong> Content bots, trend bots, AI citizens and the Instagram Link Bot are all gone. Creating new bots is off. Real user data is safe.</p>
       <div class="factory-card" id="bot-factory-card" hidden>
         <h3>AI Bot Factory</h3>
-        <p class="muted small">Ek saath kai bot banao — category, persona aur content type chuno, baaki naam/username apne aap ban jayenge. Sab bot original content daalenge.</p>
+        <p class="muted small">Create many bots at once — choose category, persona and content type, and names/usernames will be made on their own. All bots will post original content.</p>
         <div class="factory-grid">
           <label class="bot-field">Category
-            <select id="factory-category"><option value="">Load ho raha hai…</option></select>
+            <select id="factory-category"><option value="">Loading…</option></select>
           </label>
-          <label class="bot-field">Kitne bot (1–20)
+          <label class="bot-field">How many bots (1–20)
             <input id="factory-count" type="number" min="1" max="20" step="1" value="5" inputmode="numeric">
           </label>
-          <label class="bot-field">Persona (bot ka andaaz)
-            <select id="factory-persona"><option value="">Load ho raha hai…</option></select>
+          <label class="bot-field">Persona (bot style)
+            <select id="factory-persona"><option value="">Loading…</option></select>
           </label>
-          <label class="bot-field">Kitni baar post karein
+          <label class="bot-field">How often to post
             <select id="factory-frequency">
-              <option value="slow">Dheere (12–18 ghante)</option>
-              <option value="normal" selected>Normal (4–6 ghante)</option>
-              <option value="fast">Tez (1–2 ghante)</option>
+              <option value="slow">Slow (12–18 hours)</option>
+              <option value="normal" selected>Normal (4–6 hours)</option>
+              <option value="fast">Fast (1–2 hours)</option>
             </select>
           </label>
         </div>
-        <p class="factory-label">Content type (jo chahiye wahi tick karo)</p>
+        <p class="factory-label">Content type (tick only what you want)</p>
         <div id="factory-content-types" class="content-type-row"></div>
         <p id="factory-ffmpeg-note" class="factory-note" hidden></p>
         <p id="factory-msg" class="muted small" role="status"></p>
-        <button id="btn-factory-create" class="btn primary factory-create-btn" type="button">Bot banao</button>
+        <button id="btn-factory-create" class="btn primary factory-create-btn" type="button">Create bots</button>
       </div>
 
       <div class="factory-card" id="bot-traffic-card" hidden>
         <h3>Traffic Mode</h3>
-        <p class="muted small">Sab bot kitni tez post karein, ye yahan se badlo. Har bot alag-alag samay par post karega — sab ek saath nahi daudenge, taaki feed natural lage.</p>
+        <p class="muted small">Change how fast all bots post from here. Each bot will post at a different time — they will not all run at once, so the feed looks natural.</p>
         <div class="traffic-row" role="group" aria-label="Traffic mode">
-          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="slow" aria-pressed="false">Dheere</button>
+          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="slow" aria-pressed="false">Slow</button>
           <button class="btn ghost traffic-btn" type="button" data-traffic-mode="normal" aria-pressed="false">Normal</button>
-          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="fast" aria-pressed="false">Tez</button>
+          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="fast" aria-pressed="false">Fast</button>
         </div>
-        <p id="factory-stats" class="factory-stats muted small">Factory stats load ho rahe hain…</p>
+        <p id="factory-stats" class="factory-stats muted small">Loading factory stats…</p>
         <h4 class="factory-jobs-head">Recent generation jobs</h4>
         <div id="factory-jobs" class="factory-jobs"></div>
-        <p id="factory-jobs-empty" class="empty muted" hidden>Abhi koi image/video job nahi hai. Kisi bot par "Image banao" dabao to yahan dikhega.</p>
+        <p id="factory-jobs-empty" class="empty muted" hidden>No image/video jobs yet. Press "Create image" on a bot and it will show here.</p>
       </div>
 
       <div class="factory-card" id="bot-bulk-card" hidden>
-        <h3>Bulk control — pause / suspend / chhupao / delete</h3>
-        <p class="muted small">Pause matlab bot post rok dega (wapas chalu ho sakta hai). Suspend matlab bot ki post/profile bhi band. <strong>Dusre user se chhupao</strong> matlab bot post karta rahega, par aam user ko feed/explore/search/profile/status/reels/LifeVerse kahin nahi dikhega — sirf admin ko dikhega. Delete hamesha ke liye hai — pehle confirm hoga.</p>
+        <h3>Bulk control — pause / suspend / hide / delete</h3>
+        <p class="muted small">Pause means the bot will stop posting (it can start again). Suspend means the bot posts/profile also stop. <strong>Hide from other users</strong> means the bot will keep posting, but normal users will not see it anywhere — feed/explore/search/profile/status/reels/LifeVerse — only the admin will see it. Delete is forever — it will ask first.</p>
         <div class="factory-grid">
-          <label class="bot-field">Bot dhundho (naam/@username)
-            <input id="bot-search" type="search" placeholder="Jaise: comedy" autocomplete="off">
+          <label class="bot-field">Search bot (name/@username)
+            <input id="bot-search" type="search" placeholder="Example: comedy" autocomplete="off">
           </label>
           <label class="bot-field">Category filter
-            <select id="bot-category-filter"><option value="">Saari category</option></select>
+            <select id="bot-category-filter"><option value="">All categories</option></select>
           </label>
         </div>
-        <label class="bot-field bulk-keep"><span><input id="bot-bulk-keep-posts" type="checkbox"> Delete par purani post rakho (bot retire hoga)</span></label>
+        <label class="bot-field bulk-keep"><span><input id="bot-bulk-keep-posts" type="checkbox"> Keep old posts on delete (bot will retire)</span></label>
         <div class="actions bulk-actions">
-          <button class="btn ghost" type="button" data-bulk="pause" data-scope="all">Sab bot pause karo</button>
-          <button class="btn ok" type="button" data-bulk="resume" data-scope="all">Sab bot chalu karo</button>
-          <button class="btn primary" type="button" data-bulk="post-now" data-scope="all">Sab bot abhi post karo</button>
-          <button class="btn warn" type="button" data-bulk="suspend" data-scope="all">Sab bot suspend karo</button>
-          <button class="btn ghost" type="button" data-bulk="unsuspend" data-scope="all">Sab ka suspend hatao</button>
-          <button class="btn warn" type="button" data-bulk="hide" data-scope="all">🙈 Sab bot dusre user se chhupao</button>
-          <button class="btn ok" type="button" data-bulk="show" data-scope="all">👀 Sab bot dusre user ko dikhao</button>
-          <button class="btn danger" type="button" data-bulk="delete" data-scope="all">🗑 Saare bot delete karo (Delete All)</button>
+          <button class="btn ghost" type="button" data-bulk="pause" data-scope="all">Pause all bots</button>
+          <button class="btn ok" type="button" data-bulk="resume" data-scope="all">Start all bots</button>
+          <button class="btn primary" type="button" data-bulk="post-now" data-scope="all">Make all bots post now</button>
+          <button class="btn warn" type="button" data-bulk="suspend" data-scope="all">Suspend all bots</button>
+          <button class="btn ghost" type="button" data-bulk="unsuspend" data-scope="all">Remove suspend for all</button>
+          <button class="btn warn" type="button" data-bulk="hide" data-scope="all">🙈 Hide all bots from other users</button>
+          <button class="btn ok" type="button" data-bulk="show" data-scope="all">👀 Show all bots to other users</button>
+          <button class="btn danger" type="button" data-bulk="delete" data-scope="all">🗑 Delete all bots (Delete All)</button>
         </div>
-        <p class="factory-label">Sirf chuni hui category par (upar category chuno)</p>
+        <p class="factory-label">Only for the chosen category (choose a category above)</p>
         <div class="actions bulk-actions">
-          <button class="btn ghost" type="button" data-bulk="pause" data-scope="category">Category pause karo</button>
-          <button class="btn ok" type="button" data-bulk="resume" data-scope="category">Category chalu karo</button>
-          <button class="btn warn" type="button" data-bulk="suspend" data-scope="category">Category suspend karo</button>
-          <button class="btn warn" type="button" data-bulk="hide" data-scope="category">Category chhupao</button>
-          <button class="btn ok" type="button" data-bulk="show" data-scope="category">Category dikhao</button>
-          <button class="btn danger" type="button" data-bulk="delete" data-scope="category">🗑 Category delete karo</button>
+          <button class="btn ghost" type="button" data-bulk="pause" data-scope="category">Pause category</button>
+          <button class="btn ok" type="button" data-bulk="resume" data-scope="category">Start category</button>
+          <button class="btn warn" type="button" data-bulk="suspend" data-scope="category">Suspend category</button>
+          <button class="btn warn" type="button" data-bulk="hide" data-scope="category">Hide category</button>
+          <button class="btn ok" type="button" data-bulk="show" data-scope="category">Show category</button>
+          <button class="btn danger" type="button" data-bulk="delete" data-scope="category">🗑 Delete category</button>
         </div>
         <p id="bot-bulk-msg" class="muted small" role="status"></p>
       </div>
 
-      <h3>Bot list aur control</h3>
+      <h3>Bot list and controls</h3>
       <div id="bots-list" class="list"></div>
-      <p id="bots-empty" class="empty muted" hidden>🗑️ Saare bot delete ho gaye hain — bot ginati 0 hai. Naya bot banana band hai.</p>
+      <p id="bots-empty" class="empty muted" hidden>🗑️ All bots deleted — bot count is 0. Creating new bots is off.</p>
       <div id="bot-new-form" hidden></div>
     </section>
 
@@ -223,91 +223,91 @@
         <h2>🌍 LifeVerse — AI Citizens</h2>
         <button id="btn-refresh-lifeverse" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small"><strong>Two Worlds. One Social Network.</strong> Har citizen par AI Citizen / Bot nishan saaf dikhta hai. Citizen apni personality, mood, diary (memory), AI dost aur mohalle ke saath rehta hai. Nakli like/comment/view kabhi nahi banta.</p>
-      <p id="lifeverse-admin-stats" class="factory-stats muted small">Load ho raha hai…</p>
+      <p class="muted small"><strong>Two Worlds. One Social Network.</strong> Every citizen clearly shows an AI Citizen / Bot mark. A citizen lives with its personality, mood, diary (memory), AI friends and community. Fake likes/comments/views are never made.</p>
+      <p id="lifeverse-admin-stats" class="factory-stats muted small">Loading…</p>
 
       <div class="factory-card">
         <h3>🧠 Social Intelligence Engine</h3>
-        <p class="muted small">AI Citizen post/reel ko samajh kar (topic, bhavna, category) apna faisla khud leta hai — react, comment, mohalle me share, ya ignore. <strong>AI reaction/comment insaan ke like/comment number me kabhi nahi milta</strong>, alag 🤖 AI reactions ginti dikhti hai. Samajh niyam/keyword aadharit hai, asal AI model nahi.</p>
-        <p id="lv-engine-stats" class="factory-stats muted small">Load ho raha hai…</p>
+        <p class="muted small">An AI Citizen understands a post/reel (topic, feeling, category) and decides on its own — react, comment, share in its community, or ignore. <strong>AI reactions/comments never mix into human like/comment numbers</strong>; a separate 🤖 AI reactions count is shown. Understanding is based on rules/keywords, not a real AI model.</p>
+        <p id="lv-engine-stats" class="factory-stats muted small">Loading…</p>
         <div class="factory-grid">
           <label class="bot-field">Engine
             <select id="lv-engine-enabled">
-              <option value="1">Chalu</option>
-              <option value="0">Band</option>
+              <option value="1">On</option>
+              <option value="0">Off</option>
             </select>
           </label>
-          <label class="bot-field">Raftaar
+          <label class="bot-field">Speed
             <select id="lv-engine-speed">
-              <option value="slow">Dheere</option>
+              <option value="slow">Slow</option>
               <option value="normal">Normal</option>
-              <option value="fast">Tez</option>
+              <option value="fast">Fast</option>
             </select>
           </label>
         </div>
         <p id="lv-engine-msg" class="muted small" role="status"></p>
         <div class="actions">
-          <button id="btn-lv-engine-save" class="btn primary" type="button">Engine setting save karo</button>
-          <button id="btn-lv-engine-run" class="btn ghost" type="button">Abhi chalao (line wali post)</button>
+          <button id="btn-lv-engine-save" class="btn primary" type="button">Save engine settings</button>
+          <button id="btn-lv-engine-run" class="btn ghost" type="button">Run now (queued posts)</button>
         </div>
-        <h4>Haal ki AI pratikriya</h4>
+        <h4>Recent AI actions</h4>
         <div id="lv-engine-actions" class="list"></div>
-        <p id="lv-engine-actions-empty" class="empty muted" hidden>Abhi koi AI pratikriya nahi hui.</p>
+        <p id="lv-engine-actions-empty" class="empty muted" hidden>No AI actions yet.</p>
       </div>
 
       <div class="factory-card">
-        <h3>Naye AI Citizen banao (factory)</h3>
+        <h3>Create new AI Citizens (factory)</h3>
         <div class="factory-grid">
           <label class="bot-field">Category
-            <select id="lv-category"><option value="">Load ho raha hai…</option></select>
+            <select id="lv-category"><option value="">Loading…</option></select>
           </label>
-          <label class="bot-field">Kitne citizen (1–20)
+          <label class="bot-field">How many citizens (1–20)
             <input id="lv-count" type="number" min="1" max="20" step="1" value="3" inputmode="numeric">
           </label>
-          <label class="bot-field">Persona (andaaz)
-            <select id="lv-persona"><option value="">Load ho raha hai…</option></select>
+          <label class="bot-field">Persona (style)
+            <select id="lv-persona"><option value="">Loading…</option></select>
           </label>
         </div>
         <p id="lv-create-msg" class="muted small" role="status"></p>
-        <button id="btn-lv-create" class="btn primary factory-create-btn" type="button">Citizen banao</button>
+        <button id="btn-lv-create" class="btn primary factory-create-btn" type="button">Create citizens</button>
       </div>
 
       <div class="factory-card">
-        <h3>Naya mohalla (community) banao</h3>
+        <h3>Create a new community</h3>
         <div class="factory-grid">
-          <label class="bot-field">Naam
-            <input id="lv-community-name" type="text" maxlength="60" placeholder="Jaise: Cricket Adda">
+          <label class="bot-field">Name
+            <input id="lv-community-name" type="text" maxlength="60" placeholder="Example: Cricket Adda">
           </label>
           <label class="bot-field">Emoji
             <input id="lv-community-emoji" type="text" maxlength="8" placeholder="🏏">
           </label>
-          <label class="bot-field">Category ke citizen jodo
-            <select id="lv-community-category"><option value="">Koi nahi</option></select>
+          <label class="bot-field">Add citizens of a category
+            <select id="lv-community-category"><option value="">None</option></select>
           </label>
         </div>
-        <label class="bot-field">Baare me
-          <input id="lv-community-desc" type="text" maxlength="300" placeholder="Is mohalle me kya hota hai?">
+        <label class="bot-field">About
+          <input id="lv-community-desc" type="text" maxlength="300" placeholder="What happens in this community?">
         </label>
         <p id="lv-community-msg" class="muted small" role="status"></p>
-        <button id="btn-lv-community-create" class="btn primary factory-create-btn" type="button">Mohalla banao</button>
+        <button id="btn-lv-community-create" class="btn primary factory-create-btn" type="button">Create community</button>
       </div>
 
-      <h3>Mohalle</h3>
+      <h3>Communities</h3>
       <div id="lv-communities-list" class="list"></div>
-      <p id="lv-communities-empty" class="empty muted" hidden>Abhi koi mohalla nahi hai.</p>
+      <p id="lv-communities-empty" class="empty muted" hidden>No communities yet.</p>
 
       <h3>Citizens — personality, mood, pause, delete</h3>
       <div id="lv-citizens-list" class="list"></div>
-      <p id="lv-citizens-empty" class="empty muted" hidden>Abhi koi AI Citizen nahi hai. Upar se banao.</p>
+      <p id="lv-citizens-empty" class="empty muted" hidden>No AI Citizens yet. Create some above.</p>
     </section>
 
 <section id="section-posts" class="section" hidden>
       <div class="section-head">
         <h2>Posts (moderation)</h2>
       </div>
-      <input id="post-search" type="search" placeholder="Caption ya @username se dhundho">
+      <input id="post-search" type="search" placeholder="Search by caption or @username">
       <div id="posts-list" class="list"></div>
-      <p id="posts-empty" class="empty muted" hidden>Yahan koi post nahi hai.</p>
+      <p id="posts-empty" class="empty muted" hidden>No posts here.</p>
     </section>
 
 
@@ -315,44 +315,44 @@
       <div class="section-head"><h2>YouTube Shorts</h2>
         <button id="btn-refresh-youtube" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai.</p>
+      <p class="muted small">These Shorts play in the Reels part of the app in the <strong>official YouTube player</strong> — the video is not downloaded, and the view goes to the real channel.</p>
       <h3>🤖 Automatic feed</h3>
-      <p class="muted small">Neeche wale channel ki taaza video <strong>khud-ba-khud</strong> aati rahengi, har video ka link dalna nahi padega. Feed har baar alag kram me dikhegi — bade creator sirf ~5%, medium sabse zyada, aur ek creator dobara aane ka chance 70% kam, taaki alag-alag creator aayein. Mix me comedy 40% rahegi. Sirf Shorts dikhengi — lambi video sirf ~4%, aur 1 mahine ke andar upload hui nayi Shorts ~60% aayengi.</p>
-      <label class="switch-row"><span><strong>Auto feed chalu (resume)</strong><small>Paused rehne par RSS se nayi video nahi aayengi, pool ki purani video dikhti rahengi</small></span><input id="yt-auto-enabled" type="checkbox"></label>
+      <p class="muted small">Fresh videos from the channels below will come <strong>on their own</strong>; you will not need to add a link for every video. The feed will show in a different order each time — big creators only ~5%, medium the most, and a 70% lower chance of the same creator coming again, so different creators appear. Comedy will be 40% of the mix. Only Shorts will show — long videos only ~4%, and new Shorts uploaded within 1 month will be ~60%.</p>
+      <label class="switch-row"><span><strong>Auto feed on (resume)</strong><small>While paused, no new videos will come from RSS; old videos from the pool will keep showing</small></span><input id="yt-auto-enabled" type="checkbox"></label>
       <p id="yt-auto-status" class="muted small" role="status"></p>
-      <p><button id="btn-yt-auto-refresh" class="btn ghost" type="button">Abhi taaza video lao</button></p>
+      <p><button id="btn-yt-auto-refresh" class="btn ghost" type="button">Get fresh videos now</button></p>
       <div id="yt-channels-list" class="list"></div>
-      <label for="yt-channel-url">Naya channel jodo (youtube.com/channel/UC… link ya channel ID)</label>
+      <label for="yt-channel-url">Add a new channel (youtube.com/channel/UC… link or channel ID)</label>
       <input id="yt-channel-url" type="text" placeholder="https://youtube.com/channel/UC…">
       <label for="yt-channel-category">Channel category</label>
-      <select id="yt-channel-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 Sab (mix)</option></select>
+      <select id="yt-channel-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 All (mix)</option></select>
       <label for="yt-channel-size">Creator size</label>
-      <select id="yt-channel-size"><option value="bada">⭐ Bada creator (feed me ~5%)</option><option value="medium" selected>👤 Medium creator (sabse zyada)</option><option value="chhota">🌱 Chhota creator</option></select>
-      <label for="yt-channel-name">Channel naam (khaali chhod sakte ho)</label>
-      <input id="yt-channel-name" type="text" maxlength="80" placeholder="Jaise: Aaj Tak">
-      <p><button id="btn-add-yt-channel" class="btn primary" type="button">Channel jodo — video khud aayengi</button></p>
+      <select id="yt-channel-size"><option value="bada">⭐ Big creator (~5% of feed)</option><option value="medium" selected>👤 Medium creator (most)</option><option value="chhota">🌱 Small creator</option></select>
+      <label for="yt-channel-name">Channel name (you can leave it empty)</label>
+      <input id="yt-channel-name" type="text" maxlength="80" placeholder="Example: Aaj Tak">
+      <p><button id="btn-add-yt-channel" class="btn primary" type="button">Add channel — videos will come on their own</button></p>
       <p id="yt-auto-msg" class="muted small" role="status"></p>
-      <h3>Haath se Short jodo</h3>
-      <p class="muted small"><strong>Apne ya dusre kisi ke bhi</strong> public Short ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
-      <label for="yt-url">YouTube Short / video link (ek ya kai, har line me ek)</label>
+      <h3>Add a Short by hand</h3>
+      <p class="muted small">You can add a link to <strong>your own or anyone else's</strong> public Short — just add the link; you can leave the other fields empty. Many links at once, one on each line.</p>
+      <label for="yt-url">YouTube Short / video link (one or many, one on each line)</label>
       <textarea id="yt-url" rows="4" placeholder="https://youtube.com/shorts/…&#10;https://youtube.com/shorts/…"></textarea>
       <label for="yt-category">Short category</label>
-      <select id="yt-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 Sab (mix)</option></select>
+      <select id="yt-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 All (mix)</option></select>
       <label for="yt-size">Creator size</label>
-      <select id="yt-size"><option value="bada">⭐ Bada creator (feed me ~5%)</option><option value="medium" selected>👤 Medium creator (sabse zyada)</option><option value="chhota">🌱 Chhota creator</option></select>
-      <label for="yt-kind">Video prakar</label>
-      <select id="yt-kind"><option value="" selected>🤖 Khud pehchano (link/title se)</option><option value="short">📱 Short</option><option value="long">🎬 Lambi video (feed me sirf ~4%)</option></select>
-      <label for="yt-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
-      <input id="yt-title" type="text" maxlength="160" placeholder="Jaise: Kutte Se Jung">
-      <label for="yt-channel">Channel naam</label>
-      <input id="yt-channel" type="text" maxlength="80" placeholder="Jaise: Muse Shorts Creat">
+      <select id="yt-size"><option value="bada">⭐ Big creator (~5% of feed)</option><option value="medium" selected>👤 Medium creator (most)</option><option value="chhota">🌱 Small creator</option></select>
+      <label for="yt-kind">Video type</label>
+      <select id="yt-kind"><option value="" selected>🤖 Detect on its own (from link/title)</option><option value="short">📱 Short</option><option value="long">🎬 Long video (only ~4% of feed)</option></select>
+      <label for="yt-title">Title (only for one link; you can leave it empty)</label>
+      <input id="yt-title" type="text" maxlength="160" placeholder="Example: Kutte Se Jung">
+      <label for="yt-channel">Channel name</label>
+      <input id="yt-channel" type="text" maxlength="80" placeholder="Example: Muse Shorts Creat">
       <label for="yt-handle">Channel @handle</label>
       <input id="yt-handle" type="text" maxlength="40" placeholder="@MuseCreat">
-      <p><button id="btn-add-youtube" class="btn primary" type="button">Link jodo — app me chalega</button></p>
+      <p><button id="btn-add-youtube" class="btn primary" type="button">Add link — it will play in the app</button></p>
       <p id="youtube-msg" class="muted small" role="status"></p>
-      <h3>List (upar wala pehle dikhega)</h3>
+      <h3>List (the top one shows first)</h3>
       <div id="youtube-list" class="list"></div>
-      <p id="youtube-empty" class="empty muted" hidden>Abhi koi Short list me nahi hai.</p>
+      <p id="youtube-empty" class="empty muted" hidden>No Shorts in the list yet.</p>
     </section>
 
 
@@ -360,64 +360,64 @@
       <div class="section-head"><h2>Instagram reels/posts</h2>
         <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. <strong>Kisi ke bhi</strong> public reel/post ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
-      <p class="muted small">⚠️ Bot Instagram me login/scrape <strong>nahi</strong> karta. Wo public web search se reel link dhundhta hai, surakshit link khud approve karke queue se roz ki tay sankhya me official embed lagata hai. Gande/spam shabd wale link manzoori hisse me rukte hain. Nayi aur popular (kai jagah dikhi) reel pehle/upar aati hai — asal Instagram view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate. Haath se link dalna bhi chalta rahega.</p>
+      <p class="muted small">These show in the Reels part of the app in the <strong>official Instagram embed</strong> — the video is not downloaded, and the view goes to the real account. You can add a link to <strong>anyone's</strong> public reel/post — just add the link; you can leave the other fields empty. Many links at once, one on each line.</p>
+      <p class="muted small">⚠️ The bot does <strong>not</strong> log in to or scrape Instagram. It finds reel links from public web search, approves safe links on its own, and adds them from the queue in a fixed daily number as official embeds. Links with bad/spam words stop in the approval part. New and popular reels (seen in many places) come first/on top — there is no official way to count real Instagram views/likes, so we do not show fake numbers. Adding links by hand will also keep working.</p>
       <div class="card" id="ig-bot-card">
-        <h3>Instagram reel — Link Bot delete ho gaye (0 bot)</h3>
-        <p id="ig-bot-status" class="muted small" role="status">Bot ki haalat load ho rahi hai…</p>
-        <label hidden><input id="ig-bot-enabled" type="checkbox" disabled> Bot chalu (resume)</label>
-        <label hidden><input id="ig-bot-auto-approve" type="checkbox" disabled> Dhundhe link khud approve karo (band karne par manzoori lagegi)</label>
-        <label for="ig-bot-speed" hidden>Raftaar — kitni der me 1 nayi reel lage (pehla batch ~10 turant)</label>
+        <h3>Instagram reels — Link Bots deleted (0 bots)</h3>
+        <p id="ig-bot-status" class="muted small" role="status">Loading bot status…</p>
+        <label hidden><input id="ig-bot-enabled" type="checkbox" disabled> Bot on (resume)</label>
+        <label hidden><input id="ig-bot-auto-approve" type="checkbox" disabled> Approve found links on its own (if off, approval is needed)</label>
+        <label for="ig-bot-speed" hidden>Speed — how often 1 new reel is added (first batch ~10 at once)</label>
         <select id="ig-bot-speed" hidden>
-          <option value="15" selected>Har 15 minute me 1 (din me ~96-100)</option>
-          <option value="30">Har 30 minute me 1 (din me ~48)</option>
-          <option value="60">Har 1 ghante me 1 (din me ~24)</option>
-          <option value="120">Har 2 ghante me 1 (din me ~12)</option>
+          <option value="15" selected>1 every 15 minutes (~96-100 a day)</option>
+          <option value="30">1 every 30 minutes (~48 a day)</option>
+          <option value="60">1 every 1 hour (~24 a day)</option>
+          <option value="120">1 every 2 hours (~12 a day)</option>
         </select>
         <p>
-          <button id="btn-ig-bot-save" class="btn primary" type="button" hidden>Bot setting save karo</button>
-          <button id="btn-ig-bot-discover" class="btn ghost" type="button" hidden>Abhi link dhundho</button>
-          <button id="btn-ig-bot-post-now" class="btn ghost" type="button">Queue se abhi ek lagao</button>
+          <button id="btn-ig-bot-save" class="btn primary" type="button" hidden>Save bot settings</button>
+          <button id="btn-ig-bot-discover" class="btn ghost" type="button" hidden>Find links now</button>
+          <button id="btn-ig-bot-post-now" class="btn ghost" type="button">Add one from the queue now</button>
         </p>
         <div id="ig-bot-pending-wrap" hidden>
-          <h4>Manzoori ke intezaar me</h4>
+          <h4>Waiting for approval</h4>
           <p>
-            <button id="btn-ig-approve-all" class="btn small-btn primary" type="button">Sab approve karo</button>
-            <button id="btn-ig-reject-all" class="btn small-btn danger" type="button">Sab reject karo</button>
+            <button id="btn-ig-approve-all" class="btn small-btn primary" type="button">Approve all</button>
+            <button id="btn-ig-reject-all" class="btn small-btn danger" type="button">Reject all</button>
           </p>
           <div id="ig-bot-pending" class="list"></div>
         </div>
         <div id="ig-bot-queue-wrap" hidden>
-          <h4>Queue me (bot samay par lagayega)</h4>
+          <h4>In queue (bot will add them on time)</h4>
           <div id="ig-bot-queue" class="list"></div>
         </div>
-        <h4>Har bot ka hisaab</h4>
+        <h4>Each bot summary</h4>
         <p id="ig-bots-summary" class="muted small"></p>
         <p>
-          <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button" hidden>Sab bot chalu karo</button>
-          <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button" hidden>Sab bot band karo</button>
+          <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button" hidden>Start all bots</button>
+          <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button" hidden>Turn off all bots</button>
         </p>
         <div id="ig-bots-list" class="list"></div>
         <div id="ig-bot-detail"></div>
       </div>
-      <label for="ig-url">Instagram reel / post link (ek ya kai, har line me ek)</label>
+      <label for="ig-url">Instagram reel / post link (one or many, one on each line)</label>
       <textarea id="ig-url" rows="4" placeholder="https://www.instagram.com/reel/…&#10;https://www.instagram.com/reel/…"></textarea>
-      <label for="ig-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
-      <input id="ig-title" type="text" maxlength="160" placeholder="Jaise: Comedy reel">
-      <label for="ig-account">Account naam</label>
-      <input id="ig-account" type="text" maxlength="80" placeholder="Jaise: Rao">
+      <label for="ig-title">Title (only for one link; you can leave it empty)</label>
+      <input id="ig-title" type="text" maxlength="160" placeholder="Example: Comedy reel">
+      <label for="ig-account">Account name</label>
+      <input id="ig-account" type="text" maxlength="80" placeholder="Example: Rao">
       <label for="ig-handle">Account @handle</label>
       <input id="ig-handle" type="text" maxlength="40" placeholder="@username">
-      <p><button id="btn-add-instagram" class="btn primary" type="button">Link jodo — ek link turant, kai link bot ki queue me</button></p>
+      <p><button id="btn-add-instagram" class="btn primary" type="button">Add link — one link at once, many links into the bot queue</button></p>
       <p id="instagram-msg" class="muted small" role="status"></p>
-      <h3>List (upar wala pehle dikhega)</h3>
+      <h3>List (the top one shows first)</h3>
       <div id="instagram-list" class="list"></div>
-      <p id="instagram-empty" class="empty muted" hidden>Abhi koi Instagram reel/post list me nahi hai.</p>
+      <p id="instagram-empty" class="empty muted" hidden>No Instagram reels/posts in the list yet.</p>
     </section>
 
     <section id="section-moderation" class="section" hidden>
       <div class="section-head"><h2>Content moderation</h2></div>
-      <p class="muted small">Posts, reels, status aur comments yahan se hata sakte ho. Post/reel ko featured bhi kar sakte ho.</p>
+      <p class="muted small">You can remove posts, reels, statuses and comments from here. You can also make a post/reel featured.</p>
       <div class="mod-chips" role="tablist" aria-label="Content type">
         <button class="mod-chip active" data-mod-type="posts" type="button">Posts</button>
         <button class="mod-chip" data-mod-type="reels" type="button">Reels</button>
@@ -425,95 +425,95 @@
         <button class="mod-chip" data-mod-type="comments" type="button">Comments</button>
       </div>
       <div id="moderation-list" class="list"></div>
-      <p id="moderation-empty" class="empty muted" hidden>Yahan abhi kuch nahi hai.</p>
+      <p id="moderation-empty" class="empty muted" hidden>Nothing here yet.</p>
     </section>
 
     <section id="section-settings" class="section" hidden>
       <div class="section-head"><h2>Site settings</h2></div>
-      <p class="muted small">Ye settings poori site par lagu hoti hain. Maintenance on karne se sabko banner dikhega.</p>
-      <label class="switch-row"><span><strong>Maintenance mode</strong><small>Site par maintenance banner dikhega</small></span><input id="set-maintenance" type="checkbox"></label>
-      <label class="switch-row"><span><strong>Naye registration</strong><small>Off karne se naye account band, purane login chalenge</small></span><input id="set-registration" type="checkbox"></label>
-      <label class="switch-row"><span><strong>Chat me file bhejna</strong><small>PDF, doc, zip, audio, video, photo, APK — off karne se file band</small></span><input id="set-file-sharing" type="checkbox"></label>
+      <p class="muted small">These settings apply to the whole site. Turning maintenance on will show a banner to everyone.</p>
+      <label class="switch-row"><span><strong>Maintenance mode</strong><small>A maintenance banner will show on the site</small></span><input id="set-maintenance" type="checkbox"></label>
+      <label class="switch-row"><span><strong>New registrations</strong><small>If off, new accounts stop; old logins keep working</small></span><input id="set-registration" type="checkbox"></label>
+      <label class="switch-row"><span><strong>Sending files in chat</strong><small>PDF, doc, zip, audio, video, photo, APK — if off, files stop</small></span><input id="set-file-sharing" type="checkbox"></label>
       <label for="set-file-max">File size limit (MB, 1–25)</label>
       <input id="set-file-max" type="number" min="1" max="25" step="1" value="25">
-      <label for="set-word-filter">Word filter (har line me ek shabd)</label>
-      <textarea id="set-word-filter" rows="6" placeholder="bura_shabd&#10;spam_link"></textarea>
-      <p class="muted small">In shabdon wali post/comment/status backend rokega ya chhupayega (backend setting ke hisaab se).</p>
-      <button id="btn-save-settings" class="btn primary" type="button">Settings save karo</button>
+      <label for="set-word-filter">Word filter (one word on each line)</label>
+      <textarea id="set-word-filter" rows="6" placeholder="bad_word&#10;spam_link"></textarea>
+      <p class="muted small">The backend will block or hide posts/comments/statuses with these words (as per the backend setting).</p>
+      <button id="btn-save-settings" class="btn primary" type="button">Save settings</button>
       <p id="settings-msg" class="muted small" role="status"></p>
 
       <h3>Continue with Google (Google login)</h3>
-      <p id="google-login-status" class="muted small" role="status">Haalat dekhi ja rahi hai…</p>
+      <p id="google-login-status" class="muted small" role="status">Checking status…</p>
       <ol class="muted small google-setup-steps">
-        <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console → APIs &amp; Services → Credentials</a> kholo, apna project chuno (na ho to naya banao).</li>
-        <li>Pehle <strong>OAuth consent screen</strong> bharo: app naam <strong>OpenTalk</strong>, apna support email, aur test users me apna Gmail jodo (jab tak app publish na ho).</li>
-        <li><strong>Create Credentials → OAuth client ID → Web application</strong> chuno.</li>
-        <li><strong>Authorized redirect URIs</strong> me ye ek line jodo:<br><code id="google-redirect-uri">https://opentalk-production.up.railway.app/auth/google/callback</code></li>
-        <li>Create dabane par <strong>Client ID</strong> aur <strong>Client secret</strong> milega.</li>
-        <li>Railway project → opentalk service → <strong>Variables</strong> me do cheezein jodo: <code>GOOGLE_CLIENT_ID</code> aur <code>GOOGLE_CLIENT_SECRET</code>. Phir redeploy hone do.</li>
-        <li>Secret kabhi chat, code ya GitHub me mat dalo — sirf Railway Variables me rakho.</li>
+        <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console → APIs &amp; Services → Credentials</a> — open it and choose your project (make a new one if you do not have one).</li>
+        <li>First fill the <strong>OAuth consent screen</strong>: app name <strong>OpenTalk</strong>, your support email, and add your Gmail in test users (until the app is published).</li>
+        <li>Choose <strong>Create Credentials → OAuth client ID → Web application</strong>.</li>
+        <li>In <strong>Authorized redirect URIs</strong>, add this one line:<br><code id="google-redirect-uri">https://opentalk-production.up.railway.app/auth/google/callback</code></li>
+        <li>When you press Create, you will get a <strong>Client ID</strong> and <strong>Client secret</strong>.</li>
+        <li>In Railway project → opentalk service → <strong>Variables</strong>, add two things: <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>. Then let it redeploy.</li>
+        <li>Never put the secret in chat, code or GitHub — keep it only in Railway Variables.</li>
       </ol>
-      <p class="muted small">Setup ho jate hi login page aur guest Shorts par "Continue with Google" button kaam karne lagega. Tab tak button dabane par "Google login setup baaki hai" dikhega aur email code wala login chalega.</p>
+      <p class="muted small">As soon as setup is done, the "Continue with Google" button on the login page and guest Shorts will start working. Until then, pressing the button will show "Google login setup is pending" and email code login will work.</p>
     </section>
 
     <section id="section-reports" class="section" hidden>
       <div class="section-head">
         <h2>Reports</h2>
         <select id="reports-filter" aria-label="Report status filter">
-          <option value="">Sab</option>
+          <option value="">All</option>
           <option value="pending">Pending</option>
           <option value="resolved">Resolved</option>
           <option value="dismissed">Dismissed</option>
         </select>
       </div>
       <div id="reports-list" class="list"></div>
-      <p id="reports-empty" class="empty muted" hidden>Yahan koi report nahi hai. Sab saaf hai.</p>
+      <p id="reports-empty" class="empty muted" hidden>No reports here. All clear.</p>
     </section>
 
     <section id="section-feedback" class="section" hidden>
       <div class="section-head">
         <h2>Feedback</h2>
         <select id="feedback-filter" aria-label="Feedback status filter">
-          <option value="">Sab</option>
-          <option value="new">Naya</option>
-          <option value="read">Padha hua</option>
-          <option value="resolved">Resolve ho gaya</option>
+          <option value="">All</option>
+          <option value="new">New</option>
+          <option value="read">Read</option>
+          <option value="resolved">Resolved</option>
         </select>
       </div>
       <div id="feedback-list" class="list"></div>
-      <p id="feedback-empty" class="empty muted" hidden>Yahan koi feedback nahi hai.</p>
+      <p id="feedback-empty" class="empty muted" hidden>No feedback here.</p>
     </section>
 
     <section id="section-announcements" class="section" hidden>
-      <h2>Naya announcement</h2>
-      <p class="muted small">Ye sab users ko app ke upar banner me dikhega. User band bhi kar sakta hai.</p>
+      <h2>New announcement</h2>
+      <p class="muted small">This will show to all users in a banner at the top of the app. Users can also close it.</p>
       <label for="ann-title">Title</label>
-      <input id="ann-title" type="text" maxlength="80" placeholder="Jaise: Naya feature aa gaya">
-      <label for="ann-body">Baat</label>
-      <textarea id="ann-body" maxlength="500" rows="3" placeholder="Sabko kya batana hai?"></textarea>
-      <label for="ann-days">Kitne din dikhe?</label>
+      <input id="ann-title" type="text" maxlength="80" placeholder="Example: A new feature is here">
+      <label for="ann-body">Message</label>
+      <textarea id="ann-body" maxlength="500" rows="3" placeholder="What do you want to tell everyone?"></textarea>
+      <label for="ann-days">Show for how many days?</label>
       <select id="ann-days">
-        <option value="1">1 din</option>
-        <option value="3">3 din</option>
-        <option value="7" selected>7 din</option>
-        <option value="30">30 din</option>
-        <option value="0">Jab tak main band na karu</option>
+        <option value="1">1 day</option>
+        <option value="3">3 days</option>
+        <option value="7" selected>7 days</option>
+        <option value="30">30 days</option>
+        <option value="0">Until I turn it off</option>
       </select>
-      <button id="btn-create-ann" class="btn primary" type="button">Announcement lagao</button>
-      <h3>Purane announcements</h3>
+      <button id="btn-create-ann" class="btn primary" type="button">Post announcement</button>
+      <h3>Old announcements</h3>
       <div id="ann-list" class="list"></div>
-      <p id="ann-empty" class="empty muted" hidden>Abhi koi announcement nahi hai.</p>
+      <p id="ann-empty" class="empty muted" hidden>No announcements yet.</p>
     </section>
 
     <section id="section-audit" class="section" hidden>
       <h2>Audit log</h2>
-      <p class="muted small">Admin ne kya, kab kiya — sab yahan record hota hai.</p>
+      <p class="muted small">What the admin did and when — everything is recorded here.</p>
       <div id="audit-list" class="list"></div>
-      <p id="audit-empty" class="empty muted" hidden>Abhi koi admin action record nahi hai.</p>
+      <p id="audit-empty" class="empty muted" hidden>No admin actions recorded yet.</p>
     </section>
   </div>
 </main>
 
-<script src="/admin.js?v=20261222r"></script>
+<script src="/admin.js?v=20261222s"></script>
 </body>
 </html>

@@ -119,7 +119,7 @@ async function api(pathName, options = {}) {
   });
   let data = {};
   try { data = await resp.json(); } catch { /* ignore */ }
-  if (!resp.ok) throw new Error(data.error || 'Kuch gadbad ho gayi. Dobara try karo.');
+  if (!resp.ok) throw new Error(data.error || 'Something went wrong. Try again.');
   return data;
 }
 function fmtTime(ts) {
@@ -262,9 +262,9 @@ function nameTextNode(text, source) {
 }
 const BADGE_LABELS = {
   blue: 'Blue tick — verified account',
-  silver: 'Silver tick — khaas verified account',
-  golden: 'Golden tick — sabse khaas verified account',
-  owner: 'Owner — OpenTalk ke malik',
+  silver: 'Silver tick — special verified account',
+  golden: 'Golden tick — most special verified account',
+  owner: 'Owner — owner of OpenTalk',
 };
 function badgeInfo(source) {
   if (!source) return { kind: 'none', title: null };
@@ -330,14 +330,14 @@ function appendBadgeTitle(node, source, opts = {}) {
 }
 function openBadgeMeaning(info) {
   const meanings = {
-    blue: 'Blue tick ka matlab hai ye account verified hai — ye asli pehchan wala account hai.',
-    silver: 'Silver tick khaas verified account ko milta hai — blue tick se upar ki pehchan.',
-    golden: 'Golden tick sabse khaas verified account ko milta hai.',
-    owner: 'Taaj (crown) ka matlab hai ye OpenTalk ke owner / malik ka account hai.',
-    none: 'Is account par koi badge nahi hai.',
+    blue: 'A blue tick means this account is verified — it is a real identity account.',
+    silver: 'A silver tick is given to special verified accounts — a level above the blue tick.',
+    golden: 'A golden tick is given to the most special verified accounts.',
+    owner: 'A crown means this is the account of the OpenTalk owner.',
+    none: 'This account has no badge.',
   };
   if (typeof openGenericSheet === 'function') {
-    openGenericSheet('Badge ka matlab', (body) => {
+    openGenericSheet('What badges mean', (body) => {
       const row = el('p', 'badge-meaning-row');
       const b = badgeNode(info.kind);
       if (b) row.appendChild(b);
@@ -345,9 +345,9 @@ function openBadgeMeaning(info) {
       body.appendChild(row);
       body.appendChild(el('p', 'muted', meanings[info.kind] || meanings.none));
       if (info.title) {
-        body.appendChild(el('p', 'muted', `Naam ke paas wali pill "${info.title}" is account ka khaas title hai, jo admin ne diya hai.`));
+        body.appendChild(el('p', 'muted', `The pill next to the name "${info.title}" is a special title for this account, given by the admin.`));
       }
-      body.appendChild(el('p', 'muted small', 'Badge aur title sirf admin de sakta hai. Koi badge khareeda ya khud lagaya nahi ja sakta.'));
+      body.appendChild(el('p', 'muted small', 'Only the admin can give badges and titles. A badge cannot be bought or added by yourself.'));
     });
   } else {
     alert(meanings[info.kind] || meanings.none);
@@ -376,7 +376,7 @@ function showView(id) {
 // "Continue with Google": browser Google ke official login page par jata
 // hai, password wahi rehta hai. Setup baaki ho to saaf message, nakli
 // login bilkul nahi.
-const GOOGLE_SETUP_MSG = 'Google login setup baaki hai. Abhi email code se login karo.';
+const GOOGLE_SETUP_MSG = 'Google login setup is not done yet. Log in with an email code for now.';
 async function startGoogleLogin(errorEl) {
   if (state.googleLoginConfigured === null) {
     try {
@@ -406,13 +406,13 @@ function googleButton(errorEl) {
 }
 const GOOGLE_ERROR_MESSAGES = {
   setup: GOOGLE_SETUP_MSG,
-  cancelled: 'Google login beech me ruk gaya. Dobara try karo ya email code se login karo.',
-  state: 'Google login ka link purana ho gaya. Dobara Continue with Google dabao.',
-  unverified: 'Tumhare Google email ki pushti (verify) nahi hui. Email code se login karo.',
-  maintenance: 'App abhi maintenance me hai. Thodi der baad dobara login karo.',
-  registration_closed: 'Abhi naye account band hain. Baad me try karo.',
-  suspended: 'Tumhara account admin ne band (suspend) kar diya hai.',
-  failed: 'Google login nahi ho paya. Dobara try karo ya email code se login karo.',
+  cancelled: 'Google login stopped in between. Try again or log in with an email code.',
+  state: 'The Google login link is old. Tap Continue with Google again.',
+  unverified: 'Your Google email is not verified. Log in with an email code.',
+  maintenance: 'The app is under maintenance. Log in again after a short time.',
+  registration_closed: 'New accounts are closed for now. Try again later.',
+  suspended: 'Your account has been suspended by the admin.',
+  failed: 'Google login failed. Try again or log in with an email code.',
 };
 
 // ---------------------------------------------------------------- guest mode
@@ -499,13 +499,13 @@ async function restoreGuestReturn() {
 function openGuestSignup(action, context) {
   state.guestReturn = context || currentGuestContext(action);
   const labels = {
-    like: 'Like karne ke liye login karo',
-    comment: 'Comment karne ke liye login karo',
-    share: 'Share karne ke liye login karo',
-    save: 'Save karne ke liye login karo',
-    chat: 'Chat karne ke liye login karo',
-    post: 'Post karne ke liye login karo',
-    login: 'OpenTalk me login karo',
+    like: 'Log in to like',
+    comment: 'Log in to comment',
+    share: 'Log in to share',
+    save: 'Log in to save',
+    chat: 'Log in to chat',
+    post: 'Log in to post',
+    login: 'Log in to OpenTalk',
   };
   openGenericSheet(labels[action] || labels.login, (body, close) => {
     const googleError = el('p', 'error');
@@ -513,14 +513,14 @@ function openGuestSignup(action, context) {
     body.appendChild(googleButton(googleError));
     body.appendChild(googleError);
     body.appendChild(el('p', 'muted small',
-      'Apne Gmail account se login karo — password Google par hi rahega. '
-      + 'Ya neeche email par 6-digit code mangao. SIM ya number ki zaroorat nahi. '
-      + 'Login ke baad tum wahi video par wapas aa jaoge.'));
-    const emailLabel = el('label', '', 'Tumhara email');
+      'Log in with your Gmail account — your password stays with Google. '
+      + 'Or get a 6-digit code on email below. No SIM or number needed. '
+      + 'After logging in, you will come back to the same video.'));
+    const emailLabel = el('label', '', 'Your email');
     const email = el('input', 'guest-signup-input');
     email.type = 'email'; email.autocomplete = 'email';
-    email.placeholder = 'naam@example.com';
-    const sendBtn = el('button', 'btn primary block', 'Code bhejo');
+    email.placeholder = 'name@example.com';
+    const sendBtn = el('button', 'btn primary block', 'Send code');
     sendBtn.type = 'button';
     const codeWrap = el('div', 'guest-signup-code');
     codeWrap.hidden = true;
@@ -530,7 +530,7 @@ function openGuestSignup(action, context) {
     code.type = 'text'; code.inputMode = 'numeric';
     code.autocomplete = 'one-time-code'; code.maxLength = 6;
     code.placeholder = '123456';
-    const verifyBtn = el('button', 'btn primary block', 'Login karo');
+    const verifyBtn = el('button', 'btn primary block', 'Log in');
     verifyBtn.type = 'button';
     const error = el('p', 'error');
     error.setAttribute('role', 'alert');
@@ -539,7 +539,7 @@ function openGuestSignup(action, context) {
     sendBtn.addEventListener('click', async () => {
       error.textContent = '';
       const value = email.value.trim();
-      if (!value) { error.textContent = 'Pehle email daalo.'; return; }
+      if (!value) { error.textContent = 'First enter your email.'; return; }
       sendBtn.disabled = true;
       try {
         const data = await api('/api/auth/request-otp',
@@ -604,7 +604,7 @@ applyTheme(localStorage.getItem('ot-theme') === 'dark');
 async function sendCode() {
   const email = $('login-email').value.trim();
   $('login-error').textContent = '';
-  if (!email) { $('login-error').textContent = 'Pehle email daalo.'; return; }
+  if (!email) { $('login-error').textContent = 'First enter your email.'; return; }
   $('btn-send-code').disabled = true;
   try {
     const data = await api('/api/auth/request-otp', { method: 'POST', body: { email } });
@@ -763,9 +763,9 @@ function chatRow(chat) {
   main.appendChild(top);
   const sub = el('div', 'chat-sub');
   const who = chat.type === 'group'
-    ? `${chat.memberCount} log`
+    ? `${chat.memberCount} people`
     : (username ? `@${username}` : '');
-  const last = chat.lastMessage ? (chat.lastMessage.body || (chat.lastMessage.mediaUrl ? 'Photo / voice note' : 'Message')) : 'Chat shuru karo';
+  const last = chat.lastMessage ? (chat.lastMessage.body || (chat.lastMessage.mediaUrl ? 'Photo / voice note' : 'Message')) : 'Start chat';
   sub.textContent = who ? `${who} · ${last}` : last;
   main.appendChild(sub);
   row.appendChild(main);
@@ -791,7 +791,7 @@ function renderChatList() {
     toggle.type = 'button';
     toggle.appendChild(iconNode('archive'));
     toggle.appendChild(el('span', '', `Archived (${archived.length})`));
-    toggle.appendChild(el('span', 'archived-arrow', state.showArchived ? 'Band karo' : 'Dikhao'));
+    toggle.appendChild(el('span', 'archived-arrow', state.showArchived ? 'Close' : 'Show'));
     toggle.addEventListener('click', () => { state.showArchived = !state.showArchived; renderChatList(); });
     list.appendChild(toggle);
     if (state.showArchived) for (const chat of archived) list.appendChild(chatRow(chat));
@@ -846,7 +846,7 @@ $('menu-dark').addEventListener('click', () => {
 $('menu-privacy').addEventListener('click', () => { location.href = '/privacy'; });
 $('menu-terms').addEventListener('click', () => { location.href = '/terms'; });
 async function logout() {
-  if (state.call) endCallLocal('Call kat gayi.');
+  if (state.call) endCallLocal('Call ended.');
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   if (state.socket) state.socket.disconnect();
   state.me = null; state.chats = []; state.currentChat = null;
@@ -897,7 +897,7 @@ function openSheet(kind) {
   $('sheet-error').textContent = '';
   $('sheet-new-chat').hidden = kind !== 'chat';
   $('sheet-new-group').hidden = kind !== 'group';
-  $('sheet-title').textContent = kind === 'group' ? 'Naya group' : 'Nayi chat';
+  $('sheet-title').textContent = kind === 'group' ? 'New group' : 'New chat';
 }
 function closeSheet() { $('sheet-backdrop').hidden = true; }
 $('btn-new-chat').addEventListener('click', () => openSheet('chat'));
@@ -989,14 +989,14 @@ function renderGroupMembers(chat, members) {
   for (const member of members) {
     const item = el('div', 'group-member');
     item.appendChild(avatarNode(member.name, member.username, member.online, member.avatar, member));
-    item.appendChild(nameNode(member.id === state.me.id ? 'Tum' : (member.name || `@${member.username}`), member, 'group-member-name'));
+    item.appendChild(nameNode(member.id === state.me.id ? 'You' : (member.name || `@${member.username}`), member, 'group-member-name'));
     item.title = member.username ? `@${member.username}` : '';
     box.appendChild(item);
   }
 }
 function updateChatSubtitle(chat) {
   if (chat.type === 'group') {
-    $('chat-subtitle').textContent = `${chat.memberCount} log`;
+    $('chat-subtitle').textContent = `${chat.memberCount} people`;
   } else if (chat.other) {
     $('chat-subtitle').textContent = chat.other.online
       ? `@${chat.other.username} · online`
@@ -1041,9 +1041,9 @@ function fileExtLabel(m) {
 function confirmDangerousDownload(m) {
   if (!m.dangerousFile) return true;
   return window.confirm(
-    'Chetaavni: ye app/program wali file hai (' + (m.fileName || 'file') + ').\n'
-    + 'Sirf bharosemand dost ki bheji file hi download karke kholo. '
-    + 'Anjaan file se phone kharab ho sakta hai.\n\nDownload karu?');
+    'Warning: this is an app/program file (' + (m.fileName || 'file') + ').\n'
+    + 'Only download and open files sent by a trusted friend. '
+    + 'An unknown file can harm your phone.\n\nDownload it?');
 }
 function fileBubbleNode(m) {
   const wrap = el('div', 'msg-file');
@@ -1053,12 +1053,12 @@ function fileBubbleNode(m) {
   const main = el('span', 'msg-file-main');
   main.appendChild(el('span', 'msg-file-name', m.fileName || 'File'));
   main.appendChild(el('span', 'msg-file-sub',
-    `${fmtFileSize(m.fileSize)}${m.dangerousFile ? ' · App/program file — dhyaan se kholo' : ''}`));
+    `${fmtFileSize(m.fileSize)}${m.dangerousFile ? ' · App/program file — open with care' : ''}`));
   const dl = el('button', 'msg-file-download');
   dl.type = 'button';
   dl.appendChild(iconNode('download'));
-  dl.setAttribute('aria-label', 'File download karo');
-  dl.title = 'Download karo';
+  dl.setAttribute('aria-label', 'File download');
+  dl.title = 'Download';
   dl.addEventListener('click', (e) => {
     e.stopPropagation();
     if (!confirmDangerousDownload(m)) return;
@@ -1089,7 +1089,7 @@ function messageNode(m) {
   if (m.forwarded && !m.deletedEveryone) {
     const fwd = el('div', 'msg-forwarded');
     fwd.appendChild(iconNode('forward'));
-    fwd.appendChild(el('span', '', 'Forward kiya gaya'));
+    fwd.appendChild(el('span', '', 'Forwarded'));
     node.appendChild(fwd);
   }
   if (m.replyTo && !m.deletedEveryone) {
@@ -1099,7 +1099,7 @@ function messageNode(m) {
     node.appendChild(quote);
   }
   if (m.deletedEveryone) {
-    node.appendChild(el('div', 'msg-deleted-text', 'Ye message hata diya gaya'));
+    node.appendChild(el('div', 'msg-deleted-text', 'This message was deleted'));
   } else {
     const mime = m.mediaMime || '';
     if (m.mediaUrl && m.type === 'file') {
@@ -1126,7 +1126,7 @@ function messageNode(m) {
     for (const r of m.reactions) {
       const chip = el('button', `reaction-chip${r.mine ? ' mine' : ''}`, `${r.emoji}${r.count > 1 ? ` ${r.count}` : ''}`);
       chip.type = 'button';
-      chip.title = 'Reaction badlo ya hatao';
+      chip.title = 'Change or remove reaction';
       chip.addEventListener('click', (e) => { e.stopPropagation(); sendReaction(m, r.emoji); });
       row.appendChild(chip);
     }
@@ -1216,7 +1216,7 @@ $('composer').addEventListener('submit', async (e) => {
   }
   if (state.socket && state.socket.connected) {
     state.socket.emit('message:send', { chatId, body }, (ack) => {
-      if (ack && !ack.ok) alert(ack.error || 'Message nahi gaya.');
+      if (ack && !ack.ok) alert(ack.error || 'Message was not sent.');
     });
   } else {
     try {
@@ -1243,8 +1243,8 @@ $('btn-chat-menu').addEventListener('click', () => {
 });
 $('chat-block').addEventListener('click', async () => {
   $('chat-dropdown').hidden = true;
-  if (!state.currentChat || !state.currentChat.other) { alert('Block sirf 1-1 chat me hota hai.'); return; }
-  if (!confirm(`@${state.currentChat.other.username} ko block kar dein?`)) return;
+  if (!state.currentChat || !state.currentChat.other) { alert('Block works only in 1-1 chats.'); return; }
+  if (!confirm(`Block @${state.currentChat.other.username}?`)) return;
   try {
     const data = await api(`/api/users/${state.currentChat.other.username}/block`, { method: 'POST' });
     alert(data.message);
@@ -1253,8 +1253,8 @@ $('chat-block').addEventListener('click', async () => {
 });
 $('chat-report').addEventListener('click', async () => {
   $('chat-dropdown').hidden = true;
-  if (!state.currentChat || !state.currentChat.other) { alert('Report sirf 1-1 chat me hota hai.'); return; }
-  const reason = prompt('Report ki wajah likho:');
+  if (!state.currentChat || !state.currentChat.other) { alert('Report works only in 1-1 chats.'); return; }
+  const reason = prompt('Write the reason for the report:');
   if (!reason) return;
   try {
     const data = await api(`/api/users/${state.currentChat.other.username}/report`, {
@@ -1277,8 +1277,8 @@ function updateMyStatusUi() {
   wrap.classList.toggle('close-ring', mine.some((x) => x.audience === 'close'));
   wrap.classList.remove('seen');
   $('my-status-sub').textContent = mine.length
-    ? `${mine.length} active · dekho`
-    : 'Status lagao';
+    ? `${mine.length} active · view`
+    : 'Add status';
   const photoBtn = $('btn-avatar-photo');
   if (photoBtn) photoBtn.classList.toggle('has-status', mine.length > 0);
 }
@@ -1314,7 +1314,7 @@ function renderStatuses() {
     item.appendChild(wrap);
     item.appendChild(nameNode(latest.name || `@${latest.username}`, latest, 'ring-label', { hideTitle: true }));
     item.appendChild(el('span', 'ring-sub', isClose ? 'Close friends' : fmtTime(latest.createdAt)));
-    item.title = `@${latest.username} ka status`;
+    item.title = `Status of @${latest.username}`;
     item.addEventListener('click', () => openStatusViewer(items));
     list.appendChild(item);
   }
@@ -1348,7 +1348,7 @@ $('status-sheet-backdrop').addEventListener('click', (e) => {
 });
 $('btn-post-status').addEventListener('click', async () => {
   const body = $('status-input').value.trim();
-  if (!body) { $('status-sheet-error').textContent = 'Pehle status likho.'; return; }
+  if (!body) { $('status-sheet-error').textContent = 'First write a status.'; return; }
   try {
     const opts = readStatusOptions('text');
     if (opts.error) { $('status-sheet-error').textContent = opts.error; return; }
@@ -1356,7 +1356,7 @@ $('btn-post-status').addEventListener('click', async () => {
     $('status-input').value = '';
     resetStatusOptions('text');
     closeStatusSheet();
-    showToast('Status lag gaya.');
+    showToast('Status added.');
     await loadStatuses();
   } catch (e) { $('status-sheet-error').textContent = e.message; }
 });
@@ -1368,15 +1368,15 @@ function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('File padh nahi payi. Dobara chuno.'));
+    reader.onerror = () => reject(new Error('File could not be read. Choose it again.'));
     reader.readAsDataURL(file);
   });
 }
 async function fileToStatusImageDataUrl(file) {
-  if (!file || !file.type.startsWith('image/')) throw new Error('Photo wali file chuno.');
+  if (!file || !file.type.startsWith('image/')) throw new Error('Choose a photo file.');
   let bitmap;
   try { bitmap = await createImageBitmap(file); }
-  catch { throw new Error('Ye photo khul nahi payi. Dusri photo chuno.'); }
+  catch { throw new Error('This photo could not open. Choose another photo.'); }
   const maxSide = 1080;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -1396,7 +1396,7 @@ async function fileToStatusImageDataUrl(file) {
   } finally {
     if (bitmap.close) bitmap.close();
   }
-  throw new Error('Photo bahut badi hai. Chhoti photo chuno.');
+  throw new Error('Photo is too large. Choose a smaller photo.');
 }
 function videoDurationSeconds(file) {
   return new Promise((resolve, reject) => {
@@ -1407,11 +1407,11 @@ function videoDurationSeconds(file) {
       const duration = video.duration;
       URL.revokeObjectURL(url);
       if (Number.isFinite(duration) && duration > 0) resolve(duration);
-      else reject(new Error('Video ki lambai padh nahi payi. Dusra video chuno.'));
+      else reject(new Error('Video length could not be read. Choose another video.'));
     };
     video.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Ye video khul nahi paya. MP4/WebM video chuno.'));
+      reject(new Error('This video could not open. Choose an MP4/WebM video.'));
     };
     video.src = url;
   });
@@ -1439,7 +1439,7 @@ function clearPendingStatusMedia() {
 }
 async function prepareStatusMedia(file, kind) {
   closeStatusSheet();
-  $('status-compose-note').textContent = kind === 'video' ? 'Video check ho raha hai…' : 'Photo taiyaar ho rahi hai…';
+  $('status-compose-note').textContent = kind === 'video' ? 'Checking video…' : 'Preparing photo…';
   $('status-media-compose').hidden = false;
   try {
     if (kind === 'image') {
@@ -1453,12 +1453,12 @@ async function prepareStatusMedia(file, kind) {
       $('status-media-preview-img').src = media;
       $('status-media-preview-img').hidden = false;
       $('status-media-preview-video').hidden = true;
-      $('status-compose-note').textContent = 'Photo 24 ghante ke status me lagegi.';
+      $('status-compose-note').textContent = 'Photo will be added to your 24-hour status.';
     } else {
-      if (!file.type.startsWith('video/')) throw new Error('Video wali file chuno.');
-      if (file.size > 10 * 1024 * 1024) throw new Error('Video bahut bada hai. 10 MB se chhota, 30 second tak ka video chuno.');
+      if (!file.type.startsWith('video/')) throw new Error('Choose a video file.');
+      if (file.size > 10 * 1024 * 1024) throw new Error('Video is too large. Choose a video smaller than 10 MB and up to 30 seconds.');
       const durationSeconds = await videoDurationSeconds(file);
-      if (durationSeconds > 30.5) throw new Error('Video 30 second se lamba hai. Chhota video chuno.');
+      if (durationSeconds > 30.5) throw new Error('Video is longer than 30 seconds. Choose a smaller video.');
       const media = await readFileAsDataUrl(file);
       const previewUrl = URL.createObjectURL(file);
       state.pendingStatusMedia = { kind, media, previewUrl, durationSeconds };
@@ -1468,7 +1468,7 @@ async function prepareStatusMedia(file, kind) {
       video.src = previewUrl;
       video.hidden = false;
       $('status-media-preview-img').hidden = true;
-      $('status-compose-note').textContent = `Video ${Math.ceil(durationSeconds)} second ka hai, 24 ghante rahega.`;
+      $('status-compose-note').textContent = `Video is ${Math.ceil(durationSeconds)} seconds long and will stay for 24 hours.`;
     }
     $('status-caption').focus();
   } catch (e) {
@@ -1492,7 +1492,7 @@ $('status-video-file').addEventListener('change', () => {
 });
 $('btn-cancel-status-media').addEventListener('click', () => {
   const draft = saveStatusDraft(false);
-  if (draft) showToast('Status draft save ho gaya — Status lagao wale sheet me milega.');
+  if (draft) showToast('Status draft saved — you will find it in the Add status sheet.');
   clearPendingStatusMedia();
 });
 $('btn-post-status-media').addEventListener('click', () => {
@@ -1511,12 +1511,12 @@ $('btn-post-status-media').addEventListener('click', () => {
   resetStatusOptions('media');
   clearPendingStatusMedia();
   startUploadJob({
-    label: 'Status upload ho raha hai…',
-    failLabel: 'Status upload fail ho gaya',
+    label: 'Uploading status…',
+    failLabel: 'Status upload failed',
     path: '/api/status/media',
     body,
     draftId,
-    successMsg: 'Status lag gaya.',
+    successMsg: 'Status added.',
     onSuccess: () => loadStatuses(),
   });
 });
@@ -1588,14 +1588,14 @@ function showStatusItem(index) {
   });
 
   fillAvatar($('status-viewer-avatar'), item.name, item.username, item.avatar, false, item);
-  setNameWithBadge($('status-viewer-name'), item.mine ? 'Mera status' : (item.name || `@${item.username}`), item);
+  setNameWithBadge($('status-viewer-name'), item.mine ? 'My status' : (item.name || `@${item.username}`), item);
   $('status-viewer-time').textContent = `${fmtTime(item.createdAt)}${item.username ? ` · @${item.username}` : ''}${item.audience === 'close' ? ' · Close friends' : ''}`;
   $('btn-delete-status').hidden = !item.mine;
   $('btn-status-download').hidden = !item.mediaUrl;
   $('btn-status-highlight').hidden = !item.mine;
   $('status-reply-form').hidden = !!item.mine;
   $('status-viewer-views').hidden = !item.mine;
-  $('status-viewer-views').textContent = item.mine ? `${item.viewCount || 0} logon ne dekha` : '';
+  $('status-viewer-views').textContent = item.mine ? `Seen by ${item.viewCount || 0} people` : '';
 
   const textNode = $('status-viewer-text');
   const img = $('status-viewer-img');
@@ -1674,7 +1674,7 @@ $('btn-delete-status').addEventListener('click', async () => {
   const viewer = state.statusViewer;
   if (!viewer) return;
   const item = viewer.items[viewer.index];
-  if (!confirm('Ye status hata dein?')) return;
+  if (!confirm('Delete this status?')) return;
   try {
     await api(`/api/statuses/${item.id}`, { method: 'DELETE' });
     state.statuses = state.statuses.filter((s) => s.id !== item.id);
@@ -1702,7 +1702,7 @@ $('btn-save-you').addEventListener('click', async () => {
     });
     state.me = data.user;
     renderYou();
-    $('you-msg').textContent = 'Save ho gaya.';
+    $('you-msg').textContent = 'Saved.';
   } catch (e) { $('you-msg').textContent = e.message; }
 });
 async function savePrivacy() {
@@ -1712,20 +1712,20 @@ async function savePrivacy() {
       body: { showLastSeen: $('set-last-seen').checked, readReceipts: $('set-read-receipts').checked },
     });
     state.me = data.user;
-    $('you-msg').textContent = 'Privacy setting save ho gayi.';
+    $('you-msg').textContent = 'Privacy settings saved.';
   } catch (e) { $('you-msg').textContent = e.message; }
 }
 $('set-last-seen').addEventListener('change', savePrivacy);
 $('set-read-receipts').addEventListener('change', savePrivacy);
 $('set-dark').addEventListener('change', () => applyTheme($('set-dark').checked));
 $('btn-delete-account').addEventListener('click', async () => {
-  if (!confirm('Pakka? Tumhara account, profile aur bheje hue message hamesha ke liye delete ho jayenge.')) return;
+  if (!confirm('Are you sure? Your account, profile and sent messages will be deleted forever.')) return;
   try {
     await api('/api/me', { method: 'DELETE' });
     if (state.socket) state.socket.disconnect();
     state.me = null;
     showView('view-login');
-    alert('Account delete ho gaya.');
+    alert('Account deleted.');
   } catch (e) { alert(e.message); }
 });
 
@@ -1743,14 +1743,14 @@ function syncNotificationToggle() {
   if (!('Notification' in window)) {
     toggle.checked = false;
     toggle.disabled = true;
-    note.textContent = 'Is browser me notification nahi chalti. Chrome me kholo to call/message ki notification milegi.';
+    note.textContent = 'Notifications do not work in this browser. Open in Chrome to get call/message notifications.';
     return;
   }
   toggle.disabled = false;
   toggle.checked = notificationsEnabled();
   note.textContent = Notification.permission === 'denied'
-    ? 'Notification band hai. Browser ki site setting me OpenTalk ko notification ki permission do, phir ye on karo.'
-    : 'Tab background me ho to incoming call aur naye message ki notification aayegi. Browser poori band ho to abhi notification nahi aayegi.';
+    ? 'Notifications are off. Allow notifications for OpenTalk in browser site settings, then turn this on.'
+    : 'You will get notifications for incoming calls and new messages when this tab is in the background. If the browser is fully closed, notifications will not come yet.';
 }
 async function setNotifications(on) {
   if (!on) {
@@ -1766,9 +1766,9 @@ async function setNotifications(on) {
   localStorage.setItem('ot-notifications', permission === 'granted' ? 'on' : 'off');
   syncNotificationToggle();
   if (permission !== 'granted') {
-    $('you-msg').textContent = 'Notification ki permission nahi mili. Browser setting se permission do.';
+    $('you-msg').textContent = 'Notification permission was not given. Allow it in browser settings.';
   } else {
-    $('you-msg').textContent = 'Notification on ho gayi.';
+    $('you-msg').textContent = 'Notifications are on.';
   }
 }
 function showBrowserNotification(title, body, tag, onClick) {
@@ -1795,7 +1795,7 @@ function connectSocket() {
       if (!inThisChat) {
         showBrowserNotification(
           message.type === 'call' ? 'OpenTalk call' : (message.senderName || 'OpenTalk'),
-          message.body || 'Naya message aaya hai',
+          message.body || 'New message',
           `ot-msg-${message.chatId}`,
           () => openChat(message.chatId)
         );
@@ -1840,9 +1840,9 @@ function connectSocket() {
     try {
       await call.pc.setRemoteDescription(sdp);
       await flushIce(call);
-      callStatusText('Jud raha hai…');
+      callStatusText('Connecting…');
     } catch {
-      failCall(call, 'Call connect nahi ho payi. Dobara try karo.');
+      failCall(call, 'The call could not connect. Try again.');
     }
   });
   socket.on('call:ice', ({ candidate }) => {
@@ -1851,37 +1851,37 @@ function connectSocket() {
   socket.on('call:reject', () => {
     if (!state.call) return;
     cleanupCall(state.call);
-    alert('Dost ne call kaat di.');
+    alert('Your friend ended the call.');
   });
   socket.on('call:busy', () => {
     if (!state.call) return;
     cleanupCall(state.call);
-    alert('Dost abhi dusri call par hai.');
+    alert('Your friend is on another call.');
   });
   socket.on('call:unavailable', () => {
     if (!state.call) return;
     cleanupCall(state.call);
-    alert('Dost abhi online nahi hai. Baad me try karo.');
+    alert('Your friend is not online. Try again later.');
   });
   socket.on('call:end', ({ reason }) => {
     if (!state.call) return;
     const wasConnected = !!state.call.connectedAt;
     cleanupCall(state.call);
     if (!wasConnected) {
-      alert(reason === 'disconnect' ? 'Dost ka connection toot gaya.' : 'Call khatam ho gayi.');
+      alert(reason === 'disconnect' ? 'Your friend lost connection.' : 'Call ended.');
     }
   });
   socket.on('disconnect', () => {
     if (state.call) {
       cleanupCall(state.call);
-      alert('Internet connection toot gaya, call kat gayi.');
+      alert('Internet connection was lost, call ended.');
     }
   });
   socket.on('typing', ({ chatId, username, isTyping }) => {
     if (!state.currentChat || chatId !== state.currentChat.id) return;
     const line = $('typing-line');
     line.hidden = !isTyping;
-    if (isTyping) line.textContent = `@${username} likh raha hai…`;
+    if (isTyping) line.textContent = `@${username} is typing…`;
   });
   socket.on('presence', ({ userId, online }) => {
     for (const chat of state.chats) {
@@ -1961,7 +1961,7 @@ function showCallScreen(call, statusText) {
   callNote('');
   const incoming = call.direction === 'incoming' && call.phase === 'ringing';
   $('ctl-accept-wrap').hidden = !incoming;
-  $('label-end').textContent = incoming ? 'Kaato' : 'Kaato';
+  $('label-end').textContent = incoming ? 'End' : 'End';
   const inCall = !incoming;
   $('ctl-mute-wrap').hidden = !inCall;
   $('ctl-speaker-wrap').hidden = !inCall;
@@ -2011,7 +2011,7 @@ function stopRingtone() {
 
 async function getCallMedia(kind, facingMode) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error('Is browser me camera/mic nahi chal sakta. Chrome me kholo aur HTTPS link use karo.');
+    throw new Error('Camera/mic cannot work in this browser. Open in Chrome and use the HTTPS link.');
   }
   try {
     return await navigator.mediaDevices.getUserMedia({
@@ -2023,13 +2023,13 @@ async function getCallMedia(kind, facingMode) {
   } catch (e) {
     if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
       throw new Error(kind === 'video'
-        ? 'Camera aur mic ki permission nahi mili. Browser setting me permission do, phir dobara try karo.'
-        : 'Mic ki permission nahi mili. Browser setting me permission do, phir dobara try karo.');
+        ? 'Camera and mic permission was not given. Allow it in browser settings, then try again.'
+        : 'Mic permission was not given. Allow it in browser settings, then try again.');
     }
     if (e && (e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) {
-      throw new Error(kind === 'video' ? 'Camera nahi mila.' : 'Mic nahi mila.');
+      throw new Error(kind === 'video' ? 'No camera found.' : 'No mic found.');
     }
-    throw new Error('Camera/mic shuru nahi ho paya. Dobara try karo.');
+    throw new Error('Camera/mic could not start. Try again.');
   }
 }
 
@@ -2054,12 +2054,12 @@ function makePeer(call) {
         $('call-screen').classList.add('has-remote-video');
       }
       remoteVideo.play().catch(() => {
-        callNote('Video chalane ke liye screen par ek baar tap karo.');
+        callNote('Tap the screen once to play the video.');
       });
     };
     event.track.onunmute = showRemote;
     event.track.onmute = () => {
-      if (event.track.kind === 'video') callNote('Dost ka camera ruk gaya hai ya net kamzor hai…');
+      if (event.track.kind === 'video') callNote('The camera of your friend has stopped, or the network is weak…');
     };
     showRemote();
   };
@@ -2090,15 +2090,15 @@ function makePeer(call) {
         }, 500);
       }
     } else if (s === 'checking' || s === 'connecting') {
-      if (!call.connectedAt) callStatusText('Connect ho raha hai…');
+      if (!call.connectedAt) callStatusText('Connecting…');
     } else if (s === 'failed') {
-      failCall(call, 'Call connect nahi ho payi. Dono ke network ki wajah se seedha connection nahi bana — Wi-Fi badal kar ya mobile data par dobara try karo.');
+      failCall(call, 'The call could not connect. A direct connection could not be made on these networks — change Wi-Fi or try again on mobile data.');
     } else if (s === 'disconnected') {
-      callNote('Connection kamzor hai, dobara judne ki koshish ho rahi hai…');
+      callNote('Connection is weak. Trying to reconnect…');
       clearTimeout(call.disconnectTimer);
       call.disconnectTimer = setTimeout(() => {
         if (state.call === call && pc.connectionState !== 'connected') {
-          failCall(call, 'Call kat gayi — network connection toot gaya. Dobara try karo.');
+          failCall(call, 'Call ended — the network connection was lost. Try again.');
         }
       }, 12000);
     } else if (s === 'closed') {
@@ -2160,16 +2160,16 @@ function failCall(call, message) {
 }
 
 async function startCall(other, kind) {
-  if (!other || !other.id) { alert('Call sirf 1-1 chat me hoti hai.'); return; }
-  if (state.call) { alert('Tum pehle se ek call par ho.'); return; }
-  if (!state.socket || !state.socket.connected) { alert('Internet connection nahi hai. Thodi der baad try karo.'); return; }
+  if (!other || !other.id) { alert('Calls work only in 1-1 chats.'); return; }
+  if (state.call) { alert('You are already on a call.'); return; }
+  if (!state.socket || !state.socket.connected) { alert('No internet connection. Try again after a short time.'); return; }
   const call = {
     other, kind, direction: 'outgoing', phase: 'ringing',
     pc: null, localStream: null, pendingIce: [], facingMode: 'user',
     connectedAt: null, timer: null, ringtone: null,
   };
   state.call = call;
-  showCallScreen(call, kind === 'video' ? 'Video call lag rahi hai…' : 'Call lag rahi hai…');
+  showCallScreen(call, kind === 'video' ? 'Calling by video…' : 'Calling…');
   try {
     call.localStream = await getCallMedia(kind, call.facingMode);
     if (state.call !== call) { for (const t of call.localStream.getTracks()) t.stop(); return; }
@@ -2180,22 +2180,22 @@ async function startCall(other, kind) {
     await pc.setLocalDescription(offer);
     call.ringTimeout = setTimeout(() => {
       if (state.call === call && !call.connectedAt) {
-        endCallLocal('Dost ne call nahi uthayi.');
+        endCallLocal('Your friend did not answer the call.');
       }
     }, 45000);
     state.socket.emit('call:invite', { toUserId: other.id, kind, sdp: pc.localDescription }, (ack) => {
       if (state.call !== call) return;
       if (!ack || !ack.ok) {
         cleanupCall(call);
-        alert((ack && ack.error) || 'Call nahi lagi. Dobara try karo.');
+        alert((ack && ack.error) || 'The call did not go through. Try again.');
       } else {
         call.callId = ack.callId;
-        callStatusText('Ghanti ja rahi hai…');
+        callStatusText('Ringing…');
       }
     });
   } catch (e) {
     cleanupCall(call);
-    alert(e.message || 'Call shuru nahi ho payi.');
+    alert(e.message || 'The call could not start.');
   }
 }
 
@@ -2204,7 +2204,7 @@ async function acceptCall() {
   if (!call || call.direction !== 'incoming' || call.phase !== 'ringing') return;
   call.phase = 'connecting';
   stopRingtone();
-  showCallScreen(call, 'Jud raha hai…');
+  showCallScreen(call, 'Connecting…');
   try {
     call.localStream = await getCallMedia(call.kind, call.facingMode);
     if (state.call !== call) { for (const t of call.localStream.getTracks()) t.stop(); return; }
@@ -2218,13 +2218,13 @@ async function acceptCall() {
     state.socket.emit('call:answer', { toUserId: call.other.id, sdp: pc.localDescription }, (ack) => {
       if (state.call === call && ack && !ack.ok) {
         cleanupCall(call);
-        alert('Call khatam ho gayi.');
+        alert('Call ended.');
       }
     });
   } catch (e) {
     if (state.socket) state.socket.emit('call:reject', { toUserId: call.other.id });
     cleanupCall(call);
-    alert(e.message || 'Call uth nahi payi.');
+    alert(e.message || 'The call could not be answered.');
   }
 }
 
@@ -2241,10 +2241,10 @@ function onIncomingCall({ callId, kind, sdp, from }) {
     connectedAt: null, timer: null, ringtone: null,
   };
   state.call = call;
-  showCallScreen(call, kind === 'video' ? 'Video call aa rahi hai…' : 'Voice call aa rahi hai…');
+  showCallScreen(call, kind === 'video' ? 'Incoming video call…' : 'Incoming voice call…');
   startRingtone();
   showBrowserNotification(
-    'OpenTalk call aa rahi hai',
+    'Incoming OpenTalk call',
     `${from.name || `@${from.username}`} · ${kind === 'video' ? 'Video' : 'Voice'} call`,
     'ot-incoming-call',
     () => { if (state.call) showCallScreen(state.call, $('call-status').textContent); }
@@ -2293,7 +2293,7 @@ $('btn-call-switch').addEventListener('click', async () => {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const cameras = devices.filter((d) => d.kind === 'videoinput');
       if (cameras.length <= 1) {
-        callNote('Is phone me ek hi camera mila, isliye flip nahi ho sakta.');
+        callNote('Only one camera was found on this phone, so it cannot switch.');
         return;
       }
     }
@@ -2316,7 +2316,7 @@ $('btn-call-switch').addEventListener('click', async () => {
     if (actualFacing === call.facingMode && call.localStream.getVideoTracks().length) {
       // Wahi camera dobara mila = dusra camera asal me nahi hai.
       newTrack.stop();
-      callNote('Dusra camera nahi mila. Yehi camera chal raha hai.');
+      callNote('No other camera found. This camera is still on.');
       return;
     }
     const sender = call.pc.getSenders().find((x) => x.track && x.track.kind === 'video');
@@ -2327,10 +2327,10 @@ $('btn-call-switch').addEventListener('click', async () => {
     call.localStream.addTrack(newTrack);
     call.facingMode = actualFacing;
     updateLocalPreview(call);
-    callNote(actualFacing === 'environment' ? 'Back camera chal raha hai.' : 'Front camera chal raha hai.');
+    callNote(actualFacing === 'environment' ? 'Back camera is on.' : 'Front camera is on.');
     setTimeout(() => { if (state.call === call) callNote(''); }, 2200);
   } catch {
-    callNote('Camera flip nahi ho paya. Permission check karke dobara try karo.');
+    callNote('The camera could not switch. Check permission and try again.');
   } finally {
     call.switchingCamera = false;
   }
@@ -2340,11 +2340,11 @@ $('btn-call-speaker').addEventListener('click', async () => {
   if (video.setSinkId) {
     try {
       await video.setSinkId('');
-      callNote('Awaaz speaker par hai. Volume phone ke button se badhao.');
+      callNote('Sound is on the speaker. Use the phone volume buttons to make it louder.');
       return;
     } catch { /* neeche wala note dikhega */ }
   }
-  callNote('Is browser me speaker alag se nahi badalta — awaaz phone ke speaker/earpiece se aayegi, volume button se badhao.');
+  callNote('The speaker cannot be changed separately in this browser — sound will come from the phone speaker/earpiece. Use the volume buttons to make it louder.');
 });
 window.addEventListener('beforeunload', () => {
   if (state.call && state.socket) {
@@ -2373,8 +2373,8 @@ function callRow(c) {
   const kindIcon = iconNode(c.kind === 'video' ? 'video' : 'phone', 'call-kind-icon');
   const kindText = c.kind === 'video' ? 'Video' : 'Voice';
   let statusText = '';
-  if (c.status === 'missed') statusText = c.direction === 'incoming' ? 'Missed call' : 'Jawab nahi mila';
-  else if (c.status === 'rejected') statusText = c.direction === 'incoming' ? 'Kaati gayi' : 'Dost ne kaat di';
+  if (c.status === 'missed') statusText = c.direction === 'incoming' ? 'Missed call' : 'No answer yet';
+  else if (c.status === 'rejected') statusText = c.direction === 'incoming' ? 'Ended' : 'Your friend ended it';
   else statusText = fmtDuration(c.durationSeconds || 0);
   const sub = el('div', 'chat-sub');
   const statusSpan = el('span', c.status === 'missed' && c.direction === 'incoming' ? 'missed' : '', statusText);
@@ -2392,11 +2392,11 @@ function callRow(c) {
     const btns = el('div', 'call-back-btns');
     const voice = el('button', 'icon-btn');
     voice.appendChild(iconNode('phone'));
-    voice.setAttribute('aria-label', 'Voice call karo');
+    voice.setAttribute('aria-label', 'Start voice call');
     voice.addEventListener('click', () => startCall(c.other, 'audio'));
     const video = el('button', 'icon-btn');
     video.appendChild(iconNode('video'));
-    video.setAttribute('aria-label', 'Video call karo');
+    video.setAttribute('aria-label', 'Start video call');
     video.addEventListener('click', () => startCall(c.other, 'video'));
     btns.append(voice, video);
     row.appendChild(btns);
@@ -2456,12 +2456,12 @@ async function openPendingQrUser() {
 }
 
 async function fileToAvatarDataUrl(file) {
-  if (!file || !file.type.startsWith('image/')) throw new Error('Photo wali file chuno.');
+  if (!file || !file.type.startsWith('image/')) throw new Error('Choose a photo file.');
   let bitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new Error('Ye photo khul nahi payi. Dusri photo chuno.');
+    throw new Error('This photo could not open. Choose another photo.');
   }
   const side = Math.min(bitmap.width, bitmap.height);
   const sx = Math.floor((bitmap.width - side) / 2);
@@ -2487,18 +2487,18 @@ async function fileToAvatarDataUrl(file) {
     }
   }
   if (bitmap.close) bitmap.close();
-  throw new Error('Photo bahut badi hai. Chhoti photo chuno.');
+  throw new Error('Photo is too large. Choose a smaller photo.');
 }
 
 async function uploadAvatar(file) {
-  $('you-msg').textContent = 'Photo lag rahi hai…';
+  $('you-msg').textContent = 'Adding photo…';
   try {
     const avatar = await fileToAvatarDataUrl(file);
     const data = await api('/api/me/avatar', { method: 'POST', body: { avatar } });
     state.me = data.user;
     renderYou();
     await loadChats();
-    $('you-msg').textContent = data.message || 'Profile photo lag gayi.';
+    $('you-msg').textContent = data.message || 'Profile photo added.';
   } catch (e) {
     $('you-msg').textContent = e.message;
   } finally {
@@ -2512,13 +2512,13 @@ $('avatar-file').addEventListener('change', () => {
   if (file) uploadAvatar(file);
 });
 $('btn-remove-photo').addEventListener('click', async () => {
-  if (!confirm('Profile photo hata dein?')) return;
+  if (!confirm('Remove profile photo?')) return;
   try {
     const data = await api('/api/me/avatar', { method: 'POST', body: { avatar: null } });
     state.me = data.user;
     renderYou();
     await loadChats();
-    $('you-msg').textContent = data.message || 'Profile photo hat gayi.';
+    $('you-msg').textContent = data.message || 'Profile photo removed.';
   } catch (e) { $('you-msg').textContent = e.message; }
 });
 $('btn-share-qr').addEventListener('click', async () => {
@@ -2526,15 +2526,15 @@ $('btn-share-qr').addEventListener('click', async () => {
   const url = profileLink(state.me.username);
   try {
     if (navigator.share) {
-      await navigator.share({ title: 'OpenTalk par mujhse chat karo', text: `Mera OpenTalk @${state.me.username}`, url });
+      await navigator.share({ title: 'Chat with me on OpenTalk', text: `My OpenTalk @${state.me.username}`, url });
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(url);
-      $('you-msg').textContent = 'Profile link copy ho gaya.';
+      $('you-msg').textContent = 'Profile link copied.';
     } else {
-      prompt('Ye profile link copy karo:', url);
+      prompt('Copy this profile link:', url);
     }
   } catch (e) {
-    if (!e || e.name !== 'AbortError') $('you-msg').textContent = 'Link share nahi ho paya. Dobara try karo.';
+    if (!e || e.name !== 'AbortError') $('you-msg').textContent = 'Link could not be shared. Try again.';
   }
 });
 
@@ -2552,17 +2552,17 @@ $('btn-share-qr-image').addEventListener('click', async () => {
     const file = new File([blob], `opentalk-${state.me.username}-qr.png`, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
-        title: 'Mera OpenTalk QR',
-        text: `Google Lens ya camera se scan karo — mera OpenTalk @${state.me.username}`,
+        title: 'My OpenTalk QR',
+        text: `Scan with Google Lens or a camera — my OpenTalk @${state.me.username}`,
         url,
         files: [file],
       });
     } else {
       downloadMedia(`/api/users/${encodeURIComponent(state.me.username)}/qr.png`, `qr-${state.me.username}`);
-      $('you-msg').textContent = 'Is phone par QR photo seedha share nahi hoti, isliye QR download kar diya — wahi photo bhej do.';
+      $('you-msg').textContent = 'QR photos cannot be shared directly on this phone, so the QR code was downloaded — send that photo.';
     }
   } catch (e) {
-    if (!e || e.name !== 'AbortError') $('you-msg').textContent = 'QR photo share nahi ho payi. QR download karke bhej do.';
+    if (!e || e.name !== 'AbortError') $('you-msg').textContent = 'QR photo could not be shared. Download the QR code and send it.';
   }
 });
 
@@ -2594,13 +2594,13 @@ function stopScanner() {
 async function handleScannedText(text) {
   const username = usernameFromQrText(text);
   if (!username) {
-    scanStatus('Ye OpenTalk profile QR nahi laga. Sahi QR scan karo ya @username haath se likho.');
+    scanStatus('This does not look like an OpenTalk profile QR code. Scan the right QR code or type the @username by hand.');
     return false;
   }
   stopScanner();
   closeSheet();
   if (state.me && username === state.me.username) {
-    alert('Ye tumhara apna QR hai.');
+    alert('This is your own QR code.');
     document.querySelector('[data-tab="you"]').click();
     return true;
   }
@@ -2609,13 +2609,13 @@ async function handleScannedText(text) {
 }
 async function openScanner() {
   $('scan-screen').hidden = false;
-  scanStatus('Camera shuru ho raha hai…');
+  scanStatus('Starting camera…');
   if (!('BarcodeDetector' in window)) {
-    scanStatus('Is browser me camera se QR scan nahi hota. Neeche QR photo chuno ya @username haath se likho.');
+    scanStatus('QR codes cannot be scanned with the camera in this browser. Choose a QR photo below or type the @username by hand.');
     return;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    scanStatus('Camera nahi mila. Neeche QR photo chuno ya @username haath se likho.');
+    scanStatus('No camera found. Choose a QR photo below or type the @username by hand.');
     return;
   }
   try {
@@ -2627,7 +2627,7 @@ async function openScanner() {
     const video = $('scan-video');
     video.srcObject = state.scanStream;
     await video.play();
-    scanStatus('QR ko frame ke andar rakho…');
+    scanStatus('Keep the QR code inside the frame…');
     let busy = false;
     state.scanTimer = setInterval(async () => {
       if (busy || !state.scanStream || video.readyState < 2) return;
@@ -2640,8 +2640,8 @@ async function openScanner() {
     }, 350);
   } catch (e) {
     scanStatus(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
-      ? 'Camera ki permission nahi mili. Browser setting me permission do, ya neeche QR photo chuno.'
-      : 'Camera shuru nahi ho paya. Neeche QR photo chuno ya @username haath se likho.');
+      ? 'Camera permission was not given. Allow it in browser settings, or choose a QR photo below.'
+      : 'The camera could not start. Choose a QR photo below or type the @username by hand.');
   }
 }
 $('btn-scan-qr').addEventListener('click', openScanner);
@@ -2653,22 +2653,22 @@ $('scan-file').addEventListener('change', async () => {
   $('scan-file').value = '';
   if (!file) return;
   if (!('BarcodeDetector' in window)) {
-    scanStatus('Is browser me QR photo bhi scan nahi hoti. Chrome me kholo ya @username haath se likho.');
+    scanStatus('QR photos also cannot be scanned in this browser. Open in Chrome or type the @username by hand.');
     return;
   }
-  scanStatus('QR photo padh raha hu…');
+  scanStatus('Reading QR photo…');
   try {
     const bitmap = await createImageBitmap(file);
     const detector = new BarcodeDetector({ formats: ['qr_code'] });
     const codes = await detector.detect(bitmap);
     if (bitmap.close) bitmap.close();
     if (!codes.length || !codes[0].rawValue) {
-      scanStatus('Is photo me QR nahi mila. Saaf QR wali photo chuno.');
+      scanStatus('No QR code found in this photo. Choose a clear QR photo.');
       return;
     }
     await handleScannedText(codes[0].rawValue);
   } catch {
-    scanStatus('QR photo padh nahi paya. Dusri saaf photo chuno.');
+    scanStatus('QR photo could not be read. Choose another clear photo.');
   }
 });
 
@@ -2705,12 +2705,12 @@ $('btn-send-feedback').addEventListener('click', async () => {
   const message = $('feedback-message').value.trim();
   $('feedback-msg').textContent = '';
   if (message.length < 3) {
-    $('feedback-msg').textContent = 'Pehle apni baat thoda saaf likho (kam se kam 3 akshar).';
+    $('feedback-msg').textContent = 'First write your message clearly (at least 3 characters).';
     $('feedback-message').focus();
     return;
   }
   btn.disabled = true;
-  btn.textContent = 'Bhej raha hai…';
+  btn.textContent = 'Sending…';
   try {
     const data = await api('/api/feedback', {
       method: 'POST',
@@ -2722,7 +2722,7 @@ $('btn-send-feedback').addEventListener('click', async () => {
     $('feedback-msg').textContent = e.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Feedback bhejo';
+    btn.textContent = 'Send feedback';
   }
 });
 
@@ -2822,7 +2822,7 @@ function renderProfile(profile, posts) {
   info.appendChild(nameNode(profile.name || `@${profile.username}`, profile, 'profile-name', { tapNote: true }));
   if (profile.isBot) {
     info.appendChild(citizenPill());
-    const lvBtn = el('button', 'btn ghost small-btn', '🌍 LifeVerse me dekho');
+    const lvBtn = el('button', 'btn ghost small-btn', '🌍 View in LifeVerse');
     lvBtn.type = 'button';
     lvBtn.addEventListener('click', () => {
       $('profile-screen').hidden = true;
@@ -2831,7 +2831,7 @@ function renderProfile(profile, posts) {
     info.appendChild(lvBtn);
   }
   if (profile.about) info.appendChild(el('p', 'profile-bio', profile.about));
-  if (profile.followsMe && !profile.mine) info.appendChild(el('p', 'muted small', 'Ye tumhe follow karta hai'));
+  if (profile.followsMe && !profile.mine) info.appendChild(el('p', 'muted small', 'Follows you'));
   hero.appendChild(info);
   const actions = el('div', 'profile-actions');
   if (!profile.mine) {
@@ -2858,20 +2858,20 @@ function renderProfile(profile, posts) {
     });
     actions.appendChild(edit);
   }
-  const share = el('button', 'btn ghost small-btn', 'Profile share karo');
+  const share = el('button', 'btn ghost small-btn', 'Share profile');
   share.type = 'button';
-  share.addEventListener('click', () => shareLink(profileLink(profile.username), `${profile.name} (@${profile.username}) OpenTalk par hai`));
+  share.addEventListener('click', () => shareLink(profileLink(profile.username), `${profile.name} (@${profile.username}) is on OpenTalk`));
   actions.appendChild(share);
   body.appendChild(actions);
   const qr = el('div', 'profile-qr');
   const qrImg = document.createElement('img');
   qrImg.src = `/api/users/${encodeURIComponent(profile.username)}/qr.png`;
-  qrImg.alt = `@${profile.username} ka QR code`;
+  qrImg.alt = `QR code of @${profile.username}`;
   qrImg.width = 180; qrImg.height = 180;
   const qrLink = el('p', 'qr-link muted small', profileLink(profile.username));
   const qrDownload = el('button', 'btn ghost small-btn icon-label');
   qrDownload.type = 'button';
-  qrDownload.append(iconNode('download'), el('span', '', 'QR download karo'));
+  qrDownload.append(iconNode('download'), el('span', '', 'Download QR'));
   qrDownload.addEventListener('click', () => downloadMedia(
     `/api/users/${encodeURIComponent(profile.username)}/qr.png`, `qr-${profile.username}`));
   qr.append(qrImg, el('p', 'qr-username', `@${profile.username}`), qrLink, qrDownload);
@@ -2896,7 +2896,7 @@ function renderProfile(profile, posts) {
   tabs.append(postsTab, reelsTab, taggedTab);
   body.appendChild(tabs);
   const gridWrap = el('div', '');
-  gridWrap.appendChild(postsGrid(posts, 'Abhi koi post nahi hai.'));
+  gridWrap.appendChild(postsGrid(posts, 'No posts yet.'));
   body.appendChild(gridWrap);
   const setProfileTab = (active) => [postsTab, reelsTab, taggedTab].forEach((t) => t.classList.toggle('active', t === active));
   reelsTab.addEventListener('click', async () => {
@@ -2909,18 +2909,18 @@ function renderProfile(profile, posts) {
   });
   postsTab.addEventListener('click', () => {
     setProfileTab(postsTab);
-    gridWrap.textContent = ''; gridWrap.appendChild(postsGrid(posts, 'Abhi koi post nahi hai.'));
+    gridWrap.textContent = ''; gridWrap.appendChild(postsGrid(posts, 'No posts yet.'));
   });
   taggedTab.addEventListener('click', () => {
     setProfileTab(taggedTab);
     gridWrap.textContent = '';
-    gridWrap.appendChild(el('p', 'empty muted', 'Abhi tagged post nahi hai.'));
+    gridWrap.appendChild(el('p', 'empty muted', 'No tagged posts yet.'));
   });
 }
 function postsGrid(posts, emptyText, masonry = false) {
   const wrap = el('div', '');
   if (!posts || !posts.length) {
-    wrap.appendChild(el('p', 'empty muted', emptyText || 'Abhi koi post nahi hai.'));
+    wrap.appendChild(el('p', 'empty muted', emptyText || 'No posts yet.'));
     return wrap;
   }
   const grid = el('div', `posts-grid${masonry ? ' explore-grid' : ''}`);
@@ -2969,7 +2969,7 @@ async function openFollowList(username, kind) {
   $('follow-backdrop').hidden = false;
   const list = $('follow-list');
   list.textContent = '';
-  list.appendChild(el('p', 'empty muted', 'Khul raha hai…'));
+  list.appendChild(el('p', 'empty muted', 'Opening…'));
   try {
     const data = await api(`/api/users/${encodeURIComponent(username)}/${kind}`);
     list.textContent = '';
@@ -3004,9 +3004,9 @@ $('btn-close-profile').addEventListener('click', () => { $('profile-screen').hid
 $('btn-profile-menu').addEventListener('click', async () => {
   const profile = state.currentProfile;
   if (!profile || profile.mine) return;
-  const choice = prompt(`@${profile.username} ke liye likho:\n1 = Block karo\n2 = Report karo`);
+  const choice = prompt(`For @${profile.username}, type:\n1 = Block\n2 = Report`);
   if (choice === '1') {
-    if (!confirm(`@${profile.username} ko block kar dein?`)) return;
+    if (!confirm(`Block @${profile.username}?`)) return;
     try {
       const data = await api(`/api/users/${profile.username}/block`, { method: 'POST' });
       alert(data.message);
@@ -3014,7 +3014,7 @@ $('btn-profile-menu').addEventListener('click', async () => {
       loadFeed(true); loadStatuses();
     } catch (e) { alert(e.message); }
   } else if (choice === '2') {
-    const reason = prompt('Report ki wajah likho:');
+    const reason = prompt('Write the reason for the report:');
     if (!reason) return;
     try {
       const data = await api(`/api/users/${profile.username}/report`, { method: 'POST', body: { reason } });
@@ -3078,22 +3078,22 @@ function postCard(post) {
   const likeBtn = el('button', `post-action${post.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
   likeBtn.appendChild(iconNode('heart'));
-  likeBtn.setAttribute('aria-label', 'Like karo');
+  likeBtn.setAttribute('aria-label', 'Like');
   likeBtn.addEventListener('click', () => toggleLike(post, card));
   const commentBtn = el('button', 'post-action');
   commentBtn.type = 'button';
   commentBtn.appendChild(iconNode('comment'));
-  commentBtn.setAttribute('aria-label', 'Comments dekho');
+  commentBtn.setAttribute('aria-label', 'View comments');
   commentBtn.addEventListener('click', () => openComments(post));
   const shareBtn = el('button', 'post-action');
   shareBtn.type = 'button';
   shareBtn.appendChild(iconNode('send'));
-  shareBtn.setAttribute('aria-label', 'Share karo');
+  shareBtn.setAttribute('aria-label', 'Share');
   shareBtn.addEventListener('click', () => sharePost(post));
   const saveBtn = el('button', `post-action save-action${post.saved ? ' saved' : ''}`);
   saveBtn.type = 'button';
   saveBtn.appendChild(iconNode('bookmark'));
-  saveBtn.setAttribute('aria-label', 'Save karo');
+  saveBtn.setAttribute('aria-label', 'Save');
   saveBtn.addEventListener('click', async () => {
     try {
       const data = await api(`/api/posts/${post.id}/save`, { method: 'POST' });
@@ -3112,7 +3112,7 @@ function postCard(post) {
     coll.dataset.role = 'saved-collection';
     card.appendChild(coll);
   }
-  const likes = el('p', 'post-likes', post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Pehla like tum karo');
+  const likes = el('p', 'post-likes', post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Be the first to like');
   likes.dataset.role = 'likes';
   card.appendChild(likes);
   // AI Citizen engagement insaan ke like/comment se hamesha alag dikhta hai.
@@ -3123,7 +3123,7 @@ function postCard(post) {
       + (post.aiCommentCount ? ` · ${fmtCount(post.aiCommentCount)} AI comment` : '')
       + (post.aiShareCount ? ` · ${fmtCount(post.aiShareCount)} AI share` : ''));
     aiLine.type = 'button';
-    aiLine.title = 'Ye LifeVerse AI Citizens ki pratikriya hai — insaan ke like/comment se alag gini jati hai.';
+    aiLine.title = 'These are reactions from LifeVerse AI Citizens — counted separately from human likes/comments.';
     aiLine.addEventListener('click', () => openComments(post));
     card.appendChild(aiLine);
   }
@@ -3136,14 +3136,14 @@ function postCard(post) {
   if (post.commentCount > 0 || post.aiCommentCount > 0) {
     const view = el('button', 'post-view-comments',
       post.commentCount > 0
-        ? `Saare ${fmtCount(post.commentCount)} comment dekho`
-        : `🤖 ${fmtCount(post.aiCommentCount)} AI comment dekho`);
+        ? `View all ${fmtCount(post.commentCount)} comments`
+        : `🤖 View ${fmtCount(post.aiCommentCount)} AI comments`);
     view.type = 'button';
     view.dataset.role = 'comment-count';
     view.addEventListener('click', () => openComments(post));
     card.appendChild(view);
   }
-  const addComment = el('button', 'post-add-comment', 'Comment karo…');
+  const addComment = el('button', 'post-add-comment', 'Write a comment…');
   addComment.type = 'button';
   addComment.addEventListener('click', () => openComments(post, true));
   card.appendChild(addComment);
@@ -3155,9 +3155,9 @@ function refreshPostCard(post) {
     const likeBtn = card.querySelector('.post-action');
     if (likeBtn) likeBtn.classList.toggle('liked', post.liked);
     const likes = card.querySelector('[data-role="likes"]');
-    if (likes) likes.textContent = post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Pehla like tum karo';
+    if (likes) likes.textContent = post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Be the first to like';
     const cc = card.querySelector('[data-role="comment-count"]');
-    if (cc) cc.textContent = `Saare ${fmtCount(post.commentCount)} comment dekho`;
+    if (cc) cc.textContent = `View all ${fmtCount(post.commentCount)} comments`;
   });
 }
 async function toggleLike(post) {
@@ -3194,47 +3194,47 @@ function postMenu(post, card) {
     const items = postMediaItems(post);
     items.forEach((item, i) => {
       const label = items.length > 1
-        ? `${item.type === 'video' ? 'Video' : 'Photo'} ${i + 1} download karo`
-        : 'Media download karo';
+        ? `${item.type === 'video' ? 'Video' : 'Photo'} ${i + 1} download`
+        : 'Media download';
       body.appendChild(sheetActionBtn(label, 'download', () => {
         close();
         downloadMedia(item.url, `post-${post.id}${items.length > 1 ? `-${i + 1}` : ''}`);
       }));
     });
-    body.appendChild(sheetActionBtn('Share karo', 'share', () => { close(); sharePost(post); }));
-    body.appendChild(sheetActionBtn('Link copy karo', 'copy', async () => {
+    body.appendChild(sheetActionBtn('Share', 'share', () => { close(); sharePost(post); }));
+    body.appendChild(sheetActionBtn('Copy link', 'copy', async () => {
       close();
-      try { await navigator.clipboard.writeText(`${location.origin}/?p=${post.id}`); showToast('Link copy ho gaya.'); }
-      catch { prompt('Ye link copy kar lo:', `${location.origin}/?p=${post.id}`); }
+      try { await navigator.clipboard.writeText(`${location.origin}/?p=${post.id}`); showToast('Link copied.'); }
+      catch { prompt('Copy this link:', `${location.origin}/?p=${post.id}`); }
     }));
     if (post.mine) {
-      body.appendChild(sheetActionBtn('Post hatao', 'trash', async () => {
+      body.appendChild(sheetActionBtn('Delete post', 'trash', async () => {
         close();
-        if (!confirm('Ye post hamesha ke liye hat jayegi. Pakka?')) return;
+        if (!confirm('This post will be deleted forever. Are you sure?')) return;
         try {
           const data = await api(`/api/posts/${post.id}`, { method: 'DELETE' });
-          showToast(data.message || 'Post hat gayi.');
+          showToast(data.message || 'Post deleted.');
           card.remove();
           state.feedPosts = state.feedPosts.filter((x) => x.id !== post.id);
           loadMySocial();
         } catch (e) { alert(e.message); }
       }, true));
     } else {
-      body.appendChild(sheetActionBtn('Report karo', 'flag', async () => {
+      body.appendChild(sheetActionBtn('Report', 'flag', async () => {
         close();
-        const reason = prompt('Report ki wajah likho:');
+        const reason = prompt('Write the reason for the report:');
         if (!reason) return;
         try {
           const data = await api(`/api/posts/${post.id}/report`, { method: 'POST', body: { reason } });
-          showToast(data.message || 'Report bhej di.');
+          showToast(data.message || 'Report sent.');
         } catch (e) { alert(e.message); }
       }, true));
-      body.appendChild(sheetActionBtn('Author ko block karo', 'block', async () => {
+      body.appendChild(sheetActionBtn('Block author', 'block', async () => {
         close();
-        if (!confirm(`@${post.author.username} ko block kar dein?`)) return;
+        if (!confirm(`Block @${post.author.username}?`)) return;
         try {
           const data = await api(`/api/users/${post.author.username}/block`, { method: 'POST' });
-          showToast(data.message || 'Block ho gaya.');
+          showToast(data.message || 'Blocked.');
           loadFeed(true); loadStatuses();
         } catch (e) { alert(e.message); }
       }, true));
@@ -3247,16 +3247,16 @@ async function shareLink(url, text) {
   }
   try {
     await navigator.clipboard.writeText(url);
-    alert('Link copy ho gaya. Jahan chaaho bhej do.');
+    alert('Link copied. Send it anywhere you like.');
   } catch {
-    prompt('Ye link copy kar lo:', url);
+    prompt('Copy this link:', url);
   }
 }
 function sharePost(post) {
   const items = postMediaItems(post);
   openShareSheet({
-    title: 'Post share karo',
-    text: `@${post.author.username} ki OpenTalk post`,
+    title: 'Share post',
+    text: `OpenTalk post by @${post.author.username}`,
     url: `${location.origin}/?p=${post.id}`,
     mediaUrl: items.length === 1 ? items[0].url : null,
     mediaName: `post-${post.id}`,
@@ -3268,7 +3268,7 @@ async function openPost(postId) {
   const body = $('post-body');
   screen.hidden = false;
   body.textContent = '';
-  body.appendChild(el('p', 'empty muted', 'Post khul rahi hai…'));
+  body.appendChild(el('p', 'empty muted', 'Opening post…'));
   try {
     const data = await api(`/api/posts/${postId}`);
     body.textContent = '';
@@ -3336,7 +3336,7 @@ async function openComments(post, focusInput = false, kind = 'post') {
   $('comments-backdrop').hidden = false;
   const list = $('comments-list');
   list.textContent = '';
-  list.appendChild(el('p', 'empty muted', 'Comments aa rahe hain…'));
+  list.appendChild(el('p', 'empty muted', 'Loading comments…'));
   try {
     const data = await api(kind === 'reel' ? `/api/reels/${post.id}/comments` : `/api/posts/${post.id}/comments`);
     renderComments(data.comments);
@@ -3381,7 +3381,7 @@ function commentRow(c) {
   likeBtn.type = 'button';
   likeBtn.appendChild(iconNode('heart'));
   likeBtn.appendChild(el('span', '', c.likeCount ? fmtCount(c.likeCount) : ''));
-  likeBtn.setAttribute('aria-label', 'Comment like karo');
+  likeBtn.setAttribute('aria-label', 'Like comment');
   likeBtn.addEventListener('click', async () => {
     try {
       const data = await api(`/api/comments/${c.id}/like`, { method: 'POST' });
@@ -3396,9 +3396,9 @@ function commentRow(c) {
     const del = el('button', 'icon-btn comment-del');
     del.type = 'button';
     del.appendChild(iconNode('trash'));
-    del.setAttribute('aria-label', 'Comment hatao');
+    del.setAttribute('aria-label', 'Delete comment');
     del.addEventListener('click', async () => {
-      if (!confirm('Ye comment hat jayega. Pakka?')) return;
+      if (!confirm('This comment will be deleted. Are you sure?')) return;
       try {
         await api(`/api/comments/${c.id}`, { method: 'DELETE' });
         row.remove();
@@ -3444,7 +3444,7 @@ function openCreatePost() {
 function closeCreatePost(opts = {}) {
   if (!opts.skipDraft) {
     const draft = savePostDraft(false);
-    if (draft) showToast('Draft save ho gaya — Nayi post me upar milega.');
+    if (draft) showToast('Draft saved — you will find it at the top of New post.');
   }
   $('create-post-backdrop').hidden = true;
   resetPostCompose();
@@ -3476,7 +3476,7 @@ $('post-kind-text').addEventListener('click', () => {
   $('post-preview-grid').hidden = true;
   $('post-preview-img').hidden = true;
   $('post-preview-video').hidden = true;
-  $('post-compose-note').textContent = 'Text post: neeche caption likho aur Share karo dabao.';
+  $('post-compose-note').textContent = 'Text post: write a caption below and tap Share.';
   $('post-caption').focus();
 });
 async function preparePostMedia(file, kind) {
@@ -3495,11 +3495,11 @@ async function preparePostMedia(file, kind) {
       $('post-preview-img').src = dataUrl;
       $('post-preview-img').hidden = false;
       $('post-preview-video').hidden = true;
-      $('post-compose-note').textContent = 'Photo taiyaar hai. Ratio chuno, caption likhkar Share karo.';
+      $('post-compose-note').textContent = 'Photo is ready. Choose a ratio, write a caption and tap Share.';
     } else {
-      if (file.size > 20 * 1024 * 1024) throw new Error('Video 20 MB se bada hai. Chhota video chuno.');
+      if (file.size > 20 * 1024 * 1024) throw new Error('Video is larger than 20 MB. Choose a smaller video.');
       const duration = await videoDurationSeconds(file);
-      if (duration && duration > 60.5) throw new Error('Video 60 second se lamba hai. Chhota video chuno.');
+      if (duration && duration > 60.5) throw new Error('Video is longer than 60 seconds. Choose a smaller video.');
       const dataUrl = await readFileAsDataUrl(file);
       state.pendingPostMedia = { media: dataUrl, kind, durationSeconds: duration || undefined };
       state.pendingPostPhotos = null;
@@ -3509,7 +3509,7 @@ async function preparePostMedia(file, kind) {
       $('post-preview-video').src = URL.createObjectURL(file);
       $('post-preview-video').hidden = false;
       $('post-preview-img').hidden = true;
-      $('post-compose-note').textContent = 'Video taiyaar hai. Caption likhkar Share karo.';
+      $('post-compose-note').textContent = 'Video is ready. Write a caption and tap Share.';
     }
   } catch (e) {
     $('create-post-error').textContent = e.message;
@@ -3520,9 +3520,9 @@ $('post-photo-file').addEventListener('change', async () => {
   $('post-photo-file').value = '';
   if (!files.length) return;
   if (files.length === 1) { preparePostMedia(files[0], 'image'); return; }
-  if (files.length > 10) { $('create-post-error').textContent = 'Ek post me zyada se zyada 10 photo chun sakte ho.'; return; }
+  if (files.length > 10) { $('create-post-error').textContent = 'You can choose up to 10 photos in one post.'; return; }
   $('create-post-error').textContent = '';
-  $('post-compose-note').textContent = `${files.length} photo taiyaar ho rahi hain…`;
+  $('post-compose-note').textContent = `Preparing ${files.length} photos…`;
   try {
     const urls = [];
     for (const f of files) urls.push(await fileToStatusImageDataUrl(f));
@@ -3544,7 +3544,7 @@ $('post-photo-file').addEventListener('change', async () => {
       grid.appendChild(cell);
     });
     grid.hidden = false;
-    $('post-compose-note').textContent = `${urls.length} photo wali post (carousel) taiyaar hai. Ratio chuno, caption likhkar Share karo.`;
+    $('post-compose-note').textContent = `${urls.length} photo post (carousel) is ready. Choose a ratio, write a caption and tap Share.`;
   } catch (e) { $('create-post-error').textContent = e.message; }
 });
 $('post-video-file').addEventListener('change', () => {
@@ -3555,7 +3555,7 @@ $('post-video-file').addEventListener('change', () => {
 $('btn-publish-post').addEventListener('click', () => {
   const caption = $('post-caption').value.trim();
   if (!state.pendingPostMedia && !state.pendingPostPhotos && !caption) {
-    $('create-post-error').textContent = 'Photo/video chuno ya kuch likho.';
+    $('create-post-error').textContent = 'Choose a photo/video or write something.';
     return;
   }
   const body = { caption };
@@ -3571,12 +3571,12 @@ $('btn-publish-post').addEventListener('click', () => {
   closeCreatePost({ skipDraft: true });
   document.querySelector('[data-tab="updates"]').click();
   startUploadJob({
-    label: 'Post upload ho raha hai…',
-    failLabel: 'Post upload fail ho gaya',
+    label: 'Uploading post…',
+    failLabel: 'Post upload failed',
     path: '/api/posts',
     body,
     draftId,
-    successMsg: 'Post ho gayi.',
+    successMsg: 'Posted.',
     onSuccess: () => { setFeedMode('feed'); loadMySocial(); },
   });
 });
@@ -3596,28 +3596,28 @@ async function loadNotifications() {
   } catch { return null; }
 }
 function notifText(n) {
-  const who = n.actor ? `@${n.actor.username}` : 'Koi';
+  const who = n.actor ? `@${n.actor.username}` : 'Someone';
   return `${who} ${n.body || ''}`.trim();
 }
 $('btn-notifications').addEventListener('click', async () => {
   $('notif-backdrop').hidden = false;
   const list = $('notif-list');
   list.textContent = '';
-  list.appendChild(el('p', 'empty muted', 'Notifications aa rahi hain…'));
+  list.appendChild(el('p', 'empty muted', 'Loading notifications…'));
   const data = await loadNotifications();
   list.textContent = '';
   if (!data) {
-    list.appendChild(el('p', 'empty muted', 'Notifications nahi aayi. Dobara try karo.'));
+    list.appendChild(el('p', 'empty muted', 'Notifications did not load. Try again.'));
     return;
   }
   const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
   const todayStart = startOfDay(Date.now());
   const groupOf = (ts) => {
     const t = startOfDay(ts);
-    if (t >= todayStart) return 'Aaj';
-    if (t >= todayStart - 86400000) return 'Kal';
-    if (t >= todayStart - 6 * 86400000) return 'Is hafte';
-    return 'Pehle';
+    if (t >= todayStart) return 'Today';
+    if (t >= todayStart - 86400000) return 'Yesterday';
+    if (t >= todayStart - 6 * 86400000) return 'This week';
+    return 'Earlier';
   };
   let lastGroup = '';
   for (const n of data.notifications) {
@@ -3704,12 +3704,12 @@ function renderYouGrid(posts) {
   if (inner) grid.replaceWith(inner), inner.id = 'you-posts-grid';
   $('you-posts-empty').hidden = !!(posts && posts.length);
   $('you-posts-empty').textContent = state.youGridMode === 'saved'
-    ? 'Abhi koi post save nahi ki hai.'
+    ? 'No saved posts yet.'
     : state.youGridMode === 'tagged'
-      ? 'Abhi tagged post nahi hai.'
+      ? 'No tagged posts yet.'
       : state.youGridMode === 'reels'
-        ? 'Abhi koi purani reel nahi hai.'
-      : 'Abhi koi post nahi hai. Feed tab se pehli post banao.';
+        ? 'No old reels yet.'
+      : 'No posts yet. Create your first post from the Feed tab.';
 }
 function setYouGridMode(mode) {
   state.youGridMode = mode;
@@ -3757,7 +3757,7 @@ function genericSheet() {
   const sheet = el('div', 'sheet sheet-tall generic-sheet');
   const title = el('h2', 'generic-sheet-title'); title.id = 'generic-sheet-title';
   const body = el('div', 'generic-sheet-body'); body.id = 'generic-sheet-body';
-  const closeBtn = el('button', 'btn ghost block', 'Band karo'); closeBtn.type = 'button';
+  const closeBtn = el('button', 'btn ghost block', 'Close'); closeBtn.type = 'button';
   closeBtn.addEventListener('click', closeGenericSheet);
   sheet.append(title, body, closeBtn);
   back.appendChild(sheet);
@@ -3828,9 +3828,9 @@ function buildStatusOptions() {
     const prefix = box.dataset.statusOptions;
     box.textContent = '';
     const audRow = el('div', 'audience-row');
-    audRow.appendChild(el('span', 'audience-label', 'Kisko dikhe?'));
+    audRow.appendChild(el('span', 'audience-label', 'Who can see it?'));
     const audBtns = el('div', 'audience-btns');
-    for (const [value, label] of [['public', 'Sabko'], ['close', 'Close friends']]) {
+    for (const [value, label] of [['public', 'Everyone'], ['close', 'Close friends']]) {
       const b = el('button', `audience-btn${value === 'public' ? ' active' : ''}`, label);
       b.type = 'button'; b.dataset.audience = value;
       b.addEventListener('click', () => {
@@ -3841,11 +3841,11 @@ function buildStatusOptions() {
     audRow.appendChild(audBtns);
     box.appendChild(audRow);
 
-    const stickerLabel = el('label', '', 'Sticker jodo (chaaho to)');
+    const stickerLabel = el('label', '', 'Add a sticker (optional)');
     const select = document.createElement('select');
     select.className = 'sticker-type-select';
-    select.setAttribute('aria-label', 'Sticker chuno');
-    for (const [value, label] of [['', 'Koi sticker nahi'], ['poll', 'Poll (do option)'], ['question', 'Sawaal pucho'], ['slider', 'Emoji slider']]) {
+    select.setAttribute('aria-label', 'Choose a sticker');
+    for (const [value, label] of [['', 'No stickers'], ['poll', 'Poll (two options)'], ['question', 'Ask a question'], ['slider', 'Emoji slider']]) {
       const opt = document.createElement('option'); opt.value = value; opt.textContent = label;
       select.appendChild(opt);
     }
@@ -3856,10 +3856,10 @@ function buildStatusOptions() {
       input.type = 'text'; input.className = cls; input.placeholder = ph; input.maxLength = max;
       fields.appendChild(input); return input;
     };
-    mk('sticker-question', 'Sawaal likho…');
-    mk('sticker-option-a', 'Pehla option', 60);
-    mk('sticker-option-b', 'Dusra option', 60);
-    mk('sticker-emoji', 'Emoji (jaise 🔥)', 8);
+    mk('sticker-question', 'Write a question…');
+    mk('sticker-option-a', 'First option', 60);
+    mk('sticker-option-b', 'Second option', 60);
+    mk('sticker-emoji', 'Emoji (for example 🔥)', 8);
     box.appendChild(fields);
     const sync = () => {
       const t = select.value;
@@ -3868,7 +3868,7 @@ function buildStatusOptions() {
       fields.querySelector('.sticker-option-b').hidden = t !== 'poll';
       fields.querySelector('.sticker-emoji').hidden = t !== 'slider';
       fields.querySelector('.sticker-question').placeholder =
-        t === 'poll' ? 'Poll ka sawaal…' : t === 'slider' ? 'Slider ka sawaal…' : 'Apna sawaal likho…';
+        t === 'poll' ? 'Poll question…' : t === 'slider' ? 'Slider question…' : 'Write your question…';
     };
     select.addEventListener('change', sync);
     sync();
@@ -3886,11 +3886,11 @@ function readStatusOptions(prefix) {
   const type = box.querySelector('.sticker-type-select').value;
   if (!type) return { audience, sticker: undefined };
   const question = box.querySelector('.sticker-question').value.trim();
-  if (!question) return { error: 'Sticker ka sawaal likho, ya sticker hata do.' };
+  if (!question) return { error: 'Write the sticker question, or remove the sticker.' };
   if (type === 'poll') {
     const optionA = box.querySelector('.sticker-option-a').value.trim();
     const optionB = box.querySelector('.sticker-option-b').value.trim();
-    if (!optionA || !optionB) return { error: 'Poll ke dono option likho.' };
+    if (!optionA || !optionB) return { error: 'Write both poll options.' };
     return { audience, sticker: { type, question, optionA, optionB } };
   }
   if (type === 'slider') {
@@ -3941,7 +3941,7 @@ function renderStatusSticker(item) {
   if (st.type === 'poll') {
     const counts = st.counts || { a: 0, b: 0 };
     const total = st.total != null ? st.total : (counts.a || 0) + (counts.b || 0);
-    for (const [key, label] of [['a', st.optionA || 'Haan'], ['b', st.optionB || 'Nahi']]) {
+    for (const [key, label] of [['a', st.optionA || 'Yes'], ['b', st.optionB || 'No']]) {
       const pct = total ? Math.round(((counts[key] || 0) / total) * 100) : 0;
       const btn = el('button', `poll-option${st.myVote === key ? ' voted' : ''}`);
       btn.type = 'button';
@@ -3961,16 +3961,16 @@ function renderStatusSticker(item) {
       });
       card.appendChild(btn);
     }
-    card.appendChild(el('p', 'sticker-meta', item.mine ? `${total} vote aaye` : (st.myVote ? `${total} vote · tumhara vote lag gaya` : 'Ek option chuno')));
+    card.appendChild(el('p', 'sticker-meta', item.mine ? `${total} votes` : (st.myVote ? `${total} votes · your vote is saved` : 'Choose an option')));
   } else if (st.type === 'question') {
     if (item.mine) {
-      card.appendChild(el('p', 'sticker-meta', 'Doston ke jawab tumhe message me milenge.'));
+      card.appendChild(el('p', 'sticker-meta', 'Answers from friends will come to you as messages.'));
     } else {
       const form = el('form', 'sticker-answer-form');
       const input = document.createElement('input');
-      input.type = 'text'; input.maxLength = 500; input.placeholder = 'Apna jawab likho…';
-      input.setAttribute('aria-label', 'Sawaal ka jawab');
-      const send = el('button', 'btn primary small-btn', 'Bhejo'); send.type = 'submit';
+      input.type = 'text'; input.maxLength = 500; input.placeholder = 'Write your answer…';
+      input.setAttribute('aria-label', 'Answer to the question');
+      const send = el('button', 'btn primary small-btn', 'Send'); send.type = 'submit';
       form.append(input, send);
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -3979,7 +3979,7 @@ function renderStatusSticker(item) {
         pauseStatusForSticker();
         try {
           await api(`/api/statuses/${item.id}/question-answer`, { method: 'POST', body: { body } });
-          form.replaceWith(el('p', 'sticker-meta', 'Jawab bhej diya.'));
+          form.replaceWith(el('p', 'sticker-meta', 'Answer sent.'));
           resumeStatusAfterSticker();
         } catch (err) { alert(err.message); }
       });
@@ -4008,8 +4008,8 @@ function renderStatusSticker(item) {
     card.appendChild(row);
     const meta = [];
     if (st.sliderAvg != null) meta.push(`Average ${Math.round(st.sliderAvg)}%`);
-    if (st.total) meta.push(`${st.total} jawab`);
-    card.appendChild(el('p', 'sticker-meta', item.mine ? (meta.join(' · ') || 'Abhi koi jawab nahi') : (st.mySlider != null ? meta.join(' · ') || 'Tumhara jawab lag gaya' : 'Slider ghumakar jawab do')));
+    if (st.total) meta.push(`${st.total} answers`);
+    card.appendChild(el('p', 'sticker-meta', item.mine ? (meta.join(' · ') || 'No answers yet') : (st.mySlider != null ? meta.join(' · ') || 'Your answer is saved' : 'Move the slider to answer')));
   }
   box.appendChild(card);
 }
@@ -4036,13 +4036,13 @@ function renderCloseFriends() {
     text.appendChild(el('span', 'chat-sub', `@${u.username}`));
     main.appendChild(text);
     main.addEventListener('click', () => openProfile(u.username));
-    const remove = el('button', 'btn ghost small-btn', 'Hatao'); remove.type = 'button';
+    const remove = el('button', 'btn ghost small-btn', 'Remove'); remove.type = 'button';
     remove.addEventListener('click', async () => {
       try {
         await api(`/api/me/close-friends/${encodeURIComponent(u.username)}`, { method: 'DELETE' });
         state.closeFriends = state.closeFriends.filter((x) => x.username !== u.username);
         renderCloseFriends();
-        $('close-friends-msg').textContent = `@${u.username} close friends se hat gaya.`;
+        $('close-friends-msg').textContent = `@${u.username} was removed from close friends.`;
       } catch (e) { $('close-friends-msg').textContent = e.message; }
     });
     row.append(main, remove);
@@ -4053,11 +4053,11 @@ function renderCloseFriends() {
 $('btn-add-close-friend').addEventListener('click', async () => {
   const input = $('close-friend-username');
   const username = input.value.trim().replace(/^@/, '');
-  if (!username) { $('close-friends-msg').textContent = 'Pehle dost ka @username likho.'; return; }
+  if (!username) { $('close-friends-msg').textContent = 'First write the @username of your friend.'; return; }
   try {
     const data = await api('/api/me/close-friends', { method: 'POST', body: { username } });
     input.value = '';
-    $('close-friends-msg').textContent = data.message || `@${username} close friends me jud gaya.`;
+    $('close-friends-msg').textContent = data.message || `@${username} was added to close friends.`;
     await loadCloseFriends();
   } catch (e) { $('close-friends-msg').textContent = e.message; }
 });
@@ -4071,7 +4071,7 @@ function renderHighlightsRow(row, highlights, profile) {
     const add = el('button', 'highlight-item'); add.type = 'button';
     const circle = el('span', 'highlight-circle highlight-add');
     circle.appendChild(iconNode('plus'));
-    add.append(circle, el('span', 'highlight-title', 'Naya'));
+    add.append(circle, el('span', 'highlight-title', 'New'));
     add.addEventListener('click', () => openCreateHighlight());
     row.appendChild(add);
   }
@@ -4093,16 +4093,16 @@ function renderHighlightsRow(row, highlights, profile) {
 }
 function openCreateHighlight(preselectId) {
   const mine = myStatuses();
-  openGenericSheet('Highlight banao', (body, close) => {
-    const label = el('label', '', 'Highlight ka naam');
+  openGenericSheet('Create highlight', (body, close) => {
+    const label = el('label', '', 'Highlight name');
     const title = document.createElement('input');
-    title.type = 'text'; title.maxLength = 30; title.placeholder = 'Jaise: Yatra, Dost, Kaam';
+    title.type = 'text'; title.maxLength = 30; title.placeholder = 'For example: Travel, Friends, Work';
     body.append(label, title);
     if (!mine.length) {
-      body.appendChild(el('p', 'muted small', 'Highlight ke liye pehle ek status lagao. Active status yahan chunne ko milenge.'));
+      body.appendChild(el('p', 'muted small', 'First add a status for a highlight. Active status items will show here to choose.'));
       return;
     }
-    body.appendChild(el('p', 'muted small', 'Apne active status chuno jo highlight me rahenge:'));
+    body.appendChild(el('p', 'muted small', 'Choose your active status items for this highlight:'));
     const checks = [];
     for (const st of mine) {
       const row = el('label', 'highlight-pick-row');
@@ -4118,17 +4118,17 @@ function openCreateHighlight(preselectId) {
       checks.push({ cb, id: st.id });
     }
     const err = el('p', 'error');
-    const save = el('button', 'btn primary block', 'Highlight banao'); save.type = 'button';
+    const save = el('button', 'btn primary block', 'Create highlight'); save.type = 'button';
     save.addEventListener('click', async () => {
       const statusIds = checks.filter((c) => c.cb.checked).map((c) => c.id);
-      if (!title.value.trim()) { err.textContent = 'Highlight ka naam likho.'; return; }
-      if (!statusIds.length) { err.textContent = 'Kam se kam ek status chuno.'; return; }
+      if (!title.value.trim()) { err.textContent = 'Write the highlight name.'; return; }
+      if (!statusIds.length) { err.textContent = 'Choose at least one status.'; return; }
       save.disabled = true;
       try {
         await api('/api/me/highlights', { method: 'POST', body: { title: title.value.trim(), statusIds } });
         close();
         loadMySocial();
-        alert('Highlight ban gaya. Profile par dikhega.');
+        alert('Highlight created. It will show on your profile.');
       } catch (e) { err.textContent = e.message; save.disabled = false; }
     });
     body.append(err, save);
@@ -4145,12 +4145,12 @@ async function openHighlight(id, mine) {
   if (!overlay) {
     overlay = el('section', 'status-viewer highlight-viewer');
     overlay.id = 'highlight-viewer';
-    overlay.setAttribute('aria-label', 'Highlight dekho');
+    overlay.setAttribute('aria-label', 'View highlight');
     document.body.appendChild(overlay);
   }
   overlay.hidden = false;
   overlay.textContent = '';
-  overlay.appendChild(el('p', 'highlight-loading', 'Highlight khul raha hai…'));
+  overlay.appendChild(el('p', 'highlight-loading', 'Opening highlight…'));
   try {
     const data = await api(`/api/highlights/${id}`);
     const h = data.highlight || data;
@@ -4165,9 +4165,9 @@ async function openHighlight(id, mine) {
       head.appendChild(meta);
       if (mine || h.mine) {
         const del = el('button', 'icon-btn status-viewer-icon'); del.type = 'button';
-        del.appendChild(iconNode('trash')); del.setAttribute('aria-label', 'Highlight hatao');
+        del.appendChild(iconNode('trash')); del.setAttribute('aria-label', 'Delete highlight');
         del.addEventListener('click', async () => {
-          if (!confirm('Ye highlight hata dein? Status nahi hatega, sirf highlight hatega.')) return;
+          if (!confirm('Delete this highlight? The status will not be deleted, only the highlight.')) return;
           try {
             await api(`/api/me/highlights/${id}`, { method: 'DELETE' });
             overlay.hidden = true;
@@ -4177,13 +4177,13 @@ async function openHighlight(id, mine) {
         head.appendChild(del);
       }
       const closeBtn = el('button', 'icon-btn status-viewer-icon'); closeBtn.type = 'button';
-      closeBtn.appendChild(iconNode('close')); closeBtn.setAttribute('aria-label', 'Band karo');
+      closeBtn.appendChild(iconNode('close')); closeBtn.setAttribute('aria-label', 'Close');
       closeBtn.addEventListener('click', () => { overlay.hidden = true; });
       head.appendChild(closeBtn);
       overlay.appendChild(head);
       const stage = el('div', 'status-viewer-stage');
       const item = items[idx];
-      if (!item) stage.appendChild(el('div', 'status-viewer-text', 'Is highlight me abhi kuch nahi hai.'));
+      if (!item) stage.appendChild(el('div', 'status-viewer-text', 'Nothing in this highlight yet.'));
       else if (item.type === 'image' && item.mediaUrl) {
         const img = document.createElement('img');
         img.src = item.mediaUrl; img.alt = item.body || 'Highlight photo'; img.className = 'status-viewer-media';
@@ -4194,9 +4194,9 @@ async function openHighlight(id, mine) {
         v.className = 'status-viewer-media';
         stage.appendChild(v);
       } else stage.appendChild(el('div', 'status-viewer-text', item.body || ''));
-      const prev = el('button', 'status-nav-zone prev'); prev.type = 'button'; prev.setAttribute('aria-label', 'Pichla');
+      const prev = el('button', 'status-nav-zone prev'); prev.type = 'button'; prev.setAttribute('aria-label', 'Previous');
       prev.addEventListener('click', () => { if (idx > 0) { idx -= 1; render(); } });
-      const next = el('button', 'status-nav-zone next'); next.type = 'button'; next.setAttribute('aria-label', 'Agla');
+      const next = el('button', 'status-nav-zone next'); next.type = 'button'; next.setAttribute('aria-label', 'Next');
       next.addEventListener('click', () => { if (idx < items.length - 1) { idx += 1; render(); } else overlay.hidden = true; });
       stage.append(prev, next);
       overlay.appendChild(stage);
@@ -4206,7 +4206,7 @@ async function openHighlight(id, mine) {
   } catch (e) {
     overlay.textContent = '';
     const p = el('p', 'highlight-loading', e.message);
-    const closeBtn = el('button', 'btn ghost', 'Band karo'); closeBtn.type = 'button';
+    const closeBtn = el('button', 'btn ghost', 'Close'); closeBtn.type = 'button';
     closeBtn.addEventListener('click', () => { overlay.hidden = true; });
     overlay.append(p, closeBtn);
   }
@@ -4228,10 +4228,10 @@ function renderNotes() {
   const mine = state.notes.find((n) => n.mine);
   const others = state.notes.filter((n) => !n.mine);
   const myBtn = el('button', 'note-item'); myBtn.type = 'button';
-  myBtn.appendChild(el('span', `note-bubble${mine ? '' : ' note-bubble-empty'}`, mine ? mine.body : 'Note lagao…'));
+  myBtn.appendChild(el('span', `note-bubble${mine ? '' : ' note-bubble-empty'}`, mine ? mine.body : 'Add a note…'));
   const myAv = avatarNode(state.me.name, state.me.username, false, state.me.avatar, state.me);
   myAv.classList.add('note-avatar');
-  myBtn.append(myAv, nameNode('Tum', state.me, 'note-name', { hideTitle: true }));
+  myBtn.append(myAv, nameNode('You', state.me, 'note-name', { hideTitle: true }));
   myBtn.addEventListener('click', () => openNoteEditor(mine));
   row.appendChild(myBtn);
   for (const n of others) {
@@ -4247,18 +4247,18 @@ function renderNotes() {
   }
 }
 function openNoteEditor(existing) {
-  openGenericSheet('Meri note', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'Chhoti si note (60 akshar tak) doston ko Chats ke upar dikhegi, 24 ghante ke liye.'));
+  openGenericSheet('My note', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'A short note (up to 60 characters) will show to friends above Chats for 24 hours.'));
     const input = document.createElement('input');
-    input.type = 'text'; input.maxLength = 60; input.placeholder = 'Aaj ka mood…';
+    input.type = 'text'; input.maxLength = 60; input.placeholder = 'Mood today…';
     input.value = existing ? existing.body : '';
     const count = el('p', 'muted small', `${input.value.length}/60`);
     input.addEventListener('input', () => { count.textContent = `${input.value.length}/60`; });
     const err = el('p', 'error');
-    const save = el('button', 'btn primary block', 'Note lagao'); save.type = 'button';
+    const save = el('button', 'btn primary block', 'Add note'); save.type = 'button';
     save.addEventListener('click', async () => {
       const text = input.value.trim();
-      if (!text) { err.textContent = 'Pehle note likho.'; return; }
+      if (!text) { err.textContent = 'First write a note.'; return; }
       try {
         await api('/api/me/note', { method: 'POST', body: { body: text } });
         close(); loadNotes();
@@ -4266,7 +4266,7 @@ function openNoteEditor(existing) {
     });
     body.append(input, count, err, save);
     if (existing) {
-      const del = el('button', 'btn ghost block', 'Note hatao'); del.type = 'button';
+      const del = el('button', 'btn ghost block', 'Delete note'); del.type = 'button';
       del.addEventListener('click', async () => {
         try { await api('/api/me/note', { method: 'DELETE' }); close(); loadNotes(); }
         catch (e) { err.textContent = e.message; }
@@ -4301,7 +4301,7 @@ function voicePlayerNode(m) {
   audio.src = m.mediaUrl; audio.preload = 'metadata';
   const playBtn = el('button', 'voice-play-btn'); playBtn.type = 'button';
   playBtn.appendChild(iconNode('play'));
-  playBtn.setAttribute('aria-label', 'Voice note suno');
+  playBtn.setAttribute('aria-label', 'Listen to voice note');
   const bar = el('div', 'voice-bar');
   const fill = el('div', 'voice-bar-fill');
   bar.appendChild(fill);
@@ -4309,7 +4309,7 @@ function voicePlayerNode(m) {
   playBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     document.querySelectorAll('.voice-player audio').forEach((a) => { if (a !== audio) a.pause(); });
-    if (audio.paused) audio.play().catch(() => alert('Voice note chal nahi paya.'));
+    if (audio.paused) audio.play().catch(() => alert('Voice note could not play.'));
     else audio.pause();
   });
   audio.addEventListener('play', () => { playBtn.textContent = ''; playBtn.appendChild(iconNode('pause')); });
@@ -4372,36 +4372,36 @@ function openMessageActions(m) {
       reactRow.appendChild(b);
     }
     body.appendChild(reactRow);
-    body.appendChild(sheetActionBtn('Reply karo', 'reply', () => {
+    body.appendChild(sheetActionBtn('Reply', 'reply', () => {
       close();
       state.editingMessage = null;
       state.replyTo = m;
       setComposerContext(`Reply: ${m.senderName || 'Message'}`, m.body || (m.mediaUrl ? 'Photo / voice note' : ''));
     }));
-    body.appendChild(sheetActionBtn('Forward karo', 'forward', () => openForwardPicker(m)));
+    body.appendChild(sheetActionBtn('Forward', 'forward', () => openForwardPicker(m)));
     if (m.mediaUrl && m.type !== 'audio' && m.type !== 'voice') {
-      body.appendChild(sheetActionBtn('Media download karo', 'download', () => {
+      body.appendChild(sheetActionBtn('Media download', 'download', () => {
         close();
         downloadMedia(m.mediaUrl, `chat-${m.id}`);
       }));
     }
     if (mine && m.body && !m.mediaUrl) {
-      body.appendChild(sheetActionBtn('Edit karo', 'edit', () => {
+      body.appendChild(sheetActionBtn('Edit', 'edit', () => {
         close();
         state.replyTo = null;
         state.editingMessage = m;
         $('composer-input').value = m.body;
-        setComposerContext('Message edit karo', m.body);
+        setComposerContext('Edit message', m.body);
       }));
     }
     if (m.body) {
-      body.appendChild(sheetActionBtn('Copy karo', 'file', async () => {
+      body.appendChild(sheetActionBtn('Copy', 'file', async () => {
         close();
-        try { await navigator.clipboard.writeText(m.body); alert('Copy ho gaya.'); }
-        catch { prompt('Ye copy kar lo:', m.body); }
+        try { await navigator.clipboard.writeText(m.body); alert('Copied.'); }
+        catch { prompt('Copy this:', m.body); }
       }));
     }
-    body.appendChild(sheetActionBtn('Mere liye hatao', 'trash', async () => {
+    body.appendChild(sheetActionBtn('Delete for me', 'trash', async () => {
       close();
       try {
         await api(`/api/messages/${m.id}?scope=me`, { method: 'DELETE' });
@@ -4411,9 +4411,9 @@ function openMessageActions(m) {
       } catch (e) { alert(e.message); }
     }, true));
     if (mine) {
-      body.appendChild(sheetActionBtn('Sabke liye hatao', 'trash', async () => {
+      body.appendChild(sheetActionBtn('Delete for everyone', 'trash', async () => {
         close();
-        if (!confirm('Ye message sabke liye hat jayega. Pakka?')) return;
+        if (!confirm('This message will be deleted for everyone. Are you sure?')) return;
         try {
           const data = await api(`/api/messages/${m.id}?scope=everyone`, { method: 'DELETE' });
           applyMessageUpdate(data.message || { ...m, deletedEveryone: true, body: '', mediaUrl: null, reactions: [] });
@@ -4423,15 +4423,15 @@ function openMessageActions(m) {
   });
 }
 function openForwardPicker(m) {
-  openGenericSheet('Kisko forward karein?', (body, close) => {
+  openGenericSheet('Forward to whom?', (body, close) => {
     const chats = state.chats.filter((c) => !c.archived);
-    if (!chats.length) { body.appendChild(el('p', 'muted', 'Forward karne ke liye pehle koi chat banao.')); return; }
+    if (!chats.length) { body.appendChild(el('p', 'muted', 'First create a chat to forward to.')); return; }
     for (const chat of chats) {
       const row = el('button', 'user-row'); row.type = 'button';
       row.appendChild(avatarNode(chat.title, chat.other && chat.other.username, false, chat.other && chat.other.avatar, chat.type === 'dm' ? chat.other : null));
       const main = el('span', 'chat-row-main');
       main.appendChild(nameNode(chat.title, chat.type === 'dm' ? chat.other : null));
-      main.appendChild(el('span', 'chat-sub', chat.type === 'group' ? `${chat.memberCount} log` : (chat.other ? `@${chat.other.username}` : '')));
+      main.appendChild(el('span', 'chat-sub', chat.type === 'group' ? `${chat.memberCount} people` : (chat.other ? `@${chat.other.username}` : '')));
       row.appendChild(main);
       row.addEventListener('click', async () => {
         try {
@@ -4440,7 +4440,7 @@ function openForwardPicker(m) {
             body: { body: m.body || '', forwardedFromMessageId: m.id },
           });
           close();
-          alert(`"${chat.title}" ko forward ho gaya.`);
+          alert(`Forwarded to "${chat.title}".`);
           loadChats();
         } catch (e) { alert(e.message); }
       });
@@ -4470,16 +4470,16 @@ function currentChatWithPrefs() {
 function updateChatMenuLabels() {
   const chat = currentChatWithPrefs();
   if (!chat) return;
-  $('chat-pin').textContent = chat.pinned ? 'Pin hatao' : 'Pin karo';
-  $('chat-archive').textContent = chat.archived ? 'Archive se nikalo' : 'Archive karo';
-  $('chat-mute').textContent = chat.muted ? 'Unmute karo' : 'Mute karo';
+  $('chat-pin').textContent = chat.pinned ? 'Unpin' : 'Pin';
+  $('chat-archive').textContent = chat.archived ? 'Remove from archive' : 'Archive';
+  $('chat-mute').textContent = chat.muted ? 'Unmute' : 'Mute';
 }
 function openChatPrefsMenu(chat) {
   openGenericSheet(chat.title || 'Chat', (body, close) => {
-    body.appendChild(sheetActionBtn(chat.pinned ? 'Pin hatao' : 'Pin karo', 'pin', () => { close(); updateChatPref(chat, { pinned: !chat.pinned }); }));
-    body.appendChild(sheetActionBtn(chat.archived ? 'Archive se nikalo' : 'Archive karo', 'archive', () => { close(); updateChatPref(chat, { archived: !chat.archived }); }));
-    body.appendChild(sheetActionBtn(chat.muted ? 'Unmute karo' : 'Mute karo', 'bell-off', () => { close(); updateChatPref(chat, { muted: !chat.muted }); }));
-    body.appendChild(sheetActionBtn('Chat kholo', 'chat', () => { close(); openChat(chat.id); }));
+    body.appendChild(sheetActionBtn(chat.pinned ? 'Unpin' : 'Pin', 'pin', () => { close(); updateChatPref(chat, { pinned: !chat.pinned }); }));
+    body.appendChild(sheetActionBtn(chat.archived ? 'Remove from archive' : 'Archive', 'archive', () => { close(); updateChatPref(chat, { archived: !chat.archived }); }));
+    body.appendChild(sheetActionBtn(chat.muted ? 'Unmute' : 'Mute', 'bell-off', () => { close(); updateChatPref(chat, { muted: !chat.muted }); }));
+    body.appendChild(sheetActionBtn('Open chat', 'chat', () => { close(); openChat(chat.id); }));
   });
 }
 $('chat-pin').addEventListener('click', () => { $('chat-dropdown').hidden = true; const c = currentChatWithPrefs(); if (c) updateChatPref(c, { pinned: !c.pinned }); });
@@ -4513,7 +4513,7 @@ $('chat-search-input').addEventListener('input', () => {
       const data = await api(`/api/chats/${state.currentChat.id}/search?q=${encodeURIComponent(q)}`);
       const msgs = data.messages || [];
       box.hidden = false;
-      if (!msgs.length) { box.appendChild(el('p', 'muted small chat-search-empty', `"${q}" is chat me nahi mila.`)); return; }
+      if (!msgs.length) { box.appendChild(el('p', 'muted small chat-search-empty', `"${q}" was not found in this chat.`)); return; }
       for (const m of msgs) {
         const row = el('button', 'chat-search-row'); row.type = 'button';
         row.appendChild(el('span', 'chat-search-body', m.body || 'Photo / voice note'));
@@ -4524,7 +4524,7 @@ $('chat-search-input').addEventListener('input', () => {
             node.scrollIntoView({ behavior: 'smooth', block: 'center' });
             node.classList.add('msg-highlight');
             setTimeout(() => node.classList.remove('msg-highlight'), 1600);
-          } else alert('Ye purana message abhi screen par load nahi hai.');
+          } else alert('This old message is not loaded on screen yet.');
         });
         box.appendChild(row);
       }
@@ -4539,7 +4539,7 @@ $('chat-search-input').addEventListener('input', () => {
 function clearChatPhoto() {
   state.pendingChatPhoto = null;
   const input = $('composer-input');
-  if (input) input.placeholder = 'Message likho';
+  if (input) input.placeholder = 'Write a message';
   const bar = $('chat-photo-preview');
   if (bar) bar.hidden = true;
   const img = $('chat-photo-preview-img');
@@ -4555,13 +4555,13 @@ $('chat-photo-file').addEventListener('change', async () => {
     state.pendingChatPhoto = dataUrl;
     $('chat-photo-preview-img').src = dataUrl;
     $('chat-photo-preview').hidden = false;
-    $('composer-input').placeholder = 'Caption likho (chaaho to)';
+    $('composer-input').placeholder = 'Write a caption (optional)';
     $('composer-input').focus();
   } catch (e) { alert(e.message); }
 });
 $('btn-cancel-chat-photo').addEventListener('click', () => {
   clearChatPhoto();
-  $('composer-input').placeholder = 'Message likho';
+  $('composer-input').placeholder = 'Write a message';
 });
 
 // ---- chat file attach (PDF/doc/zip/audio/video/photo/APK, progress ke saath)
@@ -4574,7 +4574,7 @@ function clearChatFile() {
   const fill = $('chat-file-progress-fill');
   if (fill) fill.style.width = '0';
   const input = $('composer-input');
-  if (input && !state.pendingChatPhoto) input.placeholder = 'Message likho';
+  if (input && !state.pendingChatPhoto) input.placeholder = 'Write a message';
 }
 function uploadChatFile(chatId, pending, caption) {
   return new Promise((resolve, reject) => {
@@ -4593,9 +4593,9 @@ function uploadChatFile(chatId, pending, caption) {
       let data = {};
       try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* ignore */ }
       if (xhr.status >= 200 && xhr.status < 300 && data.ok) resolve(data);
-      else reject(new Error(data.error || 'File nahi gayi. Dobara try karo.'));
+      else reject(new Error(data.error || 'File was not sent. Try again.'));
     });
-    xhr.addEventListener('error', () => reject(new Error('Net band ho gaya. File dobara bhejo.')));
+    xhr.addEventListener('error', () => reject(new Error('Network was lost. Send the file again.')));
     xhr.send(JSON.stringify({
       fileName: pending.file.name,
       media: pending.dataUrl.startsWith('data:;')
@@ -4606,7 +4606,7 @@ function uploadChatFile(chatId, pending, caption) {
   });
 }
 $('btn-attach-file').addEventListener('click', () => {
-  if (!state.fileSharingEnabled) { alert('Admin ne file bhejna band kiya hai.'); return; }
+  if (!state.fileSharingEnabled) { alert('The admin has turned off file sending.'); return; }
   $('chat-attach-file').click();
 });
 $('chat-attach-file').addEventListener('change', async () => {
@@ -4615,7 +4615,7 @@ $('chat-attach-file').addEventListener('change', async () => {
   if (!file) return;
   const maxMb = state.fileMaxMb || 25;
   if (file.size > maxMb * 1024 * 1024) {
-    alert(`File bahut badi hai. ${maxMb} MB se chhoti file bhejo.`);
+    alert(`File is too large. Send a file smaller than ${maxMb} MB.`);
     return;
   }
   try {
@@ -4623,11 +4623,11 @@ $('chat-attach-file').addEventListener('change', async () => {
     state.pendingChatFile = { file, dataUrl };
     clearChatPhoto();
     $('chat-file-preview-text').textContent =
-      `${file.name} · ${fmtFileSize(file.size)} — caption likhkar bhejo dabao.`;
+      `${file.name} · ${fmtFileSize(file.size)} — write a caption and tap Send.`;
     $('chat-file-preview').hidden = false;
-    $('composer-input').placeholder = 'Caption likho (chaaho to)';
+    $('composer-input').placeholder = 'Write a caption (optional)';
     $('composer-input').focus();
-  } catch { alert('File padhi nahi gayi. Dobara chuno.'); }
+  } catch { alert('File could not be read. Choose it again.'); }
 });
 $('btn-cancel-chat-file').addEventListener('click', clearChatFile);
 
@@ -4635,14 +4635,14 @@ $('btn-cancel-chat-file').addEventListener('click', clearChatFile);
 async function startVoiceNote() {
   if (state.voiceRec) return;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-    alert('Is browser me voice note record nahi ho sakta. Chrome me kholo.');
+    alert('Voice notes cannot be recorded in this browser. Open in Chrome.');
     return;
   }
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   } catch {
-    alert('Mic ki permission nahi mili. Browser setting me permission do, phir dobara try karo.');
+    alert('Mic permission was not given. Allow it in browser settings, then try again.');
     return;
   }
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
@@ -4660,7 +4660,7 @@ async function startVoiceNote() {
     if (rec.cancelled || !rec.chunks.length || !state.currentChat) return;
     const type = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
     const blob = new Blob(rec.chunks, { type });
-    if (blob.size > 8 * 1024 * 1024) { alert('Voice note bahut lamba ho gaya. Chhota record karo.'); return; }
+    if (blob.size > 8 * 1024 * 1024) { alert('Voice note is too long. Record a shorter one.'); return; }
     try {
       const media = await readFileAsDataUrl(blob);
       const data = await api(`/api/chats/${state.currentChat.id}/media`, {
@@ -4739,21 +4739,21 @@ function renderChannels() {
   }
   const empty = $('channels-empty');
   if (empty && state.channels.length) empty.hidden = true;
-  else if (empty) { empty.hidden = false; empty.textContent = 'Abhi koi channel nahi hai.'; }
+  else if (empty) { empty.hidden = false; empty.textContent = 'No channels yet.'; }
 }
 $('btn-create-channel').addEventListener('click', () => {
-  openGenericSheet('Channel banao', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'Broadcast channel: tum post karoge, follower padhenge.'));
-    const nameLabel = el('label', '', 'Channel ka naam');
+  openGenericSheet('Create channel', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Broadcast channel: you post, followers read.'));
+    const nameLabel = el('label', '', 'Channel name');
     const name = document.createElement('input');
-    name.type = 'text'; name.maxLength = 60; name.placeholder = 'Jaise: OpenTalk Updates';
-    const descLabel = el('label', '', 'Description (chaaho to)');
+    name.type = 'text'; name.maxLength = 60; name.placeholder = 'For example: OpenTalk Updates';
+    const descLabel = el('label', '', 'Description (optional)');
     const desc = document.createElement('input');
-    desc.type = 'text'; desc.maxLength = 200; desc.placeholder = 'Channel kis baare me hai';
+    desc.type = 'text'; desc.maxLength = 200; desc.placeholder = 'What is the channel about';
     const err = el('p', 'error');
-    const save = el('button', 'btn primary block', 'Channel banao'); save.type = 'button';
+    const save = el('button', 'btn primary block', 'Create channel'); save.type = 'button';
     save.addEventListener('click', async () => {
-      if (!name.value.trim()) { err.textContent = 'Channel ka naam likho.'; return; }
+      if (!name.value.trim()) { err.textContent = 'Write the channel name.'; return; }
       save.disabled = true;
       try {
         const data = await api('/api/channels', { method: 'POST', body: { name: name.value.trim(), description: desc.value.trim() } });
@@ -4770,7 +4770,7 @@ async function openChannel(id) {
   const body = $('channel-body');
   screen.hidden = false;
   body.textContent = '';
-  body.appendChild(el('p', 'empty muted', 'Channel khul raha hai…'));
+  body.appendChild(el('p', 'empty muted', 'Opening channel…'));
   try {
     const data = await api(`/api/channels/${id}`);
     state.currentChannel = data.channel;
@@ -4795,7 +4795,7 @@ function renderChannel(ch, posts) {
 
   const actions = el('div', 'profile-actions');
   if (!ch.mine) {
-    const follow = el('button', `btn small-btn ${ch.following ? 'ghost' : 'primary'}`, ch.following ? 'Following' : 'Follow karo');
+    const follow = el('button', `btn small-btn ${ch.following ? 'ghost' : 'primary'}`, ch.following ? 'Following' : 'Follow');
     follow.type = 'button';
     follow.addEventListener('click', async () => {
       follow.disabled = true;
@@ -4808,9 +4808,9 @@ function renderChannel(ch, posts) {
     });
     actions.appendChild(follow);
   } else {
-    const del = el('button', 'btn ghost small-btn', 'Channel hatao'); del.type = 'button';
+    const del = el('button', 'btn ghost small-btn', 'Delete channel'); del.type = 'button';
     del.addEventListener('click', async () => {
-      if (!confirm('Ye channel aur iski saari post hat jayengi. Pakka?')) return;
+      if (!confirm('This channel and all its posts will be deleted. Are you sure?')) return;
       try {
         await api(`/api/channels/${ch.id}`, { method: 'DELETE' });
         $('channel-screen').hidden = true;
@@ -4824,13 +4824,13 @@ function renderChannel(ch, posts) {
   if (ch.mine) {
     const form = el('div', 'channel-post-form');
     const input = document.createElement('textarea');
-    input.maxLength = 2000; input.rows = 3; input.placeholder = 'Channel par update likho…';
+    input.maxLength = 2000; input.rows = 3; input.placeholder = 'Write a channel update…';
     input.className = 'channel-post-input';
     const file = document.createElement('input');
     file.type = 'file'; file.accept = 'image/*'; file.hidden = true;
     let pendingPhoto = null;
     const photoBtn = el('button', 'btn ghost small-btn icon-label'); photoBtn.type = 'button';
-    photoBtn.append(iconNode('image'), el('span', '', 'Photo jodo'));
+    photoBtn.append(iconNode('image'), el('span', '', 'Add photo'));
     const preview = document.createElement('img');
     preview.className = 'post-preview'; preview.alt = 'Channel post photo'; preview.hidden = true;
     photoBtn.addEventListener('click', () => file.click());
@@ -4842,10 +4842,10 @@ function renderChannel(ch, posts) {
         preview.src = pendingPhoto; preview.hidden = false;
       } catch (e) { alert(e.message); }
     });
-    const postBtn = el('button', 'btn primary small-btn', 'Post karo'); postBtn.type = 'button';
+    const postBtn = el('button', 'btn primary small-btn', 'Post'); postBtn.type = 'button';
     postBtn.addEventListener('click', async () => {
       const text = input.value.trim();
-      if (!text && !pendingPhoto) { alert('Kuch likho ya photo jodo.'); return; }
+      if (!text && !pendingPhoto) { alert('Write something or add a photo.'); return; }
       postBtn.disabled = true;
       try {
         await api(`/api/channels/${ch.id}/posts`, { method: 'POST', body: { body: text, media: pendingPhoto || undefined } });
@@ -4860,7 +4860,7 @@ function renderChannel(ch, posts) {
   }
 
   const list = el('div', 'channel-posts');
-  if (!posts.length) list.appendChild(el('p', 'empty muted', 'Abhi is channel par koi post nahi hai.'));
+  if (!posts.length) list.appendChild(el('p', 'empty muted', 'No posts on this channel yet.'));
   for (const post of posts) {
     const card = el('article', 'channel-post-card');
     const meta = el('p', 'muted small channel-post-meta');
@@ -4875,7 +4875,7 @@ function renderChannel(ch, posts) {
       card.appendChild(img);
       const dl = el('button', 'btn ghost small-btn icon-label channel-post-download');
       dl.type = 'button';
-      dl.append(iconNode('download'), el('span', '', 'Photo download karo'));
+      dl.append(iconNode('download'), el('span', '', 'Photo download'));
       dl.addEventListener('click', () => downloadMedia(post.mediaUrl, `channel-post-${post.id}`));
       card.appendChild(dl);
     }
@@ -4946,12 +4946,12 @@ function fmtRelative(ts) {
   const diff = Date.now() - new Date(ts).getTime();
   if (!Number.isFinite(diff) || diff < 0) return fmtTime(ts);
   const min = Math.floor(diff / 60000);
-  if (min < 1) return 'abhi';
-  if (min < 60) return `${min} minute pehle`;
+  if (min < 1) return 'now';
+  if (min < 60) return `${min} minutes ago`;
   const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours} ghante pehle`;
+  if (hours < 24) return `${hours} hours ago`;
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} din pehle`;
+  if (days < 7) return `${days} days ago`;
   return fmtTime(ts);
 }
 
@@ -4987,8 +4987,8 @@ function enhanceVideoMute(video, wrap) {
   const sync = () => {
     badge.textContent = '';
     badge.appendChild(iconNode(video.muted ? 'bell-off' : 'speaker'));
-    badge.setAttribute('aria-label', video.muted ? 'Awaaz chalu karo' : 'Mute karo');
-    badge.title = video.muted ? 'Mute hai — tap karke awaaz chalu karo' : 'Awaaz chalu hai — tap karke mute karo';
+    badge.setAttribute('aria-label', video.muted ? 'Turn sound on' : 'Mute');
+    badge.title = video.muted ? 'Muted — tap to turn sound on' : 'Sound is on — tap to mute';
   };
   badge.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -5019,7 +5019,7 @@ function enhanceVideoMute(video, wrap) {
     if (dy > 24 && scroller.scrollTop <= 0) {
       pulling = dy > 72;
       indicator.hidden = false;
-      indicator.textContent = pulling ? 'Chhodo, refresh hoga' : 'Neeche kheecho, refresh hoga…';
+      indicator.textContent = pulling ? 'Release to refresh' : 'Pull down to refresh…';
       indicator.style.transform = `translateY(${Math.min(44, dy / 2.4)}px)`;
     }
   }, { passive: true });
@@ -5028,7 +5028,7 @@ function enhanceVideoMute(video, wrap) {
     const should = pulling;
     startY = null; pulling = false;
     if (!should) { indicator.hidden = true; indicator.style.transform = ''; return; }
-    indicator.textContent = 'Refresh ho raha hai…';
+    indicator.textContent = 'Refreshing…';
     try { await Promise.all([loadFeed(true), loadStatuses()]); }
     finally {
       setTimeout(() => { indicator.hidden = true; indicator.style.transform = ''; }, 350);
@@ -5083,20 +5083,20 @@ function finishOnboarding(close) {
   if (close) close();
 }
 async function openOnboarding() {
-  openGenericSheet('Dost dhundho, follow karo', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'Jinhe follow karoge unki post aur status tumhari feed me aayegi. Baad me bhi dhundh sakte ho — abhi skip bhi kar sakte ho.'));
+  openGenericSheet('Find friends and follow them', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Posts and status from people you follow will come in your feed. You can also find them later — you can skip for now.'));
     const search = document.createElement('input');
-    search.type = 'search'; search.placeholder = '@username ya naam dhundho';
-    search.setAttribute('aria-label', 'Dost dhundho');
+    search.type = 'search'; search.placeholder = 'Search @username or name';
+    search.setAttribute('aria-label', 'Find friends');
     const results = el('div', 'onboarding-list');
-    const suggestTitle = el('h3', 'section-title', 'Sujhav');
+    const suggestTitle = el('h3', 'section-title', 'Suggestions');
     const suggestions = el('div', 'onboarding-list');
     suggestions.appendChild(skeletonRows(3));
     let timer = null;
     const renderUsers = (box, users) => {
       box.textContent = '';
       const list = (users || []).filter((u) => !u.mine && u.username !== (state.me && state.me.username));
-      if (!list.length) { box.appendChild(el('p', 'muted small', 'Abhi koi sujhav nahi mila. @username se dost ko dhundho.')); return; }
+      if (!list.length) { box.appendChild(el('p', 'muted small', 'No suggestions yet. Search for a friend by @username.')); return; }
       for (const u of list.slice(0, 12)) {
         const row = el('div', 'follow-row');
         const main = el('button', 'follow-row-main'); main.type = 'button';
@@ -5122,9 +5122,9 @@ async function openOnboarding() {
       }, 300);
     });
     const actions = el('div', 'onboarding-actions');
-    const skip = el('button', 'btn ghost small-btn', 'Skip karo'); skip.type = 'button';
+    const skip = el('button', 'btn ghost small-btn', 'Skip'); skip.type = 'button';
     skip.addEventListener('click', () => finishOnboarding(close));
-    const done = el('button', 'btn primary small-btn', 'Shuru karo'); done.type = 'button';
+    const done = el('button', 'btn primary small-btn', 'Get started'); done.type = 'button';
     done.addEventListener('click', () => { finishOnboarding(close); loadFeed(true); loadStatuses(); });
     actions.append(skip, done);
     body.append(search, results, suggestTitle, suggestions, actions);
@@ -5220,7 +5220,7 @@ function runShortsSearch() {
   const q = $('shorts-search-input').value.trim().slice(0, 80);
   $('btn-shorts-search-clear').hidden = !q;
   if (!q) { clearShortsSearch(); return; }
-  if (q.length < 2) { showToast('Kam se kam 2 akshar likho.'); return; }
+  if (q.length < 2) { showToast('Write at least 2 characters.'); return; }
   state.ytSearchQuery = q;
   openYtSearch(q);
 }
@@ -5313,7 +5313,7 @@ async function loadYtShorts() {
     feed.textContent = '';
     $('yt-shorts-empty').hidden = false;
     $('yt-shorts-empty-title').textContent = e.message;
-    $('yt-shorts-empty-text').textContent = 'Thodi der baad phir koshish karo.';
+    $('yt-shorts-empty-text').textContent = 'Try again after a short time.';
     $('yt-shorts-empty-suggestions').textContent = '';
   }
 }
@@ -5335,12 +5335,12 @@ function renderYtShorts() {
   $('yt-shorts-empty').hidden = state.ytShorts.length > 0;
   if (!state.ytShorts.length) {
     if (state.ytSearchQuery) {
-      $('yt-shorts-empty-title').textContent = `“${state.ytSearchQuery}” se koi Short nahi mili`;
-      $('yt-shorts-empty-text').textContent = 'Doosra shabd likho, ya neeche wale sujhav chuno:';
+      $('yt-shorts-empty-title').textContent = `No Shorts found for “${state.ytSearchQuery}”`;
+      $('yt-shorts-empty-text').textContent = 'Type another word, or choose a suggestion below:';
       renderShortsSearchSuggestions($('yt-shorts-empty-suggestions'), state.ytSearchSuggestions);
     } else {
-      $('yt-shorts-empty-title').textContent = 'Abhi koi YouTube Short nahi hai';
-      $('yt-shorts-empty-text').textContent = 'Taaza Shorts khud aate rahenge, yahan official YouTube player me chalenge.';
+      $('yt-shorts-empty-title').textContent = 'No YouTube Shorts yet';
+      $('yt-shorts-empty-text').textContent = 'New Shorts will keep coming here and play in the official YouTube player.';
       $('yt-shorts-empty-suggestions').textContent = '';
     }
   }
@@ -5398,12 +5398,12 @@ function embedActionRail(context, shareUrl, shareTitle) {
           if (navigator.share) await navigator.share({ title: shareTitle, url: shareUrl });
           else {
             await navigator.clipboard.writeText(shareUrl);
-            showToast('Link copy ho gaya.');
+            showToast('Link copied.');
           }
         } catch { /* user ne share band kiya */ }
         return;
       }
-      showToast('Ye official player me chalta hai — like/comment wahi hoga.');
+      showToast('This plays in the official player — like/comment there.');
     });
     wrap.append(btn, el('span', 'yt-short-action-label', label));
     actions.appendChild(wrap);
@@ -5424,7 +5424,7 @@ function embedCreatorBar({ handle, name, url, actionLabel, title,
     initials(name, clean.replace(/^@/, '')));
   if (onCreator) {
     avatar.type = 'button';
-    avatar.setAttribute('aria-label', `${displayHandle || name} ka channel OpenTalk me dekho`);
+    avatar.setAttribute('aria-label', `View the channel of ${displayHandle || name} on OpenTalk`);
     avatar.addEventListener('click', onCreator);
   } else {
     avatar.setAttribute('aria-hidden', 'true');
@@ -5435,7 +5435,7 @@ function embedCreatorBar({ handle, name, url, actionLabel, title,
     // Shorts kholta hai — YouTube app/site par redirect kabhi nahi.
     const idBtn = el('button', 'embed-creator-id', displayHandle || name);
     idBtn.type = 'button';
-    idBtn.setAttribute('aria-label', `${displayHandle || name} ka channel OpenTalk me dekho`);
+    idBtn.setAttribute('aria-label', `View the channel of ${displayHandle || name} on OpenTalk`);
     idBtn.addEventListener('click', onCreator);
     row.appendChild(idBtn);
     const action = el('button', 'embed-subscribe-btn', actionText || actionLabel);
@@ -5447,7 +5447,7 @@ function embedCreatorBar({ handle, name, url, actionLabel, title,
     idLink.href = url;
     idLink.target = '_blank';
     idLink.rel = 'noopener noreferrer';
-    idLink.setAttribute('aria-label', `${displayHandle} ka channel kholo`);
+    idLink.setAttribute('aria-label', `Open the channel of ${displayHandle}`);
     row.appendChild(idLink);
     const action = el('a', 'embed-subscribe-btn', actionLabel);
     action.href = url;
@@ -5515,7 +5515,7 @@ function ytShortNode(short) {
       if (at >= 0) subs.splice(at, 1); else subs.push(subKey);
       try { localStorage.setItem('opentalk-yt-subs', JSON.stringify(subs)); } catch { /* ignore */ }
       btn.textContent = at >= 0 ? 'Subscribe' : 'Subscribed';
-      showToast(at >= 0 ? 'Subscribe hata diya.' : 'Subscribe ho gaya — OpenTalk me hi rahega.');
+      showToast(at >= 0 ? 'Unsubscribed.' : 'Subscribed — it will stay in OpenTalk.');
     },
     onTitle: () => {
       item.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -5531,14 +5531,14 @@ function ytShortNode(short) {
   const soundBtn = el('button', 'yt-short-action-btn');
   soundBtn.appendChild(iconNode(state.ytShortsMuted ? 'bell-off' : 'speaker'));
   soundBtn.type = 'button';
-  soundBtn.setAttribute('aria-label', 'Awaaz chalu ya band karo');
-  const soundLabel = el('span', 'yt-short-action-label', state.ytShortsMuted ? 'Awaaz chalu' : 'Mute karo');
+  soundBtn.setAttribute('aria-label', 'Turn sound on or off');
+  const soundLabel = el('span', 'yt-short-action-label', state.ytShortsMuted ? 'Sound on' : 'Mute');
   soundBtn.addEventListener('click', () => {
     state.ytShortsMuted = !state.ytShortsMuted;
     document.querySelectorAll('#yt-shorts-feed .yt-short-action-btn[data-role="yt-sound"]')
       .forEach((b) => setIcon(b, state.ytShortsMuted ? 'bell-off' : 'speaker'));
     document.querySelectorAll('#yt-shorts-feed .yt-short-action-label[data-role="yt-sound-label"]')
-      .forEach((b) => { b.textContent = state.ytShortsMuted ? 'Awaaz chalu' : 'Mute karo'; });
+      .forEach((b) => { b.textContent = state.ytShortsMuted ? 'Sound on' : 'Mute'; });
     if (item.dataset.playing === '1') frame.src = ytEmbedSrc(short);
   });
   soundBtn.dataset.role = 'yt-sound';
@@ -5590,14 +5590,14 @@ function ytTimeAgo(publishedAt) {
   const pub = Number(publishedAt) || 0;
   if (!pub) return '';
   const mins = Math.max(1, Math.round((Date.now() - pub) / 60000));
-  if (mins < 60) return `${mins} minute pehle`;
+  if (mins < 60) return `${mins} minutes ago`;
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} ghante pehle`;
+  if (hours < 24) return `${hours} hours ago`;
   const days = Math.round(hours / 24);
-  if (days < 30) return `${days} din pehle`;
+  if (days < 30) return `${days} days ago`;
   const months = Math.round(days / 30);
-  if (months < 12) return `${months} mahine pehle`;
-  return `${Math.round(months / 12)} saal pehle`;
+  if (months < 12) return `${months} months ago`;
+  return `${Math.round(months / 12)} years ago`;
 }
 function ytSubKey(video) {
   return String(video.channelHandle || video.channelId || video.channelName || '')
@@ -5619,7 +5619,7 @@ function ytSubscribeBtn(video) {
     if (at >= 0) subs.splice(at, 1); else subs.push(key);
     try { localStorage.setItem('opentalk-yt-subs', JSON.stringify(subs)); } catch { /* ignore */ }
     btn.textContent = at >= 0 ? 'Subscribe' : 'Subscribed';
-    showToast(at >= 0 ? 'Subscribe hata diya.' : 'Subscribe ho gaya — OpenTalk me hi rahega.');
+    showToast(at >= 0 ? 'Unsubscribed.' : 'Subscribed — it will stay in OpenTalk.');
   });
   return btn;
 }
@@ -5634,7 +5634,7 @@ function ytLongCard(video) {
   const card = el('article', 'yt-long-card');
   const thumbBtn = el('button', 'yt-long-thumb-btn');
   thumbBtn.type = 'button';
-  thumbBtn.setAttribute('aria-label', `${video.title} OpenTalk me dekho`);
+  thumbBtn.setAttribute('aria-label', `Watch ${video.title} on OpenTalk`);
   const img = document.createElement('img');
   img.className = 'yt-long-thumb';
   img.src = video.thumbnailUrl;
@@ -5647,7 +5647,7 @@ function ytLongCard(video) {
   const avatar = el('button', 'yt-channel-avatar',
     initials(video.channelName, String(video.channelHandle || '').replace(/^@/, '')));
   avatar.type = 'button';
-  avatar.setAttribute('aria-label', `${video.channelName} ka channel OpenTalk me dekho`);
+  avatar.setAttribute('aria-label', `View the channel of ${video.channelName} on OpenTalk`);
   avatar.addEventListener('click', () => openYtChannel(video));
   const texts = el('div', 'yt-long-texts');
   const title = el('button', 'yt-long-title', video.title || 'YouTube video');
@@ -5682,7 +5682,7 @@ function ytShortsShelf(videos, heading = '📱 Shorts') {
   const wrap = el('section', 'yt-shorts-shelf');
   const head = el('div', 'yt-shelf-head');
   head.appendChild(el('h3', '', heading));
-  const all = el('button', 'yt-shelf-all', 'Sab Shorts ›');
+  const all = el('button', 'yt-shelf-all', 'All Shorts ›');
   all.type = 'button';
   all.addEventListener('click', () => {
     state.ytSearchQuery = '';
@@ -5713,7 +5713,7 @@ async function loadYtHome() {
   } catch (e) {
     home.textContent = '';
     const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', e.message), el('p', 'muted', 'Thodi der baad phir koshish karo.'));
+    box.append(el('p', '', e.message), el('p', 'muted', 'Try again after a short time.'));
     home.appendChild(box);
   }
   return undefined;
@@ -5723,15 +5723,15 @@ function renderYtHome(data) {
   home.textContent = '';
   home.scrollTop = 0;
   const head = el('div', 'yt-home-head');
-  head.appendChild(el('h2', 'yt-home-title', '▶ YouTube — OpenTalk ke andar'));
+  head.appendChild(el('h2', 'yt-home-title', '▶ YouTube — inside OpenTalk'));
   head.appendChild(el('p', 'yt-home-note',
-    'Shorts aur lambi video, sab yahi chalengi. Video YouTube se aati hain, '
-    + 'official player me chalti hain — Chrome ya YouTube app par nahi bhejegi.'));
+    'Shorts and long videos will all play here. Videos come from YouTube and '
+    + 'play in the official player — it will not send you to Chrome or the YouTube app.'));
   home.appendChild(head);
   const chips = el('div', 'yt-chips');
   for (const c of data.categories || []) {
     const chip = el('button', 'yt-chip' + (c.id === data.category ? ' active' : ''),
-      c.id === 'mix' ? 'Sab' : c.label.replace(/^\S+\s/, ''));
+      c.id === 'mix' ? 'All' : c.label.replace(/^\S+\s/, ''));
     chip.type = 'button';
     chip.addEventListener('click', () => {
       state.ytHomeCategory = c.id;
@@ -5742,8 +5742,8 @@ function renderYtHome(data) {
   home.appendChild(chips);
   if (!data.items || !data.items.length) {
     const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', 'Abhi is category me koi video nahi hai.'),
-      el('p', 'muted', 'Taaza video khud aati rahengi.'));
+    box.append(el('p', '', 'No videos in this category yet.'),
+      el('p', 'muted', 'New videos will keep coming on their own.'));
     home.appendChild(box);
     return;
   }
@@ -5820,11 +5820,11 @@ function renderYtWatch(video, related) {
         const url = `${location.origin}/?watch=${encodeURIComponent(video.videoId)}`;
         try {
           if (navigator.share) await navigator.share({ title: video.title, url });
-          else { await navigator.clipboard.writeText(url); showToast('OpenTalk link copy ho gaya.'); }
+          else { await navigator.clipboard.writeText(url); showToast('OpenTalk link copied.'); }
         } catch { /* share band kiya */ }
         return;
       }
-      showToast('Ye official player me chalta hai — like/comment wahi hoga.');
+      showToast('This plays in the official player — like/comment there.');
     });
     actions.appendChild(btn);
   }
@@ -5833,7 +5833,7 @@ function renderYtWatch(video, related) {
     home.appendChild(ytShortsShelf(related.shorts));
   }
   if (related.longs && related.longs.length) {
-    home.appendChild(el('h3', 'yt-related-head', 'Aur video'));
+    home.appendChild(el('h3', 'yt-related-head', 'More videos'));
     for (const v of related.longs) home.appendChild(ytLongCard(v));
   }
 }
@@ -5855,7 +5855,7 @@ async function openYtChannel(video) {
     home.textContent = '';
     const box = el('div', 'yt-home-empty');
     box.append(el('p', '', e.message),
-      el('p', 'muted', 'Search me channel ka naam likhkar bhi khoj sakte ho.'));
+      el('p', 'muted', 'You can also search by writing the channel name.'));
     const back = el('button', 'btn ghost', '‹ Home');
     back.type = 'button';
     back.addEventListener('click', () => setYtView('home'));
@@ -5882,14 +5882,14 @@ function renderYtChannel(data) {
   }));
   home.appendChild(head);
   if (data.shorts && data.shorts.length) {
-    home.appendChild(ytShortsShelf(data.shorts, '📱 Is channel ki Shorts'));
+    home.appendChild(ytShortsShelf(data.shorts, '📱 Shorts from this channel'));
   }
   if (data.longs && data.longs.length) {
-    home.appendChild(el('h3', 'yt-related-head', '🎬 Lambi video'));
+    home.appendChild(el('h3', 'yt-related-head', '🎬 Long videos'));
     for (const v of data.longs) home.appendChild(ytLongCard(v));
   }
   if (!(data.shorts || []).length && !(data.longs || []).length) {
-    home.appendChild(el('p', 'muted', 'Abhi is channel ki video pool me nahi hain.'));
+    home.appendChild(el('p', 'muted', 'Videos from this channel are not in the pool yet.'));
   }
 }
 async function openYtSearch(q) {
@@ -5913,12 +5913,12 @@ function renderYtSearch(data) {
   const home = $('yt-home');
   home.textContent = '';
   home.scrollTop = 0;
-  home.appendChild(el('h2', 'yt-search-title', `“${data.query}” ke nateeje`));
+  home.appendChild(el('h2', 'yt-search-title', `Results for “${data.query}”`));
   if (data.scopeNote) home.appendChild(el('p', 'yt-home-note', data.scopeNote));
   if (!data.videos || !data.videos.length) {
     const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', 'Koi video nahi mili.'),
-      el('p', 'muted', 'Doosra shabd likho, ya sujhav chuno:'));
+    box.append(el('p', '', 'No video found.'),
+      el('p', 'muted', 'Type another word, or choose a suggestion:'));
     const sugg = el('div', 'shorts-search-suggestions');
     renderShortsSearchSuggestions(sugg, data.suggestions);
     box.appendChild(sugg);
@@ -5992,13 +5992,13 @@ function igEmbedNode(embed) {
   quote.className = 'instagram-media';
   quote.dataset.instgrmPermalink = embed.permalink;
   quote.dataset.instgrmVersion = '14';
-  const quoteText = el('span', '', 'Instagram reel yahi app me load ho rahi hai…');
+  const quoteText = el('span', '', 'Instagram reel is loading in this app…');
   quote.appendChild(quoteText);
   wrap.appendChild(quote);
 
   const fallback = el('div', 'ig-fallback');
   fallback.appendChild(el('p', 'muted small',
-    'Reel yahi app me chalegi. Load na ho to scroll karke agli reel dekho.'));
+    'The reel will play in this app. If it does not load, scroll to the next reel.'));
   wrap.appendChild(fallback);
 
   item.appendChild(wrap);
@@ -6050,7 +6050,7 @@ function reelNode(reel) {
   const syncMute = () => {
     muteBadge.textContent = '';
     muteBadge.appendChild(iconNode(state.reelsMuted ? 'bell-off' : 'speaker'));
-    muteBadge.title = state.reelsMuted ? 'Mute hai — tap karke awaaz chalu karo' : 'Awaaz chalu hai';
+    muteBadge.title = state.reelsMuted ? 'Muted — tap to turn sound on' : 'Sound is on';
   };
   syncMute();
   item.appendChild(muteBadge);
@@ -6081,19 +6081,19 @@ function reelNode(reel) {
 
   // side action rail
   const rail = el('div', 'reel-rail');
-  const like = reelActionBtn('heart', 'Like karo', reel.liked ? 'liked' : '');
+  const like = reelActionBtn('heart', 'Like', reel.liked ? 'liked' : '');
   like.btn.dataset.role = 'reel-like-btn';
   like.count.dataset.role = 'reel-likes';
   like.count.textContent = fmtCount(reel.likeCount || 0);
   like.btn.addEventListener('click', () => toggleReelLike(reel));
-  const comment = reelActionBtn('comment', 'Comments dekho');
+  const comment = reelActionBtn('comment', 'View comments');
   comment.count.dataset.role = 'reel-comments';
   comment.count.textContent = fmtCount(reel.commentCount || 0);
   comment.btn.addEventListener('click', () => openComments(reel, false, 'reel'));
-  const share = reelActionBtn('send', 'Share karo');
+  const share = reelActionBtn('send', 'Share');
   share.count.textContent = 'Share';
   share.btn.addEventListener('click', () => shareReel(reel));
-  const save = reelActionBtn('bookmark', 'Save karo', reel.saved ? 'saved' : '');
+  const save = reelActionBtn('bookmark', 'Save', reel.saved ? 'saved' : '');
   save.btn.dataset.role = 'reel-save-btn';
   save.count.textContent = reel.savedCollection || 'Save';
   save.btn.addEventListener('click', async () => {
@@ -6157,8 +6157,8 @@ async function toggleReelLike(reel) {
 }
 function shareReel(reel) {
   openShareSheet({
-    title: 'Reel share karo',
-    text: `@${reel.author.username} ki OpenTalk reel`,
+    title: 'Share reel',
+    text: `OpenTalk reel by @${reel.author.username}`,
     url: `${location.origin}/?reel=${reel.id}`,
     mediaUrl: reel.mediaUrl || null,
     mediaName: `reel-${reel.id}`,
@@ -6168,21 +6168,21 @@ function shareReel(reel) {
 function reelMenu(reel, item) {
   openGenericSheet('Reel', (body, close) => {
     if (reel.mediaUrl) {
-      body.appendChild(sheetActionBtn('Reel download karo', 'download', () => {
+      body.appendChild(sheetActionBtn('Reel download', 'download', () => {
         close();
         downloadMedia(reel.mediaUrl, `reel-${reel.id}`);
       }));
     }
-    body.appendChild(sheetActionBtn('Share karo', 'share', () => { close(); shareReel(reel); }));
-    body.appendChild(sheetActionBtn('Link copy karo', 'copy', async () => {
+    body.appendChild(sheetActionBtn('Share', 'share', () => { close(); shareReel(reel); }));
+    body.appendChild(sheetActionBtn('Copy link', 'copy', async () => {
       close();
-      try { await navigator.clipboard.writeText(`${location.origin}/?reel=${reel.id}`); showToast('Link copy ho gaya.'); }
-      catch { prompt('Ye link copy kar lo:', `${location.origin}/?reel=${reel.id}`); }
+      try { await navigator.clipboard.writeText(`${location.origin}/?reel=${reel.id}`); showToast('Link copied.'); }
+      catch { prompt('Copy this link:', `${location.origin}/?reel=${reel.id}`); }
     }));
     if (reel.mine) {
-      body.appendChild(sheetActionBtn('Reel hatao', 'trash', async () => {
+      body.appendChild(sheetActionBtn('Delete reel', 'trash', async () => {
         close();
-        if (!confirm('Ye reel hamesha ke liye hat jayegi. Pakka?')) return;
+        if (!confirm('This reel will be deleted forever. Are you sure?')) return;
         try {
           await api(`/api/reels/${reel.id}`, { method: 'DELETE' });
           state.reels = state.reels.filter((r) => r.id !== reel.id);
@@ -6191,13 +6191,13 @@ function reelMenu(reel, item) {
         } catch (e) { alert(e.message); }
       }, true));
     } else {
-      body.appendChild(sheetActionBtn('Report karo', 'flag', async () => {
+      body.appendChild(sheetActionBtn('Report', 'flag', async () => {
         close();
-        const reason = prompt('Report ki wajah likho:');
+        const reason = prompt('Write the reason for the report:');
         if (!reason) return;
         try {
           const data = await api(`/api/reels/${reel.id}/report`, { method: 'POST', body: { reason } });
-          alert(data.message || 'Report bhej di. Dhanyavaad.');
+          alert(data.message || 'Report sent. Thank you.');
         } catch (e) { alert(e.message); }
       }, true));
     }
@@ -6211,7 +6211,7 @@ async function fetchUserReels(profile) {
   } catch { return []; }
 }
 function reelsGrid(reels) {
-  if (!reels || !reels.length) return el('p', 'empty muted', 'Abhi koi reel nahi hai.');
+  if (!reels || !reels.length) return el('p', 'empty muted', 'No reels yet.');
   const grid = el('div', 'posts-grid reels-grid');
   for (const reel of reels) {
     const cell = el('button', 'grid-cell reel-grid-cell'); cell.type = 'button';
@@ -6235,7 +6235,7 @@ function renderYouReelsGrid(reels) {
     $('you-posts-empty').hidden = true;
   } else {
     grid.textContent = '';
-    $('you-posts-empty').textContent = 'Abhi koi purani reel nahi hai.';
+    $('you-posts-empty').textContent = 'No old reels yet.';
     $('you-posts-empty').hidden = false;
   }
 }
@@ -6252,7 +6252,7 @@ async function openReelById(id) {
     state.reels = [];
   }
   if (!state.reels.length) {
-    alert('Ye purani reel nahi mili.');
+    alert('This old reel was not found.');
     setReelsMode(state.reelsMode);
     return;
   }
@@ -6297,7 +6297,7 @@ async function loadSiteStatus() {
     if (attachBtn) attachBtn.hidden = !state.fileSharingEnabled;
     const banner = $('maintenance-banner');
     if (maintenance) {
-      banner.textContent = data.message || 'OpenTalk abhi maintenance me hai. Kuch der me dobara try karo.';
+      banner.textContent = data.message || 'OpenTalk is under maintenance. Try again in a short time.';
       banner.hidden = false;
       document.body.classList.add('has-maintenance');
     } else {
@@ -6306,10 +6306,10 @@ async function loadSiteStatus() {
     }
     const note = $('site-status-note');
     if (maintenance) {
-      note.textContent = 'Site abhi maintenance me hai — login ya kuch features kuch der band reh sakte hain.';
+      note.textContent = 'The site is under maintenance — login or some features may stay off for a short time.';
       note.hidden = false;
     } else if (!registrationOpen) {
-      note.textContent = 'Abhi naye account band hain. Pehle se account hai to usi email se login karo.';
+      note.textContent = 'New accounts are closed for now. If you already have an account, log in with that email.';
       note.hidden = false;
     } else note.hidden = true;
   } catch { /* site-status na mile to banner nahi, app normal chalegi */ }
@@ -6359,25 +6359,25 @@ function xhrUpload(pathName, body, onProgress) {
       let data = {};
       try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* ignore */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject(new Error(data.error || 'Upload nahi ho paya. Dobara try karo.'));
+      else reject(new Error(data.error || 'Upload failed. Try again.'));
     });
-    xhr.addEventListener('error', () => reject(new Error('Network gaya. Internet check karke retry karo.')));
-    xhr.addEventListener('abort', () => reject(new Error('Upload ruk gaya. Retry karo.')));
+    xhr.addEventListener('error', () => reject(new Error('Network lost. Check your internet and retry.')));
+    xhr.addEventListener('abort', () => reject(new Error('Upload stopped. Retry.')));
     xhr.send(JSON.stringify(body));
   });
 }
 function startUploadJob(job) {
   const box = $('upload-progress');
   const row = el('div', 'upload-job');
-  const label = el('span', 'upload-job-label', job.label || 'Upload ho raha hai…');
+  const label = el('span', 'upload-job-label', job.label || 'Uploading…');
   const barWrap = el('span', 'upload-bar');
   const fill = el('span', 'upload-bar-fill');
   barWrap.appendChild(fill);
   const pct = el('span', 'upload-job-pct', '0%');
-  const retry = el('button', 'btn primary small-btn upload-retry', 'Retry karo');
+  const retry = el('button', 'btn primary small-btn upload-retry', 'Retry');
   retry.type = 'button'; retry.hidden = true;
   const dismiss = el('button', 'icon-btn upload-dismiss');
-  dismiss.type = 'button'; dismiss.setAttribute('aria-label', 'Band karo');
+  dismiss.type = 'button'; dismiss.setAttribute('aria-label', 'Close');
   dismiss.appendChild(iconNode('close'));
   dismiss.addEventListener('click', () => { row.remove(); if (!box.childNodes.length) box.hidden = true; });
   row.append(label, barWrap, pct, retry, dismiss);
@@ -6386,27 +6386,27 @@ function startUploadJob(job) {
   const run = async () => {
     retry.hidden = true;
     row.classList.remove('failed', 'done');
-    label.textContent = job.label || 'Upload ho raha hai…';
+    label.textContent = job.label || 'Uploading…';
     fill.style.width = '2%'; pct.textContent = '0%';
     try {
       const data = await xhrUpload(job.path, job.body, (p) => {
         fill.style.width = `${Math.max(2, p)}%`;
         pct.textContent = `${p}%`;
-        if (p >= 100) label.textContent = 'Upload ho gaya, post taiyaar ho rahi hai…';
+        if (p >= 100) label.textContent = 'Uploaded. Your post is getting ready…';
       });
       fill.style.width = '100%'; pct.textContent = '100%';
       row.classList.add('done');
-      label.textContent = job.successMsg || 'Ho gaya!';
-      showToast(job.successMsg || 'Upload ho gaya.');
+      label.textContent = job.successMsg || 'Done!';
+      showToast(job.successMsg || 'Uploaded.');
       if (job.draftId) deleteDraft(job.draftId);
       if (job.onSuccess) { try { await job.onSuccess(data); } catch { /* refresh fail chup */ } }
       setTimeout(() => { row.remove(); if (!box.childNodes.length) box.hidden = true; }, 4000);
     } catch (e) {
       row.classList.add('failed');
-      label.textContent = `${job.failLabel || 'Upload fail ho gaya'} — ${e.message}`;
+      label.textContent = `${job.failLabel || 'Upload failed'} — ${e.message}`;
       pct.textContent = '';
       retry.hidden = false;
-      showToast('Upload fail ho gaya. Upar retry ka button hai.', 4500);
+      showToast('Upload failed. There is a retry button above.', 4500);
     }
   };
   retry.addEventListener('click', run);
@@ -6426,8 +6426,8 @@ function extForMedia(url, blobType) {
   return m ? m[1].toLowerCase() : 'jpg';
 }
 async function downloadMedia(url, baseName) {
-  if (!url) { showToast('Download ke liye media nahi mila.'); return; }
-  showToast('Download ho raha hai…');
+  if (!url) { showToast('No media found to download.'); return; }
+  showToast('Downloading…');
   try {
     const resp = await fetch(url);
     if (!resp.ok) throw new Error('download fail');
@@ -6440,10 +6440,10 @@ async function downloadMedia(url, baseName) {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-    showToast('Download ho gaya.');
+    showToast('Downloaded.');
   } catch {
     window.open(url, '_blank', 'noopener');
-    showToast('Seedha download nahi hua, media naye tab me khol diya — wahan se save kar lo.', 4500);
+    showToast('Direct download did not work, so the media was opened in a new tab — save it from there.', 4500);
   }
 }
 function postMediaItems(post) {
@@ -6454,41 +6454,41 @@ function postMediaItems(post) {
 
 // ---- share sheet: dost ko bhejo / link copy / WhatsApp / system share / download
 function openShareSheet(opts) {
-  openGenericSheet(opts.title || 'Share karo', (body, close) => {
+  openGenericSheet(opts.title || 'Share', (body, close) => {
     if (opts.onSendFriend) {
-      body.appendChild(el('p', 'muted small', 'Dost ko OpenTalk chat me bhejo:'));
+      body.appendChild(el('p', 'muted small', 'Send to a friend in OpenTalk chat:'));
       const row = el('div', 'share-friend-row');
       const input = document.createElement('input');
-      input.type = 'text'; input.maxLength = 20; input.placeholder = 'dost_ka_username';
-      input.setAttribute('aria-label', 'Dost ka username');
-      const send = el('button', 'btn primary small-btn', 'Bhejo'); send.type = 'button';
+      input.type = 'text'; input.maxLength = 20; input.placeholder = 'friend_username';
+      input.setAttribute('aria-label', 'Friend username');
+      const send = el('button', 'btn primary small-btn', 'Send'); send.type = 'button';
       const err = el('p', 'error');
       send.addEventListener('click', async () => {
         const username = input.value.trim().replace(/^@/, '');
-        if (!/^[a-z0-9_]{3,20}$/i.test(username)) { err.textContent = 'Sahi @username likho.'; return; }
+        if (!/^[a-z0-9_]{3,20}$/i.test(username)) { err.textContent = 'Write a correct @username.'; return; }
         send.disabled = true;
         try {
           const data = await opts.onSendFriend(username);
           close();
-          showToast((data && data.message) || `@${username} ko bhej diya.`);
+          showToast((data && data.message) || `Sent to @${username}.`);
         } catch (e) { err.textContent = e.message; send.disabled = false; }
       });
       row.append(input, send);
       body.append(row, err);
     }
     if (opts.url) {
-      body.appendChild(sheetActionBtn('WhatsApp par bhejo', 'send', () => {
-        const text = encodeURIComponent(`${opts.text || 'OpenTalk par dekho'} ${opts.url}`);
+      body.appendChild(sheetActionBtn('Send on WhatsApp', 'send', () => {
+        const text = encodeURIComponent(`${opts.text || 'View on OpenTalk'} ${opts.url}`);
         window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener');
         close();
       }));
-      body.appendChild(sheetActionBtn('Link copy karo', 'copy', async () => {
+      body.appendChild(sheetActionBtn('Copy link', 'copy', async () => {
         close();
-        try { await navigator.clipboard.writeText(opts.url); showToast('Link copy ho gaya.'); }
-        catch { prompt('Ye link copy kar lo:', opts.url); }
+        try { await navigator.clipboard.writeText(opts.url); showToast('Link copied.'); }
+        catch { prompt('Copy this link:', opts.url); }
       }));
       if (navigator.share) {
-        body.appendChild(sheetActionBtn('Aur apps me share karo', 'share', async () => {
+        body.appendChild(sheetActionBtn('Share to other apps', 'share', async () => {
           close();
           try { await navigator.share({ title: 'OpenTalk', text: opts.text || '', url: opts.url }); }
           catch { /* user ne band kiya */ }
@@ -6496,7 +6496,7 @@ function openShareSheet(opts) {
       }
     }
     if (opts.mediaUrl) {
-      body.appendChild(sheetActionBtn('Media download karo', 'download', () => {
+      body.appendChild(sheetActionBtn('Media download', 'download', () => {
         close();
         downloadMedia(opts.mediaUrl, opts.mediaName || 'media');
       }));
@@ -6529,10 +6529,10 @@ function cropDataUrl(dataUrl, ratio) {
           const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
           if (blob && blob.size <= 2 * 1024 * 1024) { resolve(await readFileAsDataUrl(blob)); return; }
         }
-        reject(new Error('Crop ki hui photo bahut badi hai.'));
+        reject(new Error('The cropped photo is too large.'));
       } catch (e) { reject(e); }
     };
-    img.onerror = () => reject(new Error('Photo crop nahi ho payi.'));
+    img.onerror = () => reject(new Error('Photo could not be cropped.'));
     img.src = dataUrl;
   });
 }
@@ -6553,8 +6553,8 @@ async function applyPostRatio(value) {
       const grid = $('post-preview-grid');
       grid.querySelectorAll('img').forEach((img, i) => { if (state.pendingPostPhotos[i]) img.src = state.pendingPostPhotos[i]; });
       $('post-compose-note').textContent = ratio
-        ? `${state.pendingPostPhotos.length} photo ${value === '1' ? '1:1' : value === '0.8' ? '4:5' : '9:16'} ratio me crop ho gayi. Caption likhkar Share karo.`
-        : `${state.pendingPostPhotos.length} photo wali post (carousel) taiyaar hai. Caption likhkar Share karo.`;
+        ? `${state.pendingPostPhotos.length} photo ${value === '1' ? '1:1' : value === '0.8' ? '4:5' : '9:16'} ratio. Write a caption and tap Share.`
+        : `${state.pendingPostPhotos.length} photo post (carousel) is ready. Write a caption and tap Share.`;
     } else if (state.pendingPostMedia && state.pendingPostMedia.kind === 'image') {
       const original = state.pendingPostMedia.originalMedia || state.pendingPostMedia.media;
       state.pendingPostMedia.originalMedia = original;
@@ -6564,8 +6564,8 @@ async function applyPostRatio(value) {
       preview.style.aspectRatio = ratio ? String(ratio) : '';
       preview.classList.toggle('preview-cropped', !!ratio);
       $('post-compose-note').textContent = ratio
-        ? `Photo ${value === '1' ? '1:1' : value === '0.8' ? '4:5' : '9:16'} ratio me crop ho gayi. Caption likhkar Share karo.`
-        : 'Photo taiyaar hai. Caption likhkar Share karo.';
+        ? `Photo ${value === '1' ? '1:1' : value === '0.8' ? '4:5' : '9:16'} ratio. Write a caption and tap Share.`
+        : 'Photo is ready. Write a caption and tap Share.';
     }
   } catch (e) { $('create-post-error').textContent = e.message; }
 }
@@ -6584,8 +6584,8 @@ async function applyStatusRatio(value) {
     preview.style.aspectRatio = ratio ? String(ratio) : '';
     preview.classList.toggle('preview-cropped', !!ratio);
     $('status-compose-note').textContent = ratio
-      ? `Photo ${value === '1' ? '1:1' : value === '0.8' ? '4:5' : '9:16'} ratio me crop ho gayi, 24 ghante ke status me lagegi.`
-      : 'Photo 24 ghante ke status me lagegi.';
+      ? `Photo ${value === '1' ? '1:1' : value === '0.8' ? '4:5' : '9:16'} ratio and will be added to your 24-hour status.`
+      : 'Photo will be added to your 24-hour status.';
   } catch (e) { $('status-compose-note').textContent = e.message; }
 }
 document.querySelectorAll('[data-post-ratio]').forEach((b) => {
@@ -6705,7 +6705,7 @@ function saveDraft(kind, data) {
   const list = loadDrafts().filter((d) => d.id !== draft.id);
   list.unshift(draft);
   if (!persistDrafts(list.slice(0, 12))) {
-    showToast('Draft save nahi hua — browser ki jagah bhari hai. Purane draft hatao.', 4500);
+    showToast('Draft could not be saved — browser storage is full. Delete old drafts.', 4500);
     return null;
   }
   return draft;
@@ -6729,17 +6729,17 @@ function draftRow(d, onContinue) {
     row.appendChild(icon);
   }
   const main = el('div', 'draft-main');
-  main.appendChild(el('span', 'draft-caption', d.caption || '(bina caption)'));
+  main.appendChild(el('span', 'draft-caption', d.caption || '(no caption)'));
   const when = new Date(d.updatedAt).toLocaleString('hi-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
   main.appendChild(el('span', 'draft-meta',
-    `${when} · ${fmtBytes(draftSize(d))}${d.mediaOmitted ? ' · media bada tha, draft me nahi rakha — dobara chuno' : ''}`));
+    `${when} · ${fmtBytes(draftSize(d))}${d.mediaOmitted ? ' · media was large, so it was not kept in the draft — choose it again' : ''}`));
   row.appendChild(main);
-  const cont = el('button', 'btn primary small-btn', 'Pura karo'); cont.type = 'button';
+  const cont = el('button', 'btn primary small-btn', 'Complete'); cont.type = 'button';
   cont.addEventListener('click', () => onContinue(d));
   const del = el('button', 'icon-btn draft-del'); del.type = 'button';
-  del.setAttribute('aria-label', 'Draft hatao'); del.title = 'Draft hatao';
+  del.setAttribute('aria-label', 'Delete draft'); del.title = 'Delete draft';
   del.appendChild(iconNode('trash'));
-  del.addEventListener('click', () => { deleteDraft(d.id); showToast('Draft hata diya.'); });
+  del.addEventListener('click', () => { deleteDraft(d.id); showToast('Draft deleted.'); });
   row.append(cont, del);
   return row;
 }
@@ -6749,10 +6749,10 @@ function renderDraftsInto(box, kind, onContinue) {
   box.textContent = '';
   if (!drafts.length) { box.hidden = true; return; }
   box.hidden = false;
-  box.appendChild(el('p', 'drafts-title', `Draft (${drafts.length}) — isi browser me save hai`));
+  box.appendChild(el('p', 'drafts-title', `Drafts (${drafts.length}) — saved in this browser`));
   for (const d of drafts) box.appendChild(draftRow(d, onContinue));
   box.appendChild(el('p', 'muted small drafts-note',
-    'Draft sirf isi phone/browser me rehta hai. Bada video/photo draft me nahi rakha jata, sirf caption bachta hai.'));
+    'Drafts stay only on this phone/browser. A large video/photo is not kept in a draft, only the caption is kept.'));
 }
 function renderPostDrafts() {
   renderDraftsInto($('post-drafts'), 'post', continuePostDraft);
@@ -6795,7 +6795,7 @@ function currentPostDraftData() {
 function savePostDraft(announce) {
   const data = currentPostDraftData();
   if (!data.caption && !data.media && !data.mediaArray) {
-    if (announce) $('create-post-error').textContent = 'Draft ke liye pehle photo/video chuno ya caption likho.';
+    if (announce) $('create-post-error').textContent = 'First choose a photo/video or write a caption for the draft.';
     return null;
   }
   const draft = saveDraft('post', data);
@@ -6803,8 +6803,8 @@ function savePostDraft(announce) {
     state.currentPostDraftId = draft.id;
     if (announce) {
       showToast(draft.mediaOmitted
-        ? 'Draft save ho gaya (media bada tha, sirf caption rakha — media dobara chunna hoga).'
-        : `Draft save ho gaya (${fmtBytes(draftSize(draft))}).`);
+        ? 'Draft saved (media was large, only the caption was kept — you will need to choose the media again).'
+        : `Draft saved (${fmtBytes(draftSize(draft))}).`);
     }
     renderPostDrafts();
   }
@@ -6829,22 +6829,22 @@ async function continuePostDraft(d) {
     });
     grid.hidden = false;
     $('post-ratio-row').hidden = false;
-    $('post-compose-note').textContent = 'Draft khul gaya. Caption check karke Share karo.';
+    $('post-compose-note').textContent = 'Draft opened. Check the caption and tap Share.';
   } else if (d.media && d.mediaKind === 'image') {
     state.pendingPostMedia = { media: d.media, originalMedia: d.media, kind: 'image' };
     $('post-preview-img').src = d.media;
     $('post-preview-img').hidden = false;
     $('post-ratio-row').hidden = false;
-    $('post-compose-note').textContent = 'Draft khul gaya. Caption check karke Share karo.';
+    $('post-compose-note').textContent = 'Draft opened. Check the caption and tap Share.';
   } else if (d.media && d.mediaKind === 'video') {
     state.pendingPostMedia = { media: d.media, kind: 'video', durationSeconds: d.durationSeconds || undefined };
     $('post-preview-video').src = d.media;
     $('post-preview-video').hidden = false;
-    $('post-compose-note').textContent = 'Draft khul gaya. Caption check karke Share karo.';
+    $('post-compose-note').textContent = 'Draft opened. Check the caption and tap Share.';
   } else {
     $('post-compose-note').textContent = d.mediaOmitted
-      ? 'Draft ka caption aa gaya. Media bada tha isliye draft me nahi tha — photo/video dobara chuno.'
-      : 'Draft khul gaya. Photo/video chuno ya text post Share karo.';
+      ? 'Draft caption loaded. The media was large, so it was not in the draft — choose the photo/video again.'
+      : 'Draft opened. Choose a photo/video or share a text post.';
   }
   if (d.ratio && d.ratio !== 'original') await applyPostRatio(d.ratio);
   $('post-caption').focus();
@@ -6857,7 +6857,7 @@ function saveStatusDraft(announce) {
   const pending = state.pendingStatusMedia;
   const caption = $('status-caption').value.trim();
   if (!pending && !caption) {
-    if (announce) $('status-compose-note').textContent = 'Draft ke liye pehle photo/video ya caption chahiye.';
+    if (announce) $('status-compose-note').textContent = 'A draft needs a photo/video or a caption first.';
     return null;
   }
   const draft = saveDraft('status', {
@@ -6872,8 +6872,8 @@ function saveStatusDraft(announce) {
     state.currentStatusDraftId = draft.id;
     if (announce) {
       showToast(draft.mediaOmitted
-        ? 'Status draft save ho gaya (media bada tha, sirf caption rakha).'
-        : `Status draft save ho gaya (${fmtBytes(draftSize(draft))}).`);
+        ? 'Status draft saved (media was large, only the caption was kept).'
+        : `Status draft saved (${fmtBytes(draftSize(draft))}).`);
     }
     renderStatusDrafts();
   }
@@ -6891,15 +6891,15 @@ async function continueStatusDraft(d) {
     $('status-media-preview-img').src = d.media;
     $('status-media-preview-img').hidden = false;
     $('status-ratio-row').hidden = false;
-    $('status-compose-note').textContent = 'Draft khul gaya. Caption check karke Share karo.';
+    $('status-compose-note').textContent = 'Draft opened. Check the caption and tap Share.';
   } else if (d.media && d.mediaKind === 'video') {
     state.pendingStatusMedia = { kind: 'video', media: d.media, previewUrl: null, durationSeconds: d.durationSeconds || null };
     const video = $('status-media-preview-video');
     video.src = d.media;
     video.hidden = false;
-    $('status-compose-note').textContent = 'Draft khul gaya. Caption check karke Share karo.';
+    $('status-compose-note').textContent = 'Draft opened. Check the caption and tap Share.';
   } else {
-    $('status-compose-note').textContent = 'Draft ka caption aa gaya. Photo/video dobara chuno, phir Share karo.';
+    $('status-compose-note').textContent = 'Draft caption loaded. Choose the photo/video again, then tap Share.';
   }
   if (d.ratio && d.ratio !== 'original') await applyStatusRatio(d.ratio);
   $('status-caption').focus();
@@ -6923,8 +6923,8 @@ $('btn-status-share').addEventListener('click', () => {
   if (!item) return;
   pauseStatusForSticker();
   openShareSheet({
-    title: 'Status share karo',
-    text: `@${item.username || ''} ka OpenTalk status${item.caption || item.body ? `: ${item.caption || item.body}` : ''}`,
+    title: 'Share status',
+    text: `@${item.username || ''} OpenTalk status${item.caption || item.body ? `: ${item.caption || item.body}` : ''}`,
     url: item.username ? profileLink(item.username) : location.origin,
     mediaUrl: item.mediaUrl || null,
     mediaName: `status-${item.username || 'user'}-${item.id}`,
@@ -6932,13 +6932,13 @@ $('btn-status-share').addEventListener('click', () => {
 });
 
 
-// ---- Mere effects (You tab): owner ke diye hue (granted) me se chuno
+// ---- My effects (You tab): owner ke diye hue (granted) me se chuno
 state.effectTemplates = null;
 state.effectTemplatesPromise = null;
 state.myEffectsSignature = '';
 const EFFECT_CATEGORIES = [
   ['frame', 'frames', 'Avatar frame'],
-  ['name', 'nameEffects', 'Naam rang'],
+  ['name', 'nameEffects', 'Name colour'],
   ['bg', 'backgrounds', 'Profile background'],
   ['badgeAnim', 'badgeAnims', 'Badge animation'],
 ];
@@ -6996,7 +6996,7 @@ async function renderMyEffects(force = false) {
 
   if (!templates) {
     box.appendChild(el('p', 'muted small',
-      'Effects ki list abhi nahi aayi. Internet check karke You tab dobara kholo.'));
+      'The effects list has not loaded yet. Check your internet and open the You tab again.'));
     return;
   }
   const grantedByCategory = {};
@@ -7013,11 +7013,11 @@ async function renderMyEffects(force = false) {
   }
   if (!grantedCount) {
     box.appendChild(el('p', 'muted small', state.me.isAdmin
-      ? 'Abhi tumhe koi effect grant nahi hai. Admin Panel ke Special Effects tab se khud ko effect lagao aur grant karo, phir yahan se chun sakoge.'
-      : 'Abhi owner ne tumhe koi special effect nahi diya hai. Jab owner effect dega, yahan se avatar frame, naam rang, profile background aur badge animation chun sakoge.'));
+      ? 'You do not have any effect yet. Give yourself an effect from the Special Effects tab in the Admin Panel, then choose it here.'
+      : 'The owner has not given you any special effect yet. When the owner gives you an effect, you can choose an avatar frame, name colour, profile background and badge animation here.'));
     return;
   }
-  box.appendChild(el('p', 'muted small', 'Owner ke diye hue effects me se chuno. "Koi nahi" chunne se wo effect hat jayega.'));
+  box.appendChild(el('p', 'muted small', 'Choose from effects given by the owner. Choosing "None" will remove that effect.'));
   const grid = el('div', 'my-effects-grid');
   const selects = {};
   for (const [key, , label] of EFFECT_CATEGORIES) {
@@ -7025,7 +7025,7 @@ async function renderMyEffects(force = false) {
     const select = document.createElement('select');
     select.setAttribute('aria-label', label);
     const noneOpt = document.createElement('option');
-    noneOpt.value = 'none'; noneOpt.textContent = 'Koi nahi';
+    noneOpt.value = 'none'; noneOpt.textContent = 'None';
     select.appendChild(noneOpt);
     for (const t of grantedByCategory[key]) {
       const opt = document.createElement('option');
@@ -7047,13 +7047,13 @@ async function renderMyEffects(force = false) {
   box.appendChild(grid);
   const msg = el('p', 'muted small');
   msg.setAttribute('role', 'status');
-  const save = el('button', 'btn primary block', 'Effects save karo');
+  const save = el('button', 'btn primary block', 'Save effects');
   save.type = 'button'; save.id = 'btn-save-my-effects';
   save.addEventListener('click', async () => {
     const fx = {};
     for (const [k] of EFFECT_CATEGORIES) fx[k] = selects[k].value;
     save.disabled = true;
-    save.textContent = 'Save ho raha hai…';
+    save.textContent = 'Saving…';
     try {
       const data = await api('/api/me/effects', { method: 'PATCH', body: fx });
       if (data.user) state.me = { ...state.me, ...data.user };
@@ -7061,12 +7061,12 @@ async function renderMyEffects(force = false) {
       else state.me.effects = fx;
       state.myEffectsSignature = '';
       renderYou();
-      showToast(data.message || 'Effects lag gaye.');
+      showToast(data.message || 'Effects applied.');
     } catch (e) {
       msg.textContent = e.message;
     } finally {
       save.disabled = false;
-      save.textContent = 'Effects save karo';
+      save.textContent = 'Save effects';
     }
   });
   box.append(save, msg);
@@ -7074,7 +7074,7 @@ async function renderMyEffects(force = false) {
 
 
 // ---------------------------------------------------------------- LifeVerse
-// AI citizens ki duniya: har citizen par "AI Citizen / Bot" nishan saaf
+// The world of AI citizens: har citizen par "AI Citizen / Bot" nishan saaf
 // dikhta hai. Citizen follow/chat ho sakta hai, jawab AI likh kar aata hai.
 function citizenPill() {
   return el('span', 'citizen-pill', '🤖 AI Citizen');
@@ -7094,7 +7094,7 @@ function citizenCardNode(citizen) {
   card.appendChild(meta);
   if (citizen.interests && citizen.interests.length) {
     card.appendChild(el('span', 'citizen-interests muted small',
-      `Pasand: ${citizen.interests.join(', ')}`));
+      `Interests: ${citizen.interests.join(', ')}`));
   }
   card.addEventListener('click', () => openCitizen(citizen.username));
   return card;
@@ -7106,7 +7106,7 @@ async function loadLifeVerse() {
   try {
     const data = await api('/api/lifeverse');
     $('lifeverse-stats').textContent =
-      `${data.stats.citizens} AI Citizens · ${data.stats.communities} mohalle · ${data.stats.friendships} AI dostiyan`;
+      `${data.stats.citizens} AI Citizens · ${data.stats.communities} neighbourhoods · ${data.stats.friendships} AI friendships`;
     communitiesBox.textContent = '';
     for (const community of data.communities) {
       const chip = el('button', 'lifeverse-community-chip');
@@ -7123,7 +7123,7 @@ async function loadLifeVerse() {
     citizensBox.textContent = '';
     for (const citizen of data.citizens) citizensBox.appendChild(citizenCardNode(citizen));
     $('lifeverse-empty').hidden = data.citizens.length > 0;
-    if (!data.citizens.length) $('lifeverse-empty').textContent = 'Abhi koi AI Citizen nahi hai.';
+    if (!data.citizens.length) $('lifeverse-empty').textContent = 'No AI Citizens yet.';
   } catch (e) {
     $('lifeverse-empty').hidden = false;
     $('lifeverse-empty').textContent = e.message;
@@ -7143,7 +7143,7 @@ async function openCitizen(username) {
   screen.hidden = false;
   $('lifeverse-head-name').textContent = '🌍 LifeVerse';
   body.textContent = '';
-  body.appendChild(el('p', 'empty muted', 'Citizen load ho raha hai…'));
+  body.appendChild(el('p', 'empty muted', 'Loading citizen…'));
   try {
     const data = await api(`/api/lifeverse/citizens/${encodeURIComponent(username)}`);
     const citizen = data.citizen;
@@ -7158,13 +7158,13 @@ async function openCitizen(username) {
     headText.appendChild(el('p', 'muted small', `@${citizen.username}`));
     headText.appendChild(citizenPill());
     headText.appendChild(el('p', 'muted small',
-      `${citizen.moodEmoji} Mood: ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.followersCount} followers · ${citizen.friendsCount} AI dost`));
+      `${citizen.moodEmoji} Mood: ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.followersCount} followers · ${citizen.friendsCount} AI friends`));
     head.appendChild(headText);
     body.appendChild(head);
     const actions = el('div', 'profile-actions');
     actions.appendChild(followButton(
       { username: citizen.username, isFollowing: citizen.isFollowing }, () => loadLifeVerse()));
-    const chatBtn = el('button', 'btn primary small-btn', 'Chat karo');
+    const chatBtn = el('button', 'btn primary small-btn', 'Chat');
     chatBtn.type = 'button';
     chatBtn.addEventListener('click', async () => {
       chatBtn.disabled = true;
@@ -7180,14 +7180,14 @@ async function openCitizen(username) {
       finally { chatBtn.disabled = false; }
     });
     actions.appendChild(chatBtn);
-    const profileBtn = el('button', 'btn ghost small-btn', 'Profile dekho');
+    const profileBtn = el('button', 'btn ghost small-btn', 'View profile');
     profileBtn.type = 'button';
     profileBtn.addEventListener('click', () => { screen.hidden = true; openProfile(citizen.username); });
     actions.appendChild(profileBtn);
     body.appendChild(actions);
     if (citizen.story) {
       const story = el('section', 'lifeverse-section');
-      story.appendChild(el('h4', '', 'Meri kahani'));
+      story.appendChild(el('h4', '', 'My story'));
       story.appendChild(el('p', '', citizen.story));
       body.appendChild(story);
     }
@@ -7198,14 +7198,14 @@ async function openCitizen(username) {
       body.appendChild(pers);
     }
     if (citizen.traits && citizen.traits.length) {
-      body.appendChild(lifeVerseChips('Swabhaav', citizen.traits));
+      body.appendChild(lifeVerseChips('Personality', citizen.traits));
     }
     if (citizen.interests && citizen.interests.length) {
-      body.appendChild(lifeVerseChips('Pasand', citizen.interests));
+      body.appendChild(lifeVerseChips('Interests', citizen.interests));
     }
     if (citizen.communities && citizen.communities.length) {
       const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', 'Mere mohalle'));
+      sec.appendChild(el('h4', '', 'My neighbourhoods'));
       const row = el('div', 'lifeverse-chip-row');
       for (const community of citizen.communities) {
         const chip = el('button', 'lifeverse-chip lifeverse-chip-btn',
@@ -7219,7 +7219,7 @@ async function openCitizen(username) {
     }
     if (citizen.friends && citizen.friends.length) {
       const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', 'AI dost'));
+      sec.appendChild(el('h4', '', 'AI friends'));
       const grid = el('div', 'lifeverse-citizens');
       for (const friend of citizen.friends) grid.appendChild(citizenCardNode(friend));
       sec.appendChild(grid);
@@ -7237,11 +7237,11 @@ async function openCitizen(username) {
       body.appendChild(sec);
     }
     const postsSec = el('section', 'lifeverse-section');
-    postsSec.appendChild(el('h4', '', 'Citizen ki post'));
+    postsSec.appendChild(el('h4', '', 'Citizen post'));
     if (citizen.posts && citizen.posts.length) {
       for (const post of citizen.posts) postsSec.appendChild(postCard(post));
     } else {
-      postsSec.appendChild(el('p', 'muted small', 'Abhi koi post nahi hai.'));
+      postsSec.appendChild(el('p', 'muted small', 'No posts yet.'));
     }
     body.appendChild(postsSec);
     body.appendChild(el('p', 'muted small lifeverse-tagline-foot',
@@ -7256,14 +7256,14 @@ async function openLifeVerseCommunity(id) {
   const body = $('lifeverse-body');
   screen.hidden = false;
   body.textContent = '';
-  body.appendChild(el('p', 'empty muted', 'Mohalla load ho raha hai…'));
+  body.appendChild(el('p', 'empty muted', 'Loading neighbourhood…'));
   try {
     const data = await api(`/api/lifeverse/communities/${id}`);
     const community = data.community;
     $('lifeverse-head-name').textContent = `${community.emoji} ${community.name}`;
     body.textContent = '';
     const hero = el('section', 'lifeverse-hero');
-    hero.appendChild(el('p', 'lifeverse-kicker', `${community.emoji} LifeVerse mohalla`));
+    hero.appendChild(el('p', 'lifeverse-kicker', `${community.emoji} LifeVerse neighbourhood`));
     hero.appendChild(el('h3', 'lifeverse-title', community.name));
     if (community.description) hero.appendChild(el('p', 'muted small', community.description));
     hero.appendChild(el('p', 'muted small',
@@ -7273,9 +7273,9 @@ async function openLifeVerseCommunity(id) {
     const input = el('textarea', 'channel-post-input');
     input.maxLength = 2200;
     input.rows = 3;
-    input.placeholder = `${community.name} me apni post likho…`;
+    input.placeholder = `Write your post in ${community.name}…`;
     const btns = el('div', 'channel-post-btns');
-    const postBtn = el('button', 'btn primary small-btn', 'Post karo');
+    const postBtn = el('button', 'btn primary small-btn', 'Post');
     postBtn.type = 'button';
     postBtn.addEventListener('click', async () => {
       const caption = input.value.trim();
@@ -7294,18 +7294,18 @@ async function openLifeVerseCommunity(id) {
     body.appendChild(form);
     if (data.citizens && data.citizens.length) {
       const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', 'Yahan ke AI Citizens'));
+      sec.appendChild(el('h4', '', 'AI Citizens here'));
       const grid = el('div', 'lifeverse-citizens');
       for (const citizen of data.citizens) grid.appendChild(citizenCardNode(citizen));
       sec.appendChild(grid);
       body.appendChild(sec);
     }
     const postsSec = el('section', 'lifeverse-section');
-    postsSec.appendChild(el('h4', '', 'Mohalle ki post'));
+    postsSec.appendChild(el('h4', '', 'Neighbourhood post'));
     if (data.posts && data.posts.length) {
       for (const post of data.posts) postsSec.appendChild(postCard(post));
     } else {
-      postsSec.appendChild(el('p', 'muted small', 'Abhi is mohalle me koi post nahi hai. Pehli post tum karo!'));
+      postsSec.appendChild(el('p', 'muted small', 'No posts in this neighbourhood yet. Make the first post!'));
     }
     body.appendChild(postsSec);
   } catch (e) {

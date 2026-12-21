@@ -1,22 +1,22 @@
 <!DOCTYPE html>
-<html lang="hi">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OpenTalk — Email se login, bina SIM ke chat</title>
-<meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
+<title>OpenTalk — Log in with email, chat without a SIM</title>
+<meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222p">
+<link rel="stylesheet" href="/style.css?v=20261222q">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
 <div id="upload-progress" class="upload-progress" hidden aria-live="polite"></div>
 <div id="app-toast" class="app-toast" hidden role="status"></div>
-<div id="splash" class="splash" aria-label="OpenTalk khul raha hai">
+<div id="splash" class="splash" aria-label="OpenTalk is opening">
   <div class="splash-inner">
     <div class="logo-plate splash-logo"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
     <p class="splash-name">OpenTalk</p>
-    <p class="splash-tagline">Bina SIM. Bina number.</p>
+    <p class="splash-tagline">No SIM. No number.</p>
     <div class="splash-spinner" aria-hidden="true"></div>
   </div>
 </div>
@@ -26,31 +26,31 @@
   <div class="card">
     <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
     <h1 class="brand">OpenTalk</h1>
-    <p class="muted">Email se login karo. SIM ya number ki zaroorat nahi, pehchan tumhara @username hoga.</p>
+    <p class="muted">Log in with email. No SIM or number needed. Your @username is your identity.</p>
     <button id="btn-google-login" class="btn google-btn" type="button">
       <svg class="google-g" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>
       Continue with Google
     </button>
-    <p class="small muted google-note">Apne Gmail account se login karo. Password Google par hi rahega, OpenTalk use kabhi nahi dekhta.</p>
-    <div class="login-divider" aria-hidden="true"><span>ya email code se</span></div>
+    <p class="small muted google-note">Log in with your Gmail account. Your password stays with Google. OpenTalk never sees it.</p>
+    <div class="login-divider" aria-hidden="true"><span>or with an email code</span></div>
     <div id="login-step-email">
-      <label for="login-email">Tumhara email</label>
-      <input id="login-email" type="email" autocomplete="email" placeholder="naam@example.com">
-      <button id="btn-send-code" class="btn primary">Code bhejo</button>
-      <button id="btn-guest-shorts" class="btn ghost" type="button">Bina login Shorts dekho</button>
-      <p class="small muted guest-note">Bina login sirf YouTube Shorts aur Instagram reel dekh sakte ho. Like, comment, chat ya post ke liye login lagega.</p>
+      <label for="login-email">Your email</label>
+      <input id="login-email" type="email" autocomplete="email" placeholder="name@example.com">
+      <button id="btn-send-code" class="btn primary">Send code</button>
+      <button id="btn-guest-shorts" class="btn ghost" type="button">Watch Shorts without logging in</button>
+      <p class="small muted guest-note">Without logging in, you can only watch YouTube Shorts and Instagram reels. Log in to like, comment, chat or post.</p>
     </div>
     <div id="login-step-code" hidden>
       <p class="muted" id="code-sent-msg"></p>
       <label for="login-code">6-digit code</label>
       <input id="login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
-      <button id="btn-verify-code" class="btn primary">Login karo</button>
-      <button id="btn-resend-code" class="btn ghost">Code dobara bhejo</button>
-      <button id="btn-change-email" class="btn ghost">Email badlo</button>
+      <button id="btn-verify-code" class="btn primary">Log in</button>
+      <button id="btn-resend-code" class="btn ghost">Send code again</button>
+      <button id="btn-change-email" class="btn ghost">Change email</button>
     </div>
     <p id="site-status-note" class="site-status-note" hidden></p>
     <p id="login-error" class="error" role="alert"></p>
-    <p class="small muted">Login karke tum <a href="/terms">Terms</a> aur <a href="/privacy">Privacy Policy</a> se sahmat hote ho.</p>
+    <p class="small muted">By logging in, you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
   </div>
 </section>
 
@@ -58,15 +58,15 @@
 <section id="view-profile" class="view center-view" hidden>
   <div class="card">
     <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
-    <h1 class="brand">Apni pehchan banao</h1>
-    <p class="muted">Dost tumhe tumhare @username se dhundhenge. Number kahin nahi dikhega.</p>
-    <label for="profile-name">Naam</label>
-    <input id="profile-name" type="text" maxlength="50" placeholder="Tumhara naam">
+    <h1 class="brand">Create your profile</h1>
+    <p class="muted">Friends will find you by your @username. Your number is never shown.</p>
+    <label for="profile-name">Name</label>
+    <input id="profile-name" type="text" maxlength="50" placeholder="Your name">
     <label for="profile-username">@username</label>
     <input id="profile-username" type="text" maxlength="20" placeholder="rao_kumar">
-    <label for="profile-about">About (chaaho to)</label>
-    <input id="profile-about" type="text" maxlength="140" placeholder="Namaste! Main OpenTalk par hu.">
-    <button id="btn-save-profile" class="btn primary">Shuru karo</button>
+    <label for="profile-about">About (optional)</label>
+    <input id="profile-about" type="text" maxlength="140" placeholder="Hi! I am on OpenTalk.">
+    <button id="btn-save-profile" class="btn primary">Get started</button>
     <p id="profile-error" class="error" role="alert"></p>
   </div>
 </section>
@@ -78,7 +78,7 @@
       <header class="app-header">
         <span class="app-title">OpenTalk</span>
         <div class="header-actions">
-          <button id="btn-header-create" class="icon-btn" aria-label="Nayi post banao" title="Nayi post"><span class="icon" data-icon="plus"></span></button>
+          <button id="btn-header-create" class="icon-btn" aria-label="Create a new post" title="New post"><span class="icon" data-icon="plus"></span></button>
           <button id="btn-notifications" class="icon-btn bell-btn" aria-label="Activity"><span class="icon" data-icon="heart"></span><span id="notif-badge" class="notif-badge" hidden></span></button>
           <button id="btn-header-dm" class="icon-btn" aria-label="Messages" title="Messages"><span class="icon" data-icon="send"></span></button>
           <button id="btn-calls-history" class="icon-btn" aria-label="Call history" title="Calls"><span class="icon" data-icon="phone"></span></button>
@@ -97,12 +97,12 @@
           <strong id="announcement-title"></strong>
           <span id="announcement-body"></span>
         </div>
-        <button id="btn-dismiss-announcement" class="icon-btn announcement-close" aria-label="Announcement band karo"><span class="icon" data-icon="close"></span></button>
+        <button id="btn-dismiss-announcement" class="icon-btn announcement-close" aria-label="Close announcement"><span class="icon" data-icon="close"></span></button>
       </div>
 
       <div class="search-wrap">
         <span class="icon search-icon" data-icon="search" aria-hidden="true"></span>
-        <input id="search-input" type="search" placeholder="Search karo ya @username likho">
+        <input id="search-input" type="search" placeholder="Search or type a @username">
       </div>
       <div id="search-results" hidden></div>
 
@@ -112,26 +112,26 @@
           <div id="chat-list"></div>
           <div id="chats-empty" class="empty" hidden>
             <div class="logo-plate small"><img src="/logo.png" alt="" class="logo-img"></div>
-            <p><strong>Abhi koi chat nahi hai</strong></p>
-            <p class="muted">Neeche wale neele button se dost ka @username daalkar pehli chat shuru karo.</p>
+            <p><strong>No chats yet</strong></p>
+            <p class="muted">Tap the blue button below, enter a friend @username, and start your first chat.</p>
           </div>
         </div>
 
         <div id="pane-updates" class="pane" hidden>
-          <div id="pull-refresh" class="pull-refresh" hidden>Neeche kheecho, refresh hoga…</div>
+          <div id="pull-refresh" class="pull-refresh" hidden>Pull down to refresh…</div>
           <div class="status-rings" aria-label="Status">
             <button id="my-status-row" class="ring-item" type="button">
               <span class="status-avatar-wrap" id="my-status-avatar-wrap">
                 <span class="avatar status-avatar" id="my-status-avatar">?</span>
                 <span class="status-plus-badge" aria-hidden="true">+</span>
               </span>
-              <span class="ring-label">Mera status</span>
-              <span class="ring-sub" id="my-status-sub">Status lagao</span>
+              <span class="ring-label">My status</span>
+              <span class="ring-sub" id="my-status-sub">Add status</span>
             </button>
             <div id="status-list" class="status-rings-others"></div>
           </div>
-          <p id="status-empty" class="muted small feed-note" hidden>Abhi koi status nahi hai. Pehla status tum lagao!</p>
-          <div class="status-add-actions" aria-label="Status lagao">
+          <p id="status-empty" class="muted small feed-note" hidden>No status yet. Add the first one!</p>
+          <div class="status-add-actions" aria-label="Add status">
             <button id="btn-add-status-text" class="status-add-btn" type="button"><span class="icon" data-icon="chat"></span>Status text</button>
             <button id="btn-add-status-photo" class="status-add-btn" type="button"><span class="icon" data-icon="image"></span>Status photo</button>
             <button id="btn-add-status-video" class="status-add-btn" type="button"><span class="icon" data-icon="video"></span>Status video</button>
@@ -139,62 +139,62 @@
           <input id="status-photo-file" type="file" accept="image/*" hidden>
           <input id="status-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden>
           <div id="status-media-compose" class="status-media-compose" hidden>
-            <img id="status-media-preview-img" alt="Chuni hui status photo" hidden>
+            <img id="status-media-preview-img" alt="Selected status photo" hidden>
             <video id="status-media-preview-video" controls playsinline hidden></video>
-            <div id="status-ratio-row" class="ratio-row" hidden aria-label="Photo ka ratio chuno">
+            <div id="status-ratio-row" class="ratio-row" hidden aria-label="Choose photo ratio">
               <span class="ratio-label">Ratio</span>
               <button class="ratio-btn active" type="button" data-status-ratio="original">Original</button>
               <button class="ratio-btn" type="button" data-status-ratio="1">1:1</button>
               <button class="ratio-btn" type="button" data-status-ratio="0.8">4:5</button>
               <button class="ratio-btn" type="button" data-status-ratio="0.5625">9:16</button>
             </div>
-            <input id="status-caption" type="text" maxlength="280" placeholder="Caption likho… #opentalk @dost">
+            <input id="status-caption" type="text" maxlength="280" placeholder="Write a caption… #opentalk @friend">
             <div id="status-caption-tools" class="caption-tools"></div>
             <div class="status-options" data-status-options="media"></div>
             <p id="status-compose-note" class="muted small"></p>
             <div class="status-compose-actions">
               <button id="btn-cancel-status-media" class="btn ghost small-btn" type="button">Cancel</button>
-              <button id="btn-draft-status-media" class="btn ghost small-btn" type="button">Draft save karo</button>
-              <button id="btn-post-status-media" class="btn primary small-btn" type="button">Share karo</button>
+              <button id="btn-draft-status-media" class="btn ghost small-btn" type="button">Save draft</button>
+              <button id="btn-post-status-media" class="btn primary small-btn" type="button">Share</button>
             </div>
           </div>
           <div class="create-post-bar">
-            <button id="btn-create-post" class="btn primary create-post-btn" type="button"><span class="icon" data-icon="plus"></span>Nayi post banao</button>
+            <button id="btn-create-post" class="btn primary create-post-btn" type="button"><span class="icon" data-icon="plus"></span>Create a new post</button>
           </div>
-          <div class="feed-chips" role="tablist" aria-label="Feed ya Explore">
+          <div class="feed-chips" role="tablist" aria-label="Feed or Explore">
             <button id="chip-feed" class="feed-chip active" type="button">Feed</button>
             <button id="chip-explore" class="feed-chip" type="button">Explore</button>
           </div>
           <div id="explore-search-wrap" class="explore-search" hidden>
-            <input id="explore-search" type="search" placeholder="Post ya log dhundho…">
+            <input id="explore-search" type="search" placeholder="Search posts or people…">
           </div>
           <div id="feed-list" class="feed-list"></div>
           <div id="feed-empty" class="empty" hidden>
-            <p><strong>Abhi koi post nahi hai</strong></p>
-            <p class="muted">Pehli post tum banao, ya Explore me sabki post dekho.</p>
+            <p><strong>No posts yet</strong></p>
+            <p class="muted">Create the first post, or see posts from everyone in Explore.</p>
           </div>
-          <button id="btn-feed-more" class="btn ghost block" type="button" hidden>Aur post dikhao</button>
+          <button id="btn-feed-more" class="btn ghost block" type="button" hidden>Show more posts</button>
         </div>
 
         <div id="pane-reels" class="pane pane-reels" hidden>
           <div class="reels-topbar">
-            <div class="reels-switch" role="tablist" aria-label="YouTube ya Instagram">
+            <div class="reels-switch" role="tablist" aria-label="YouTube or Instagram">
               <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube</button>
               <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
             </div>
             <span class="reels-topbar-spacer"></span>
-            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="YouTube khojo"><span class="icon" data-icon="search"></span></button>
-            <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Login karo</button>
+            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Search YouTube"><span class="icon" data-icon="search"></span></button>
+            <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Log in</button>
           </div>
           <div id="shorts-search-bar" class="shorts-search-bar" hidden>
             <form id="shorts-search-form" class="shorts-search-form">
-              <input id="shorts-search-input" type="search" maxlength="80" placeholder="YouTube khojo — title, channel ya category" aria-label="YouTube khojo" autocomplete="off">
-              <button id="btn-shorts-search-clear" class="shorts-search-clear" type="button" aria-label="Search saaf karo" hidden>✕</button>
-              <button class="shorts-search-go" type="submit">Khojo</button>
+              <input id="shorts-search-input" type="search" maxlength="80" placeholder="Search YouTube — title, channel or category" aria-label="Search YouTube" autocomplete="off">
+              <button id="btn-shorts-search-clear" class="shorts-search-clear" type="button" aria-label="Clear search" hidden>✕</button>
+              <button class="shorts-search-go" type="submit">Search</button>
             </form>
             <div id="shorts-search-suggestions" class="shorts-search-suggestions"></div>
           </div>
-          <div id="yt-subnav" class="yt-subnav" role="tablist" aria-label="YouTube hisse">
+          <div id="yt-subnav" class="yt-subnav" role="tablist" aria-label="YouTube sections">
             <button id="yt-view-home" class="yt-subnav-btn active" type="button" role="tab" aria-selected="true">🏠 Home</button>
             <button id="yt-view-shorts" class="yt-subnav-btn" type="button" role="tab" aria-selected="false">📱 Shorts</button>
           </div>
@@ -202,58 +202,58 @@
           <div id="reel-feed" class="reel-feed" hidden></div>
           <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed"></div>
           <div id="yt-shorts-empty" class="reels-empty" hidden>
-            <p><strong id="yt-shorts-empty-title">Abhi koi YouTube Short nahi hai</strong></p>
-            <p class="muted" id="yt-shorts-empty-text">Taaza Shorts khud aate rahenge, yahan official YouTube player me chalenge.</p>
+            <p><strong id="yt-shorts-empty-title">No YouTube Shorts yet</strong></p>
+            <p class="muted" id="yt-shorts-empty-text">New Shorts will keep coming here and play in the official YouTube player.</p>
             <div id="yt-shorts-empty-suggestions" class="shorts-search-suggestions"></div>
           </div>
           <div id="ig-feed" class="reel-feed ig-feed" hidden></div>
           <div id="ig-empty" class="reels-empty" hidden>
-            <p><strong>Abhi koi Instagram reel nahi hai</strong></p>
-            <p class="muted">Instagram reel automatic nahi aati; owner admin panel se jodega, phir yahan official Instagram embed me dikhengi.</p>
+            <p><strong>No Instagram reels yet</strong></p>
+            <p class="muted">Instagram reels do not come automatically. The owner adds them from the admin panel, then they show here in the official Instagram embed.</p>
           </div>
         </div>
 
         <div id="pane-communities" class="pane" hidden>
           <section class="lifeverse-hero" aria-label="LifeVerse">
             <p class="lifeverse-kicker">🌍 LifeVerse</p>
-            <h3 class="lifeverse-title">AI citizens ki duniya</h3>
+            <h3 class="lifeverse-title">The world of AI citizens</h3>
             <p class="lifeverse-tagline">Two Worlds. One Social Network.</p>
-            <p class="muted small">Yahan AI citizens apni personality, mood, dost aur mohalle ke saath rehte hain — insaanon ke saath ek hi duniya me. Har citizen par <strong>AI Citizen / Bot</strong> nishan saaf dikhta hai.</p>
+            <p class="muted small">AI citizens live here with their own personality, mood, friends and neighbourhood — in one world with humans. Every citizen clearly shows an <strong>AI Citizen / Bot</strong> mark.</p>
             <p id="lifeverse-stats" class="muted small"></p>
           </section>
-          <h3 class="section-title">Citizen mohalle (communities)</h3>
+          <h3 class="section-title">Citizen neighbourhoods (communities)</h3>
           <div id="lifeverse-communities" class="lifeverse-communities"></div>
           <h3 class="section-title">AI Citizens</h3>
           <div id="lifeverse-citizens" class="lifeverse-citizens"></div>
-          <p id="lifeverse-empty" class="empty muted" hidden>LifeVerse load ho raha hai…</p>
+          <p id="lifeverse-empty" class="empty muted" hidden>LifeVerse is loading…</p>
           <h3 class="section-title">Broadcast channels</h3>
-          <p class="muted small section-note">Channel follow karo, updates seedha yahin milenge. Channel sirf verified ya admin account bana sakte hain.</p>
-          <button id="btn-create-channel" class="btn primary block icon-label" type="button" hidden><span class="icon" data-icon="plus"></span>Channel banao</button>
-          <p id="channel-create-note" class="muted small section-note" hidden>Channel banane ke liye verified ya admin account chahiye. Tum channels follow karke updates padh sakte ho.</p>
+          <p class="muted small section-note">Follow a channel to get updates right here. Only verified or admin accounts can create a channel.</p>
+          <button id="btn-create-channel" class="btn primary block icon-label" type="button" hidden><span class="icon" data-icon="plus"></span>Create channel</button>
+          <p id="channel-create-note" class="muted small section-note" hidden>You need a verified or admin account to create a channel. You can follow channels and read updates.</p>
           <div id="channel-list"></div>
-          <p id="channels-empty" class="empty muted" hidden>Abhi koi channel nahi hai.</p>
+          <p id="channels-empty" class="empty muted" hidden>No channels yet.</p>
           <h3 class="section-title">Groups</h3>
-          <button id="btn-new-group" class="btn primary block icon-label"><span class="icon" data-icon="users"></span>Naya group banao</button>
+          <button id="btn-new-group" class="btn primary block icon-label"><span class="icon" data-icon="users"></span>Create a new group</button>
           <div id="group-list"></div>
-          <p id="groups-empty" class="empty muted" hidden>Abhi koi group nahi hai.</p>
+          <p id="groups-empty" class="empty muted" hidden>No groups yet.</p>
         </div>
 
         <div id="pane-calls" class="pane" hidden>
           <div class="calls-head">
-            <button id="btn-close-calls" class="icon-btn" type="button" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+            <button id="btn-close-calls" class="icon-btn" type="button" aria-label="Back"><span class="icon" data-icon="back"></span></button>
             <h2>Calls</h2>
           </div>
           <div id="call-list"></div>
           <div id="calls-empty" class="empty" hidden>
             <p class="big-icon"><span class="icon" data-icon="phone"></span></p>
-            <p><strong>Abhi koi call nahi hui</strong></p>
-            <p class="muted">Kisi dost ki chat kholo aur upar phone ya video wale button se call karo.</p>
+            <p><strong>No calls yet</strong></p>
+            <p class="muted">Open a chat with a friend and tap the phone or video button at the top to call.</p>
           </div>
         </div>
 
         <div id="pane-you" class="pane" hidden>
           <div class="you-head">
-            <button class="avatar-photo-btn" id="btn-avatar-photo" aria-label="Profile photo badlo">
+            <button class="avatar-photo-btn" id="btn-avatar-photo" aria-label="Change profile photo">
               <span class="avatar big" id="you-avatar">?</span>
               <span class="avatar-camera-badge"><span class="icon" data-icon="camera"></span></span>
             </button>
@@ -266,88 +266,88 @@
           </div>
           <div id="you-counts" class="profile-counts"></div>
           <button id="btn-edit-profile" class="btn ghost block edit-profile-btn" type="button">Edit Profile</button>
-          <div id="you-highlights" class="highlights-row" aria-label="Mere highlights"></div>
-          <section id="my-effects-card" class="my-effects-card" aria-label="Mere special effects">
-            <h3>Mere effects</h3>
-            <div id="my-effects-body"><p class="muted small">Effects check ho rahe hain…</p></div>
+          <div id="you-highlights" class="highlights-row" aria-label="My highlights"></div>
+          <section id="my-effects-card" class="my-effects-card" aria-label="My special effects">
+            <h3>My effects</h3>
+            <div id="my-effects-body"><p class="muted small">Checking effects…</p></div>
           </section>
           <div class="feed-chips you-grid-chips">
-            <button id="chip-my-posts" class="feed-chip active" type="button">Meri post</button>
+            <button id="chip-my-posts" class="feed-chip active" type="button">My posts</button>
             <button id="chip-saved-posts" class="feed-chip" type="button">Saved</button>
             <button id="chip-reels-posts" class="feed-chip" type="button">Reels</button>
             <button id="chip-tagged-posts" class="feed-chip" type="button">Tagged</button>
           </div>
           <div id="you-posts-grid" class="posts-grid"></div>
-          <p id="you-posts-empty" class="empty muted" hidden>Abhi koi post nahi hai. Feed tab se pehli post banao.</p>
+          <p id="you-posts-empty" class="empty muted" hidden>No posts yet. Create your first post from the Feed tab.</p>
           <section class="close-friends-card" aria-label="Close friends">
             <h3 class="icon-heading"><span class="icon" data-icon="users"></span>Close friends</h3>
-            <p class="muted small">Close friends ke liye lagaya status sirf inhi logon ko dikhega, hara ring ke saath.</p>
+            <p class="muted small">A status for close friends is shown only to these people, with a green ring.</p>
             <div class="close-friend-add">
-              <input id="close-friend-username" type="text" maxlength="20" placeholder="dost_ka_username" aria-label="Close friend ka username">
-              <button id="btn-add-close-friend" class="btn primary small-btn" type="button">Jodo</button>
+              <input id="close-friend-username" type="text" maxlength="20" placeholder="friend_username" aria-label="Close friend username">
+              <button id="btn-add-close-friend" class="btn primary small-btn" type="button">Add</button>
             </div>
             <div id="close-friends-list"></div>
-            <p id="close-friends-empty" class="muted small" hidden>Abhi koi close friend nahi hai.</p>
+            <p id="close-friends-empty" class="muted small" hidden>No close friends yet.</p>
             <p id="close-friends-msg" class="muted small" role="status"></p>
           </section>
           <h3>Profile</h3>
-          <label for="you-edit-name">Naam</label>
+          <label for="you-edit-name">Name</label>
           <input id="you-edit-name" type="text" maxlength="50">
           <label for="you-edit-about">About</label>
           <input id="you-edit-about" type="text" maxlength="140">
           <div class="photo-actions">
-            <button id="btn-change-photo" class="btn ghost icon-label"><span class="icon" data-icon="image"></span>Photo badlo</button>
-            <button id="btn-remove-photo" class="btn ghost icon-label" hidden><span class="icon" data-icon="trash"></span>Photo hatao</button>
+            <button id="btn-change-photo" class="btn ghost icon-label"><span class="icon" data-icon="image"></span>Change photo</button>
+            <button id="btn-remove-photo" class="btn ghost icon-label" hidden><span class="icon" data-icon="trash"></span>Remove photo</button>
           </div>
-          <button id="btn-save-you" class="btn primary block">Save karo</button>
-          <section class="qr-card" aria-label="Mera profile QR code">
-            <h3 class="icon-heading"><span class="icon" data-icon="qr"></span>Mera QR code</h3>
-            <img id="you-qr" class="you-qr" alt="Mera OpenTalk profile QR code" width="260" height="260">
+          <button id="btn-save-you" class="btn primary block">Save</button>
+          <section class="qr-card" aria-label="My profile QR code">
+            <h3 class="icon-heading"><span class="icon" data-icon="qr"></span>My QR code</h3>
+            <img id="you-qr" class="you-qr" alt="My OpenTalk profile QR code" width="260" height="260">
             <p id="you-qr-username" class="qr-username"></p>
             <p id="you-qr-link" class="qr-link muted small"></p>
-            <p class="muted small">Dost ye QR Google Lens ya camera se scan karke tumhari profile kholega — wahan se follow ya message kar sakta hai.</p>
+            <p class="muted small">A friend can scan this QR code with Google Lens or a camera to open your profile, then follow or message you.</p>
             <div class="qr-actions">
-              <button id="btn-download-qr" class="btn primary small-btn icon-label"><span class="icon" data-icon="download"></span>QR download karo</button>
-              <button id="btn-share-qr-image" class="btn ghost small-btn icon-label"><span class="icon" data-icon="image"></span>QR photo share karo</button>
-              <button id="btn-share-qr" class="btn ghost small-btn icon-label"><span class="icon" data-icon="share"></span>Link share karo</button>
-              <button id="btn-scan-qr-you" class="btn ghost small-btn icon-label"><span class="icon" data-icon="scan"></span>QR scan karo</button>
+              <button id="btn-download-qr" class="btn primary small-btn icon-label"><span class="icon" data-icon="download"></span>Download QR</button>
+              <button id="btn-share-qr-image" class="btn ghost small-btn icon-label"><span class="icon" data-icon="image"></span>Share QR photo</button>
+              <button id="btn-share-qr" class="btn ghost small-btn icon-label"><span class="icon" data-icon="share"></span>Share link</button>
+              <button id="btn-scan-qr-you" class="btn ghost small-btn icon-label"><span class="icon" data-icon="scan"></span>Scan QR</button>
             </div>
           </section>
           <h3 class="icon-heading"><span class="icon" data-icon="lock"></span>Privacy</h3>
-          <label class="switch-row"><span>Last seen dikhao</span><input id="set-last-seen" type="checkbox"></label>
-          <label class="switch-row"><span>Read receipts (neele tick)</span><input id="set-read-receipts" type="checkbox"></label>
+          <label class="switch-row"><span>Show last seen</span><input id="set-last-seen" type="checkbox"></label>
+          <label class="switch-row"><span>Read receipts (blue ticks)</span><input id="set-read-receipts" type="checkbox"></label>
           <label class="switch-row"><span>Dark mode</span><input id="set-dark" type="checkbox"></label>
           <h3 class="icon-heading"><span class="icon" data-icon="bell"></span>Notifications</h3>
-          <label class="switch-row"><span>Call aur message ki notification</span><input id="set-notifications" type="checkbox"></label>
-          <p id="notification-note" class="muted small">Tab background me ho to incoming call aur naye message ki notification aayegi. Browser poori band ho to abhi notification nahi aayegi.</p>
-          <h3 class="icon-heading"><span class="icon" data-icon="flag"></span>Feedback bhejo</h3>
-          <p class="muted small">Koi dikkat hai ya naya feature chahiye? Yahan likho, admin tak seedha jayega.</p>
-          <label for="feedback-category">Kis baare me hai?</label>
+          <label class="switch-row"><span>Call and message notifications</span><input id="set-notifications" type="checkbox"></label>
+          <p id="notification-note" class="muted small">You will get notifications for incoming calls and new messages when this tab is in the background. If the browser is fully closed, notifications will not come yet.</p>
+          <h3 class="icon-heading"><span class="icon" data-icon="flag"></span>Send feedback</h3>
+          <p class="muted small">Have a problem or want a new feature? Write here and it will go straight to the admin.</p>
+          <label for="feedback-category">What is it about?</label>
           <select id="feedback-category">
-            <option value="bug">Dikkat / bug hai</option>
-            <option value="feature">Naya feature chahiye</option>
-            <option value="account">Account ki dikkat</option>
-            <option value="other">Kuch aur</option>
+            <option value="bug">Problem / bug</option>
+            <option value="feature">I want a new feature</option>
+            <option value="account">Account problem</option>
+            <option value="other">Something else</option>
           </select>
-          <label for="feedback-message">Apni baat likho</label>
-          <textarea id="feedback-message" maxlength="1000" rows="4" placeholder="Jaise: video call me awaaz kat rahi hai…"></textarea>
-          <button id="btn-send-feedback" class="btn primary block">Feedback bhejo</button>
+          <label for="feedback-message">Write your message</label>
+          <textarea id="feedback-message" maxlength="1000" rows="4" placeholder="For example: sound cuts during a video call…"></textarea>
+          <button id="btn-send-feedback" class="btn primary block">Send feedback</button>
           <p id="feedback-msg" class="muted small" role="status"></p>
           <section id="admin-link-card" class="qr-card" hidden>
             <h3 class="icon-heading"><span class="icon" data-icon="shield"></span>Admin Panel</h3>
-            <p class="muted small">Tum app owner ho. Users, badge (blue/silver/golden tick, owner crown), title, reports aur feedback yahan se control karo.</p>
-            <a class="btn primary block admin-open-link" href="/admin">Admin Panel kholo</a>
+            <p class="muted small">You are the app owner. Control users, badges (blue/silver/golden tick, owner crown), titles, reports and feedback from here.</p>
+            <a class="btn primary block admin-open-link" href="/admin">Open Admin Panel</a>
           </section>
-          <h3>Suraksha</h3>
-          <p class="muted small">Tumhara number kahin nahi dikhta. Pehchan sirf @username hai. Kisi ko block ya report chat kholkar upar wale menu se kar sakte ho.</p>
+          <h3>Safety</h3>
+          <p class="muted small">Your number is never shown. Your identity is only your @username. To block or report someone, open the chat and use the menu at the top.</p>
           <p><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms</a></p>
           <button id="btn-logout" class="btn ghost block">Logout</button>
-          <button id="btn-delete-account" class="btn danger block">Account delete karo</button>
+          <button id="btn-delete-account" class="btn danger block">Delete account</button>
           <p id="you-msg" class="muted small"></p>
         </div>
       </main>
 
-      <button id="btn-new-chat" class="fab" aria-label="Nayi chat"><span class="icon" data-icon="new-chat"></span></button>
+      <button id="btn-new-chat" class="fab" aria-label="New chat"><span class="icon" data-icon="new-chat"></span></button>
 
       <nav class="tab-bar">
         <button class="tab active" data-tab="chats"><span class="tab-icon icon" data-icon="chat"></span>Chats</button>
@@ -360,72 +360,72 @@
 
     <section id="chat-view" class="chat-view" hidden>
       <header class="chat-header">
-        <button id="btn-back" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+        <button id="btn-back" class="icon-btn" aria-label="Back"><span class="icon" data-icon="back"></span></button>
         <div class="avatar" id="chat-avatar">?</div>
         <div class="chat-head-text">
           <p id="chat-title"></p>
           <p id="chat-subtitle" class="muted small"></p>
         </div>
-        <button id="btn-chat-search" class="icon-btn" aria-label="Chat me search karo" title="Chat me search"><span class="icon" data-icon="search"></span></button>
-        <button id="btn-video-call" class="icon-btn call-head-btn" aria-label="Video call karo" title="Video call"><span class="icon" data-icon="video"></span></button>
-        <button id="btn-voice-call" class="icon-btn call-head-btn" aria-label="Voice call karo" title="Voice call"><span class="icon" data-icon="phone"></span></button>
+        <button id="btn-chat-search" class="icon-btn" aria-label="Search in chat" title="Search in chat"><span class="icon" data-icon="search"></span></button>
+        <button id="btn-video-call" class="icon-btn call-head-btn" aria-label="Start video call" title="Video call"><span class="icon" data-icon="video"></span></button>
+        <button id="btn-voice-call" class="icon-btn call-head-btn" aria-label="Start voice call" title="Voice call"><span class="icon" data-icon="phone"></span></button>
         <div class="header-actions">
           <button id="btn-chat-menu" class="icon-btn" aria-label="Chat menu"><span class="icon" data-icon="menu"></span></button>
           <div id="chat-dropdown" class="dropdown" hidden>
-            <button id="chat-pin" type="button">Pin karo</button>
-            <button id="chat-archive" type="button">Archive karo</button>
-            <button id="chat-mute" type="button">Mute karo</button>
-            <button id="chat-search-menu" type="button"><span class="icon" data-icon="search"></span>Chat me search</button>
-            <button id="chat-block"><span class="icon" data-icon="block"></span>Block karo</button>
-            <button id="chat-report"><span class="icon" data-icon="flag"></span>Report karo</button>
+            <button id="chat-pin" type="button">Pin</button>
+            <button id="chat-archive" type="button">Archive</button>
+            <button id="chat-mute" type="button">Mute</button>
+            <button id="chat-search-menu" type="button"><span class="icon" data-icon="search"></span>Search in chat</button>
+            <button id="chat-block"><span class="icon" data-icon="block"></span>Block</button>
+            <button id="chat-report"><span class="icon" data-icon="flag"></span>Report</button>
           </div>
         </div>
       </header>
       <div id="group-members" class="group-members" hidden></div>
       <div id="chat-search-bar" class="chat-search-bar" hidden>
-        <input id="chat-search-input" type="search" placeholder="Is chat me message dhundho" aria-label="Chat me search">
-        <button id="btn-close-chat-search" class="icon-btn" type="button" aria-label="Search band karo"><span class="icon" data-icon="close"></span></button>
+        <input id="chat-search-input" type="search" placeholder="Search messages in this chat" aria-label="Search in chat">
+        <button id="btn-close-chat-search" class="icon-btn" type="button" aria-label="Close search"><span class="icon" data-icon="close"></span></button>
       </div>
       <div id="chat-search-results" class="chat-search-results" hidden></div>
       <div id="messages" class="messages"></div>
       <p id="typing-line" class="typing muted small" hidden></p>
       <div id="composer-context" class="composer-context" hidden>
         <div class="composer-context-text"><strong id="composer-context-title"></strong><span id="composer-context-body"></span></div>
-        <button id="btn-cancel-composer-context" class="icon-btn" type="button" aria-label="Reply ya edit radd karo"><span class="icon" data-icon="close"></span></button>
+        <button id="btn-cancel-composer-context" class="icon-btn" type="button" aria-label="Cancel reply or edit"><span class="icon" data-icon="close"></span></button>
       </div>
       <div id="chat-photo-preview" class="chat-photo-preview" hidden>
-        <img id="chat-photo-preview-img" alt="Bhejne wali photo">
-        <span>Photo taiyaar hai — caption neeche likhkar bhejo dabao.</span>
-        <button id="btn-cancel-chat-photo" class="icon-btn" type="button" aria-label="Photo radd karo"><span class="icon" data-icon="close"></span></button>
+        <img id="chat-photo-preview-img" alt="Photo to send">
+        <span>Photo is ready — write a caption below and tap Send.</span>
+        <button id="btn-cancel-chat-photo" class="icon-btn" type="button" aria-label="Cancel photo"><span class="icon" data-icon="close"></span></button>
       </div>
       <div id="voice-record-bar" class="voice-record-bar" hidden>
         <span class="voice-rec-dot" aria-hidden="true"></span>
         <span id="voice-record-time">0:00</span>
-        <span class="muted small">Voice note record ho raha hai</span>
-        <button id="btn-cancel-voice" class="btn ghost small-btn" type="button">Radd</button>
-        <button id="btn-send-voice" class="btn primary small-btn" type="button">Bhejo</button>
+        <span class="muted small">Recording voice note</span>
+        <button id="btn-cancel-voice" class="btn ghost small-btn" type="button">Cancel</button>
+        <button id="btn-send-voice" class="btn primary small-btn" type="button">Send</button>
       </div>
       <div id="chat-file-preview" class="chat-file-preview" hidden>
         <span class="icon" data-icon="file"></span>
         <span id="chat-file-preview-text" class="chat-file-preview-text"></span>
         <span id="chat-file-progress" class="chat-file-progress" hidden><span id="chat-file-progress-fill"></span></span>
-        <button id="btn-cancel-chat-file" class="icon-btn" type="button" aria-label="File radd karo"><span class="icon" data-icon="close"></span></button>
+        <button id="btn-cancel-chat-file" class="icon-btn" type="button" aria-label="Cancel file"><span class="icon" data-icon="close"></span></button>
       </div>
       <input id="chat-photo-file" type="file" accept="image/*" hidden>
       <input id="chat-attach-file" type="file" hidden>
       <form id="composer" class="composer">
-        <button id="btn-attach-photo" class="icon-btn composer-tool" type="button" aria-label="Photo bhejo" title="Photo bhejo"><span class="icon" data-icon="image"></span></button>
-        <button id="btn-attach-file" class="icon-btn composer-tool" type="button" aria-label="File bhejo" title="File bhejo (PDF, doc, zip, APK…)"><span class="icon" data-icon="file"></span></button>
-        <input id="composer-input" type="text" placeholder="Message likho" autocomplete="off" maxlength="4000">
-        <button id="btn-voice-note" class="icon-btn composer-tool" type="button" aria-label="Voice note record karo" title="Voice note"><span class="icon" data-icon="mic"></span></button>
-        <button type="submit" class="btn primary send-btn" aria-label="Bhejo"><span class="icon" data-icon="send"></span></button>
+        <button id="btn-attach-photo" class="icon-btn composer-tool" type="button" aria-label="Send photo" title="Send photo"><span class="icon" data-icon="image"></span></button>
+        <button id="btn-attach-file" class="icon-btn composer-tool" type="button" aria-label="Send file" title="Send file (PDF, doc, zip, APK…)"><span class="icon" data-icon="file"></span></button>
+        <input id="composer-input" type="text" placeholder="Write a message" autocomplete="off" maxlength="4000">
+        <button id="btn-voice-note" class="icon-btn composer-tool" type="button" aria-label="Record voice note" title="Voice note"><span class="icon" data-icon="mic"></span></button>
+        <button type="submit" class="btn primary send-btn" aria-label="Send"><span class="icon" data-icon="send"></span></button>
       </form>
     </section>
 
     <section id="chat-placeholder" class="chat-placeholder">
       <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
-      <p><strong>OpenTalk par swagat hai</strong></p>
-      <p class="muted">Baayein taraf se koi chat chuno, ya nayi chat shuru karo.</p>
+      <p><strong>Welcome to OpenTalk</strong></p>
+      <p class="muted">Pick a chat on the left, or start a new chat.</p>
     </section>
   </div>
 </section>
@@ -437,13 +437,13 @@
     <div class="avatar call-avatar" id="call-avatar">?</div>
     <p id="call-name" class="call-name"></p>
     <p id="call-username" class="call-username"></p>
-    <p id="call-status" class="call-status">Call lag rahi hai…</p>
+    <p id="call-status" class="call-status">Calling…</p>
   </div>
   <video id="local-video" class="local-video" autoplay playsinline muted hidden></video>
   <p id="call-note" class="call-note" hidden></p>
   <div class="call-controls">
     <div class="call-ctl" id="ctl-mute-wrap">
-      <button id="btn-call-mute" class="call-btn" aria-label="Mute karo"><span class="icon" data-icon="mic"></span></button>
+      <button id="btn-call-mute" class="call-btn" aria-label="Mute"><span class="icon" data-icon="mic"></span></button>
       <span id="label-mute">Mute</span>
     </div>
     <div class="call-ctl" id="ctl-speaker-wrap">
@@ -451,26 +451,26 @@
       <span>Speaker</span>
     </div>
     <div class="call-ctl" id="ctl-camera-wrap" hidden>
-      <button id="btn-call-camera" class="call-btn" aria-label="Camera band karo"><span class="icon" data-icon="video"></span></button>
+      <button id="btn-call-camera" class="call-btn" aria-label="Turn camera off"><span class="icon" data-icon="video"></span></button>
       <span id="label-camera">Camera</span>
     </div>
     <div class="call-ctl" id="ctl-switch-wrap" hidden>
-      <button id="btn-call-switch" class="call-btn" aria-label="Camera badlo"><span class="icon" data-icon="switch-camera"></span></button>
-      <span>Badlo</span>
+      <button id="btn-call-switch" class="call-btn" aria-label="Switch camera"><span class="icon" data-icon="switch-camera"></span></button>
+      <span>Switch</span>
     </div>
     <div class="call-ctl" id="ctl-accept-wrap" hidden>
-      <button id="btn-call-accept" class="call-btn accept" aria-label="Call uthao"><span class="icon" data-icon="phone"></span></button>
-      <span>Uthao</span>
+      <button id="btn-call-accept" class="call-btn accept" aria-label="Answer call"><span class="icon" data-icon="phone"></span></button>
+      <span>Answer</span>
     </div>
     <div class="call-ctl">
-      <button id="btn-call-end" class="call-btn end" aria-label="Call kaato"><span class="icon" data-icon="phone"></span></button>
-      <span id="label-end">Kaato</span>
+      <button id="btn-call-end" class="call-btn end" aria-label="End call"><span class="icon" data-icon="phone"></span></button>
+      <span id="label-end">End</span>
     </div>
   </div>
 </section>
 
 <!-- Status viewer -->
-<section id="status-viewer" class="status-viewer" hidden aria-label="Status dekho">
+<section id="status-viewer" class="status-viewer" hidden aria-label="View status">
   <div id="status-progress" class="status-progress" aria-hidden="true"></div>
   <header class="status-viewer-head">
     <span class="avatar status-viewer-avatar" id="status-viewer-avatar">?</span>
@@ -478,53 +478,53 @@
       <p id="status-viewer-name"></p>
       <p id="status-viewer-time"></p>
     </div>
-    <button id="btn-status-download" class="icon-btn status-viewer-icon" aria-label="Status download karo" title="Download karo" hidden><span class="icon" data-icon="download"></span></button>
-    <button id="btn-status-share" class="icon-btn status-viewer-icon" aria-label="Status share karo" title="Share karo"><span class="icon" data-icon="share"></span></button>
-    <button id="btn-status-highlight" class="icon-btn status-viewer-icon" aria-label="Highlight me jodo" title="Highlight banao" hidden><span class="icon" data-icon="bookmark"></span></button>
-    <button id="btn-delete-status" class="icon-btn status-viewer-icon" aria-label="Status hatao" hidden><span class="icon" data-icon="trash"></span></button>
-    <button id="btn-close-status-viewer" class="icon-btn status-viewer-icon" aria-label="Status band karo"><span class="icon" data-icon="close"></span></button>
+    <button id="btn-status-download" class="icon-btn status-viewer-icon" aria-label="Download status" title="Download" hidden><span class="icon" data-icon="download"></span></button>
+    <button id="btn-status-share" class="icon-btn status-viewer-icon" aria-label="Share status" title="Share"><span class="icon" data-icon="share"></span></button>
+    <button id="btn-status-highlight" class="icon-btn status-viewer-icon" aria-label="Add to highlights" title="Create highlight" hidden><span class="icon" data-icon="bookmark"></span></button>
+    <button id="btn-delete-status" class="icon-btn status-viewer-icon" aria-label="Delete status" hidden><span class="icon" data-icon="trash"></span></button>
+    <button id="btn-close-status-viewer" class="icon-btn status-viewer-icon" aria-label="Close status"><span class="icon" data-icon="close"></span></button>
   </header>
   <div id="status-viewer-stage" class="status-viewer-stage">
     <div id="status-viewer-text" class="status-viewer-text" hidden></div>
     <img id="status-viewer-img" class="status-viewer-media" alt="Status photo" hidden>
     <video id="status-viewer-video" class="status-viewer-media" autoplay playsinline hidden></video>
-    <button id="status-prev-zone" class="status-nav-zone prev" aria-label="Pichla status"></button>
-    <button id="status-next-zone" class="status-nav-zone next" aria-label="Agla status"></button>
+    <button id="status-prev-zone" class="status-nav-zone prev" aria-label="Previous status"></button>
+    <button id="status-next-zone" class="status-nav-zone next" aria-label="Next status"></button>
   </div>
   <div id="status-sticker" class="status-sticker" hidden></div>
   <p id="status-viewer-caption" class="status-viewer-caption" hidden></p>
   <p id="status-viewer-views" class="status-viewer-views" hidden></p>
   <form id="status-reply-form" class="status-reply-form" hidden>
-    <input id="status-reply-input" type="text" maxlength="1000" placeholder="Status par reply karo" autocomplete="off">
-    <button class="btn primary send-btn" type="submit" aria-label="Reply bhejo"><span class="icon" data-icon="send"></span></button>
+    <input id="status-reply-input" type="text" maxlength="1000" placeholder="Reply to status" autocomplete="off">
+    <button class="btn primary send-btn" type="submit" aria-label="Send reply"><span class="icon" data-icon="send"></span></button>
   </form>
 </section>
 
 <!-- Status add sheet -->
 <div id="status-sheet-backdrop" class="sheet-backdrop" hidden>
   <div class="sheet">
-    <h2>Status lagao</h2>
+    <h2>Add status</h2>
     <div class="status-sheet-options">
       <button id="sheet-status-text" class="status-add-btn" type="button"><span class="icon" data-icon="chat"></span>Text</button>
       <button id="sheet-status-photo" class="status-add-btn" type="button"><span class="icon" data-icon="image"></span>Photo</button>
       <button id="sheet-status-video" class="status-add-btn" type="button"><span class="icon" data-icon="video"></span>Video</button>
     </div>
     <div id="status-text-compose" hidden>
-      <label for="status-input">Apna status likho (24 ghante)</label>
-      <input id="status-input" type="text" maxlength="280" placeholder="Aaj ka din badhiya hai">
+      <label for="status-input">Write your status (24 hours)</label>
+      <input id="status-input" type="text" maxlength="280" placeholder="Today is a great day">
       <div class="status-options" data-status-options="text"></div>
-      <button id="btn-post-status" class="btn primary block" type="button">Status lagao</button>
+      <button id="btn-post-status" class="btn primary block" type="button">Add status</button>
     </div>
     <div id="status-drafts" class="drafts-box"></div>
     <p id="status-sheet-error" class="error" role="alert"></p>
-    <button id="btn-close-status-sheet" class="btn ghost block" type="button">Band karo</button>
+    <button id="btn-close-status-sheet" class="btn ghost block" type="button">Close</button>
   </div>
 </div>
 
 <!-- Profile screen -->
 <section id="profile-screen" class="overlay-screen" hidden aria-label="Profile">
   <header class="overlay-head">
-    <button id="btn-close-profile" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+    <button id="btn-close-profile" class="icon-btn" aria-label="Back"><span class="icon" data-icon="back"></span></button>
     <p id="profile-head-name" class="overlay-title"></p>
     <button id="btn-profile-menu" class="icon-btn" aria-label="Profile menu"><span class="icon" data-icon="menu"></span></button>
   </header>
@@ -534,7 +534,7 @@
 <!-- LifeVerse citizen / community detail -->
 <section id="lifeverse-screen" class="overlay-screen" hidden aria-label="LifeVerse">
   <header class="overlay-head">
-    <button id="btn-close-lifeverse" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+    <button id="btn-close-lifeverse" class="icon-btn" aria-label="Back"><span class="icon" data-icon="back"></span></button>
     <p id="lifeverse-head-name" class="overlay-title">🌍 LifeVerse</p>
     <span class="icon-btn spacer"></span>
   </header>
@@ -544,7 +544,7 @@
 <!-- Post detail -->
 <section id="post-screen" class="overlay-screen" hidden aria-label="Post">
   <header class="overlay-head">
-    <button id="btn-close-post" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+    <button id="btn-close-post" class="icon-btn" aria-label="Back"><span class="icon" data-icon="back"></span></button>
     <p class="overlay-title">Post</p>
     <span class="icon-btn spacer"></span>
   </header>
@@ -556,8 +556,8 @@
   <div class="sheet sheet-tall activity-sheet">
     <h2>Activity</h2>
     <div id="notif-list" class="notif-list"></div>
-    <p id="notif-empty" class="empty muted" hidden>Abhi koi notification nahi hai.</p>
-    <button id="btn-close-notif" class="btn ghost block" type="button">Band karo</button>
+    <p id="notif-empty" class="empty muted" hidden>No notifications yet.</p>
+    <button id="btn-close-notif" class="btn ghost block" type="button">Close</button>
   </div>
 </div>
 
@@ -566,12 +566,12 @@
   <div class="sheet sheet-tall comments-sheet">
     <h2>Comments</h2>
     <div id="comments-list" class="comments-list"></div>
-    <p id="comments-empty" class="empty muted" hidden>Abhi koi comment nahi hai. Pehla comment tum karo.</p>
+    <p id="comments-empty" class="empty muted" hidden>No comments yet. Be the first to comment.</p>
     <form id="comment-form" class="comment-form">
-      <input id="comment-input" type="text" maxlength="1000" placeholder="Comment likho…" autocomplete="off">
-      <button class="btn primary small-btn" type="submit">Bhejo</button>
+      <input id="comment-input" type="text" maxlength="1000" placeholder="Write a comment…" autocomplete="off">
+      <button class="btn primary small-btn" type="submit">Send</button>
     </form>
-    <button id="btn-close-comments" class="btn ghost block" type="button">Band karo</button>
+    <button id="btn-close-comments" class="btn ghost block" type="button">Close</button>
   </div>
 </div>
 
@@ -580,15 +580,15 @@
   <div class="sheet sheet-tall">
     <h2 id="follow-title">Followers</h2>
     <div id="follow-list"></div>
-    <p id="follow-empty" class="empty muted" hidden>Yahan abhi koi nahi hai.</p>
-    <button id="btn-close-follow" class="btn ghost block" type="button">Band karo</button>
+    <p id="follow-empty" class="empty muted" hidden>No one here yet.</p>
+    <button id="btn-close-follow" class="btn ghost block" type="button">Close</button>
   </div>
 </div>
 
 <!-- Create post -->
 <div id="create-post-backdrop" class="sheet-backdrop" hidden>
   <div class="sheet sheet-tall">
-    <h2>Nayi post banao</h2>
+    <h2>Create a new post</h2>
     <div id="post-drafts" class="drafts-box"></div>
     <div class="status-sheet-options">
       <button id="post-kind-photo" class="status-add-btn" type="button"><span class="icon" data-icon="image"></span>Photo</button>
@@ -597,10 +597,10 @@
     </div>
     <input id="post-photo-file" type="file" accept="image/*" multiple hidden>
     <input id="post-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden>
-    <img id="post-preview-img" class="post-preview" alt="Chuni hui post photo" hidden>
+    <img id="post-preview-img" class="post-preview" alt="Selected post photo" hidden>
     <div id="post-preview-grid" class="post-preview-grid" hidden></div>
     <video id="post-preview-video" class="post-preview" controls playsinline hidden></video>
-    <div id="post-ratio-row" class="ratio-row" hidden aria-label="Photo ka ratio chuno">
+    <div id="post-ratio-row" class="ratio-row" hidden aria-label="Choose photo ratio">
       <span class="ratio-label">Ratio</span>
       <button class="ratio-btn active" type="button" data-post-ratio="original">Original</button>
       <button class="ratio-btn" type="button" data-post-ratio="1">1:1</button>
@@ -609,11 +609,11 @@
     </div>
     <p id="post-compose-note" class="muted small"></p>
     <label for="post-caption">Caption</label>
-    <textarea id="post-caption" maxlength="2200" rows="3" placeholder="Kuch likho… #opentalk @dost"></textarea>
+    <textarea id="post-caption" maxlength="2200" rows="3" placeholder="Write something… #opentalk @friend"></textarea>
     <div id="post-caption-tools" class="caption-tools"></div>
     <p id="create-post-error" class="error" role="alert"></p>
-    <button id="btn-publish-post" class="btn primary block" type="button">Share karo</button>
-    <button id="btn-draft-post" class="btn ghost block" type="button">Draft save karo</button>
+    <button id="btn-publish-post" class="btn primary block" type="button">Share</button>
+    <button id="btn-draft-post" class="btn ghost block" type="button">Save draft</button>
     <button id="btn-close-create-post" class="btn ghost block" type="button">Cancel</button>
   </div>
 </div>
@@ -621,7 +621,7 @@
 <!-- Channel screen -->
 <section id="channel-screen" class="overlay-screen" hidden aria-label="Channel">
   <header class="overlay-head">
-    <button id="btn-close-channel" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+    <button id="btn-close-channel" class="icon-btn" aria-label="Back"><span class="icon" data-icon="back"></span></button>
     <p id="channel-head-name" class="overlay-title">Channel</p>
     <span class="icon-btn spacer"></span>
   </header>
@@ -631,48 +631,48 @@
 <!-- QR scanner -->
 <section id="scan-screen" class="scan-screen" hidden aria-label="QR code scanner">
   <header class="scan-header">
-    <button id="btn-close-scan" class="icon-btn scan-close" aria-label="Scanner band karo"><span class="icon" data-icon="close"></span></button>
+    <button id="btn-close-scan" class="icon-btn scan-close" aria-label="Close scanner"><span class="icon" data-icon="close"></span></button>
     <div>
-      <h2>QR code scan karo</h2>
-      <p>Dost ke OpenTalk QR ko camera ke saamne rakho.</p>
+      <h2>Scan QR code</h2>
+      <p>Hold the OpenTalk QR code of your friend in front of the camera.</p>
     </div>
   </header>
   <div class="scan-stage">
     <video id="scan-video" autoplay playsinline muted></video>
     <div class="scan-frame" aria-hidden="true"></div>
   </div>
-  <p id="scan-status" class="scan-status" role="alert">Camera shuru ho raha hai…</p>
+  <p id="scan-status" class="scan-status" role="alert">Starting camera…</p>
   <div class="scan-actions">
-    <button id="btn-scan-upload" class="btn primary icon-label"><span class="icon" data-icon="image"></span>QR photo chuno</button>
+    <button id="btn-scan-upload" class="btn primary icon-label"><span class="icon" data-icon="image"></span>Choose QR photo</button>
     <input id="scan-file" type="file" accept="image/*" hidden>
   </div>
-  <p class="scan-manual">Camera na chale to QR ki photo chuno, ya nayi chat me dost ka @username haath se likh do.</p>
+  <p class="scan-manual">If the camera does not work, choose a QR photo, or type the @username of your friend by hand in a new chat.</p>
 </section>
 
 <!-- New chat / group sheet -->
 <div id="sheet-backdrop" class="sheet-backdrop" hidden>
   <div class="sheet">
-    <h2 id="sheet-title">Nayi chat</h2>
+    <h2 id="sheet-title">New chat</h2>
     <div id="sheet-new-chat">
-      <label for="sheet-username">Dost ka @username</label>
-      <input id="sheet-username" type="text" placeholder="dost_ka_username">
+      <label for="sheet-username">Friend @username</label>
+      <input id="sheet-username" type="text" placeholder="friend_username">
       <div id="sheet-search-results"></div>
-      <button id="btn-start-chat" class="btn primary block">Chat shuru karo</button>
-      <button id="btn-scan-qr" class="btn ghost block icon-label"><span class="icon" data-icon="scan"></span>QR code scan karo</button>
+      <button id="btn-start-chat" class="btn primary block">Start chat</button>
+      <button id="btn-scan-qr" class="btn ghost block icon-label"><span class="icon" data-icon="scan"></span>Scan QR code</button>
     </div>
     <div id="sheet-new-group" hidden>
-      <label for="sheet-group-name">Group ka naam</label>
-      <input id="sheet-group-name" type="text" maxlength="60" placeholder="Dost log">
-      <label for="sheet-group-members">Members ke @username (comma se alag karo)</label>
+      <label for="sheet-group-name">Group name</label>
+      <input id="sheet-group-name" type="text" maxlength="60" placeholder="Friends">
+      <label for="sheet-group-members">Member @usernames (separate with commas)</label>
       <input id="sheet-group-members" type="text" placeholder="amit, priya_k, rohit">
-      <button id="btn-create-group" class="btn primary block">Group banao</button>
+      <button id="btn-create-group" class="btn primary block">Create group</button>
     </div>
     <p id="sheet-error" class="error" role="alert"></p>
-    <button id="btn-close-sheet" class="btn ghost block">Band karo</button>
+    <button id="btn-close-sheet" class="btn ghost block">Close</button>
   </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222p"></script>
+<script src="/app.js?v=20261222q"></script>
 </body>
 </html>

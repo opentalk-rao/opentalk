@@ -12,12 +12,12 @@ async function loadStatus() {
     const resp = await fetch('/api/admin/setup-status');
     const data = await resp.json();
     if (data.brevoSetupDone) {
-      $('setup-status').textContent = 'Brevo setup pehle hi ho chuka hai. Ye page ab band hai.';
+      $('setup-status').textContent = 'Brevo setup is already done. This page is now closed.';
       $('setup-form').hidden = true;
     } else if (data.brevoConfigured) {
-      $('setup-status').textContent = 'Brevo key pehle se lagi hui hai.';
+      $('setup-status').textContent = 'A Brevo key is already added.';
     } else {
-      $('setup-status').textContent = 'Brevo key abhi nahi lagi hai.';
+      $('setup-status').textContent = 'No Brevo key added yet.';
     }
   } catch {
     $('setup-status').textContent = '';
@@ -28,12 +28,12 @@ $('btn-setup').addEventListener('click', async () => {
   const setupCode = $('setup-code').value.trim();
   const apiKey = $('setup-key').value.trim();
   if (!setupCode || !apiKey) {
-    show('Setup code aur Brevo key dono daalo.', false);
+    show('Enter both the setup code and the Brevo key.', false);
     return;
   }
   const btn = $('btn-setup');
   btn.disabled = true;
-  btn.textContent = 'Check ho raha hai…';
+  btn.textContent = 'Checking…';
   show('', false);
   try {
     const resp = await fetch('/api/admin/setup-brevo', {
@@ -46,17 +46,17 @@ $('btn-setup').addEventListener('click', async () => {
     if (resp.ok && data.ok) {
       $('setup-code').value = '';
       $('setup-form').hidden = true;
-      show(data.message || 'Ho gaya! Brevo key lag gayi hai.', true);
+      show(data.message || 'Done! The Brevo key is added.', true);
       loadStatus();
     } else {
-      show(data.error || 'Kuch gadbad ho gayi. Dobara try karo.', false);
+      show(data.error || 'Something went wrong. Please try again.', false);
     }
   } catch {
     $('setup-key').value = '';
-    show('Server se connect nahi ho paya. Internet check karke dobara try karo.', false);
+    show('Could not connect to the server. Check your internet and try again.', false);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Key lagao';
+    btn.textContent = 'Add key';
   }
 });
 
