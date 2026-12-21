@@ -1329,7 +1329,7 @@ function renderBots() {
   $('bots-empty').hidden = bots.length > 0;
   $('bots-empty').textContent = allBotsCache.length
     ? 'Is search/category me koi bot nahi mila.'
-    : 'Abhi koi bot nahi hai. Neeche se naya bot banao.';
+    : '🗑️ Saare bot delete ho gaye hain — bot ginati 0 hai. Naya bot banana band hai.';
 }
 async function botBulk(action, scope, btn) {
   const category = scope === 'category' ? $('bot-category-filter').value : null;
@@ -1727,7 +1727,7 @@ function botItem(bot) {
   item.append(detailActions, detail);
   return item;
 }
-$('btn-create-bot').addEventListener('click', async () => {
+if ($('btn-create-bot')) $('btn-create-bot').addEventListener('click', async () => {
   const btn = $('btn-create-bot');
   if (btn.disabled) return;
   btn.disabled = true;
@@ -2331,19 +2331,14 @@ function renderIgLinkBot(bot) {
   const speedMin = Math.round(1440 / (bot.perDay || 96));
   $('ig-bot-speed').value = [15, 30, 60, 120].includes(speedMin) ? String(speedMin) : '15';
   renderIgBots(bot);
-  for (const id of ['btn-ig-bot-discover', 'btn-ig-bot-post-now']) {
-    const btn = $(id);
-    if (btn) btn.disabled = !bot.enabled;
-  }
+  // Bot delete ho gaye hain: discovery band, queue se haath se lagana chalu.
+  const postBtn = $('btn-ig-bot-post-now');
+  if (postBtn) postBtn.disabled = !(bot.queuedCount > 0);
   const bits = [
-    bot.enabled ? '🟢 Bot chalu hai'
-      : '⏸️ Paused — discovery aur queue se reel lagna ruka hai, feed ki reel dikhti rahengi. Resume ke liye "Bot chalu (resume)" tick karke setting save karo',
-    `roz ${bot.perDay} link`,
-    bot.autoApprove ? 'auto-approve ON' : 'manzoori zaroori',
+    '🗑️ Saare Instagram Link Bot delete ho gaye hain (0 bot) — feed ki reel dikhti rahengi, queue ki reel haath se lagayi ja sakti hai',
     `queue me ${bot.queuedCount}`,
     `manzoori me ${bot.pendingCount}`,
     `feed me kul ${bot.activeCount}`,
-    `source: ${bot.discoverySource}`,
   ];
   if (bot.lastMessage) bits.push(bot.lastMessage);
   if (bot.lastError) bits.push(`⚠️ ${bot.lastError}`);

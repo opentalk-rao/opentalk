@@ -131,12 +131,12 @@
 
     <section id="section-bots" class="section" hidden>
       <div class="section-head">
-        <h2>Bots (original content)</h2>
-        <button id="btn-bots-new-dp" class="btn ghost" type="button">Sab bot ki nayi DP banao</button>
+        <h2>Bots — saare delete (0 bot)</h2>
+        <button id="btn-bots-new-dp" class="btn ghost" type="button" hidden>Sab bot ki nayi DP banao</button>
         <button id="btn-refresh-bots" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye OpenTalk ke apne bot hain — original Hindi content daalte hain, kahin se reel/video download nahi karte. Bot se login nahi hota aur bot jawab nahi deta. Owner yahan se sab control kar sakta hai: chalu/band, frequency, abhi post, naam/photo/bio, badge/title/effect, content lines, post delete, bot delete. Har bot apni DP khud generate karta hai aur hafte me ek baar khud badal leta hai; owner ki lagayi photo auto-change se nahi badlegi.</p>
-      <div class="factory-card" id="bot-factory-card">
+      <p class="muted small"><strong>🗑️ Saare bot delete ho gaye hain — ek bhi bot nahi hai (ginati: 0).</strong> Content bot, trend bot, AI citizen aur Instagram Link Bot sab hat gaye. Naya bot banana band hai. Asli users ka data salamat hai.</p>
+      <div class="factory-card" id="bot-factory-card" hidden>
         <h3>AI Bot Factory</h3>
         <p class="muted small">Ek saath kai bot banao — category, persona aur content type chuno, baaki naam/username apne aap ban jayenge. Sab bot original content daalenge.</p>
         <div class="factory-grid">
@@ -164,7 +164,7 @@
         <button id="btn-factory-create" class="btn primary factory-create-btn" type="button">Bot banao</button>
       </div>
 
-      <div class="factory-card" id="bot-traffic-card">
+      <div class="factory-card" id="bot-traffic-card" hidden>
         <h3>Traffic Mode</h3>
         <p class="muted small">Sab bot kitni tez post karein, ye yahan se badlo. Har bot alag-alag samay par post karega — sab ek saath nahi daudenge, taaki feed natural lage.</p>
         <div class="traffic-row" role="group" aria-label="Traffic mode">
@@ -178,7 +178,7 @@
         <p id="factory-jobs-empty" class="empty muted" hidden>Abhi koi image/video job nahi hai. Kisi bot par "Image banao" dabao to yahan dikhega.</p>
       </div>
 
-      <div class="factory-card" id="bot-bulk-card">
+      <div class="factory-card" id="bot-bulk-card" hidden>
         <h3>Bulk control — pause / suspend / chhupao / delete</h3>
         <p class="muted small">Pause matlab bot post rok dega (wapas chalu ho sakta hai). Suspend matlab bot ki post/profile bhi band. <strong>Dusre user se chhupao</strong> matlab bot post karta rahega, par aam user ko feed/explore/search/profile/status/reels/LifeVerse kahin nahi dikhega — sirf admin ko dikhega. Delete hamesha ke liye hai — pehle confirm hoga.</p>
         <div class="factory-grid">
@@ -214,27 +214,8 @@
 
       <h3>Bot list aur control</h3>
       <div id="bots-list" class="list"></div>
-      <p id="bots-empty" class="empty muted" hidden>Abhi koi bot nahi hai. Neeche se naya bot banao.</p>
-      <h3>Naya bot banao</h3>
-      <label for="bot-new-name">Bot ka naam</label>
-      <input id="bot-new-name" type="text" maxlength="50" placeholder="Jaise: Cricket Bot">
-      <label for="bot-new-username">Username (@ ke bina)</label>
-      <input id="bot-new-username" type="text" maxlength="20" placeholder="cricketbot">
-      <label for="bot-new-category">Category</label>
-      <input id="bot-new-category" type="text" maxlength="30" placeholder="comedy / love / shayari / facts / motivation / custom">
-      <label for="bot-new-about">Bio</label>
-      <input id="bot-new-about" type="text" maxlength="140" placeholder="OpenTalk ka official bot — original content. Bot jawab nahi deta.">
-      <label for="bot-new-frequency">Kitni baar post kare</label>
-      <select id="bot-new-frequency">
-        <option value="off">Band (post nahi)</option>
-        <option value="slow">Dheere (12–18 ghante)</option>
-        <option value="normal" selected>Normal (4–6 ghante)</option>
-        <option value="fast">Tez (1–2 ghante)</option>
-      </select>
-      <label for="bot-new-lines">Content lines (har line ek post/status)</label>
-      <textarea id="bot-new-lines" rows="6" placeholder="Pehli original line yahan likho&#10;Dusri line yahan"></textarea>
-      <p class="muted small">Category comedy/love/shayari/facts/motivation rakho aur lines khaali chhodo to library ka content chalega. Apni lines doge to bot wahi use karega.</p>
-      <button id="btn-create-bot" class="btn primary" type="button">Bot banao</button>
+      <p id="bots-empty" class="empty muted" hidden>🗑️ Saare bot delete ho gaye hain — bot ginati 0 hai. Naya bot banana band hai.</p>
+      <div id="bot-new-form" hidden></div>
     </section>
 
         <section id="section-lifeverse" class="section" hidden>
@@ -382,20 +363,20 @@
       <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. <strong>Kisi ke bhi</strong> public reel/post ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
       <p class="muted small">⚠️ Bot Instagram me login/scrape <strong>nahi</strong> karta. Wo public web search se reel link dhundhta hai, surakshit link khud approve karke queue se roz ki tay sankhya me official embed lagata hai. Gande/spam shabd wale link manzoori hisse me rukte hain. Nayi aur popular (kai jagah dikhi) reel pehle/upar aati hai — asal Instagram view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate. Haath se link dalna bhi chalta rahega.</p>
       <div class="card" id="ig-bot-card">
-        <h3>🤖 Instagram Link Bots (100 bot — sirf admin ko dikhte hain)</h3>
+        <h3>Instagram reel — Link Bot delete ho gaye (0 bot)</h3>
         <p id="ig-bot-status" class="muted small" role="status">Bot ki haalat load ho rahi hai…</p>
-        <label><input id="ig-bot-enabled" type="checkbox"> Bot chalu (resume)</label>
-        <label><input id="ig-bot-auto-approve" type="checkbox"> Dhundhe link khud approve karo (band karne par manzoori lagegi)</label>
-        <label for="ig-bot-speed">Raftaar — kitni der me 1 nayi reel lage (pehla batch ~10 turant)</label>
-        <select id="ig-bot-speed">
+        <label hidden><input id="ig-bot-enabled" type="checkbox" disabled> Bot chalu (resume)</label>
+        <label hidden><input id="ig-bot-auto-approve" type="checkbox" disabled> Dhundhe link khud approve karo (band karne par manzoori lagegi)</label>
+        <label for="ig-bot-speed" hidden>Raftaar — kitni der me 1 nayi reel lage (pehla batch ~10 turant)</label>
+        <select id="ig-bot-speed" hidden>
           <option value="15" selected>Har 15 minute me 1 (din me ~96-100)</option>
           <option value="30">Har 30 minute me 1 (din me ~48)</option>
           <option value="60">Har 1 ghante me 1 (din me ~24)</option>
           <option value="120">Har 2 ghante me 1 (din me ~12)</option>
         </select>
         <p>
-          <button id="btn-ig-bot-save" class="btn primary" type="button">Bot setting save karo</button>
-          <button id="btn-ig-bot-discover" class="btn ghost" type="button">Abhi link dhundho</button>
+          <button id="btn-ig-bot-save" class="btn primary" type="button" hidden>Bot setting save karo</button>
+          <button id="btn-ig-bot-discover" class="btn ghost" type="button" hidden>Abhi link dhundho</button>
           <button id="btn-ig-bot-post-now" class="btn ghost" type="button">Queue se abhi ek lagao</button>
         </p>
         <div id="ig-bot-pending-wrap" hidden>
@@ -413,8 +394,8 @@
         <h4>Har bot ka hisaab</h4>
         <p id="ig-bots-summary" class="muted small"></p>
         <p>
-          <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button">Sab bot chalu karo</button>
-          <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button">Sab bot band karo</button>
+          <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button" hidden>Sab bot chalu karo</button>
+          <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button" hidden>Sab bot band karo</button>
         </p>
         <div id="ig-bots-list" class="list"></div>
         <div id="ig-bot-detail"></div>
@@ -533,6 +514,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222q"></script>
+<script src="/admin.js?v=20261222r"></script>
 </body>
 </html>
