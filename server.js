@@ -1,0 +1,763 @@
+'use strict';
+/*
+ * OpenTalk website server.
+ * Node 24 + Express + Socket.IO + built-in node:sqlite.
+ * Koi fake/demo user nahi hai. Saara data asal users ka hai.
+ */
+const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+const { Server } = require('socket.io');
+
+const NODE_ENV = process.env.NODE_ENV || 'development';
+const IS_PROD = NODE_ENV === 'production';
+const PORT = Number(process.env.PORT || 3000);
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'opentalk.db');
+const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
+const OTP_FROM = process.env.OTP_FROM || 'OpenTalk <onboarding@resend.dev>';
+const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@example.com';
+const SESSION_SECRET = process.env.SESSION_SECRET || 'dev-only-change-me';
+const MAILER = process.env.MAILER || 'resend'; // 'stub' sirf tests ke liye
+const SESSION_DAYS = 30;
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_COOLDOWN_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+// ---------------------------------------------------------------- DB layer
+// DB layer alag rakha hai taaki baad me Postgres par jaana aasan ho.
+// Render free disk ephemeral hai: restart par SQLite file ud sakti hai.
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT,
+  username TEXT UNIQUE,
+  about TEXT DEFAULT '',
+  show_last_seen INTEGER NOT NULL DEFAULT 1,
+  read_receipts INTEGER NOT NULL DEFAULT 1,
+  last_seen_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS otp_codes (
+  email TEXT PRIMARY KEY,
+  salt TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_sent_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  type TEXT NOT NULL CHECK (type IN ('dm','group')),
+  name TEXT,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_members (
+  chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  last_read_message_id INTEGER NOT NULL DEFAULT 0,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  sender_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  body TEXT NOT NULL,
+  delivered_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id);
+CREATE TABLE IF NOT EXISTS statuses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS blocks (
+  blocker_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reported_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+`);
+
+// ---------------------------------------------------------------- helpers
+const now = () => Date.now();
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+
+function cleanEmail(v) {
+  const e = String(v || '').trim().toLowerCase();
+  return EMAIL_RE.test(e) && e.length <= 254 ? e : null;
+}
+function publicUser(u) {
+  if (!u) return null;
+  return {
+    id: u.id, name: u.name, username: u.username, about: u.about || '',
+    showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
+    lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
+  };
+}
+function meUser(u) {
+  return { ...publicUser(u), email: u.email, profileComplete: !!(u.name && u.username) };
+}
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+function userFromRequest(req) {
+  const token = parseCookies(req).ot_session;
+  if (!token) return null;
+  const row = db.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`
+  ).get(sha256(token), now());
+  return row || null;
+}
+function setSessionCookie(res, token) {
+  const parts = [
+    `ot_session=${encodeURIComponent(token)}`,
+    'Path=/', 'HttpOnly', 'SameSite=Lax',
+    `Max-Age=${SESSION_DAYS * 24 * 3600}`,
+  ];
+  if (IS_PROD) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+function isBlockedEither(a, b) {
+  return !!db.prepare(
+    'SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)'
+  ).get(a, b, b, a);
+}
+function chatMembers(chatId) {
+  return db.prepare('SELECT user_id FROM chat_members WHERE chat_id = ?').all(chatId).map(r => r.user_id);
+}
+function isMember(chatId, userId) {
+  return !!db.prepare('SELECT 1 FROM chat_members WHERE chat_id=? AND user_id=?').get(chatId, userId);
+}
+
+// ---------------------------------------------------------------- mailer
+const testMail = new Map(); // sirf MAILER=stub + NODE_ENV=test me bharta hai
+async function sendOtpEmail(email, code) {
+  if (MAILER === 'stub') {
+    if (NODE_ENV === 'test') testMail.set(email, code);
+    return { ok: true };
+  }
+  if (!RESEND_API_KEY) {
+    return { ok: false, status: 503, error: 'OTP setup baaki hai. Server par email key set nahi hai.' };
+  }
+  let resp;
+  try {
+    resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'OpenTalk/1.0',
+      },
+      body: JSON.stringify({
+        from: OTP_FROM,
+        to: [email],
+        subject: 'OpenTalk login code',
+        text: `OpenTalk login code: ${code}\n\nYe code 5 minute me expire ho jayega. Kisi ke saath share mat karo.\nAgar tumne ye code nahi manga, to is email ko ignore karo.`,
+        html: `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">OpenTalk</h2><p>Tumhara login code hai:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>Ye code 5 minute me expire ho jayega. Kisi ke saath share mat karo.</p></div>`,
+      }),
+    });
+  } catch {
+    return { ok: false, status: 502, error: 'Email service se connect nahi ho paya. Thodi der baad try karo.' };
+  }
+  if (resp.ok) return { ok: true };
+  let detail = '';
+  try { detail = (await resp.text()).slice(0, 300); } catch { /* ignore */ }
+  const domainIssue = resp.status === 403 || /domain|testing|only send/i.test(detail);
+  return {
+    ok: false,
+    status: 502,
+    error: domainIssue
+      ? 'Abhi OTP sirf app owner ke email par ja sakta hai. Domain setup ke baad sabke email par jayega.'
+      : 'Code email nahi ja paya. Thodi der baad dobara try karo.',
+  };
+}
+
+// ---------------------------------------------------------------- app
+const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'"],
+      imgSrc: ["'self'", 'data:', 'blob:'],
+      connectSrc: ["'self'", 'ws:', 'wss:'],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+    },
+  },
+}));
+app.use(express.json({ limit: '64kb' }));
+
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: false } });
+
+// presence: userId -> Set<socketId>
+const presence = new Map();
+function emitToUser(userId, event, payload) {
+  const set = presence.get(userId);
+  if (!set) return;
+  for (const sid of set) io.to(sid).emit(event, payload);
+}
+function emitPresence(userId) {
+  const online = presence.has(userId) && presence.get(userId).size > 0;
+  const contacts = db.prepare(
+    `SELECT DISTINCT cm2.user_id AS uid FROM chat_members cm1
+     JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id
+     WHERE cm1.user_id = ? AND cm2.user_id != ?`
+  ).all(userId, userId);
+  for (const c of contacts) emitToUser(c.uid, 'presence', { userId, online });
+}
+
+function requireAuth(req, res, next) {
+  const user = userFromRequest(req);
+  if (!user) return res.status(401).json({ ok: false, error: 'Pehle login karo.' });
+  req.user = user;
+  next();
+}
+function requireProfile(req, res, next) {
+  if (!req.user.name || !req.user.username) {
+    return res.status(403).json({ ok: false, error: 'Pehle naam aur @username banao.', code: 'profile_incomplete' });
+  }
+  next();
+}
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Bahut zyada try ho gaya. Thodi der ruk kar try karo.' },
+});
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: (req) => `${req.ip}:${cleanEmail(req.body && req.body.email) || '?'}`,
+  message: { ok: false, error: 'Bahut zyada code mange gaye. Thodi der ruk kar try karo.' },
+});
+
+app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
+
+// ---------------------------------------------------------------- auth
+app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
+  const email = cleanEmail(req.body && req.body.email);
+  if (!email) return res.status(400).json({ ok: false, error: 'Sahi email daalo.' });
+  const existing = db.prepare('SELECT * FROM otp_codes WHERE email = ?').get(email);
+  const t = now();
+  if (existing && t - existing.last_sent_at < OTP_COOLDOWN_MS) {
+    const wait = Math.ceil((OTP_COOLDOWN_MS - (t - existing.last_sent_at)) / 1000);
+    return res.status(429).json({ ok: false, error: `Code abhi bheja hai. ${wait} second ruk kar dobara mango.`, retryAfterSeconds: wait });
+  }
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = sha256(`${salt}:${code}:${SESSION_SECRET}`);
+  const sent = await sendOtpEmail(email, code);
+  if (!sent.ok) return res.status(sent.status || 502).json({ ok: false, error: sent.error });
+  db.prepare(
+    `INSERT INTO otp_codes (email, salt, hash, expires_at, attempts, last_sent_at)
+     VALUES (?, ?, ?, ?, 0, ?)
+     ON CONFLICT(email) DO UPDATE SET salt=excluded.salt, hash=excluded.hash,
+       expires_at=excluded.expires_at, attempts=0, last_sent_at=excluded.last_sent_at`
+  ).run(email, salt, hash, t + OTP_TTL_MS, t);
+  res.json({ ok: true, message: 'Code tumhare email par bhej diya hai. Inbox dekho, Spam/Promotions bhi.', expiresInSeconds: 300, resendAfterSeconds: 30 });
+});
+
+app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
+  const email = cleanEmail(req.body && req.body.email);
+  const code = String((req.body && req.body.code) || '').trim();
+  if (!email || !/^\d{6}$/.test(code)) {
+    return res.status(400).json({ ok: false, error: 'Email aur 6-digit code sahi daalo.' });
+  }
+  const row = db.prepare('SELECT * FROM otp_codes WHERE email = ?').get(email);
+  const t = now();
+  if (!row) return res.status(400).json({ ok: false, error: 'Pehle code mango, phir daalo.' });
+  if (row.expires_at <= t) {
+    db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
+    return res.status(400).json({ ok: false, error: 'Code expire ho gaya. Naya code mango.' });
+  }
+  if (row.attempts >= OTP_MAX_ATTEMPTS) {
+    return res.status(429).json({ ok: false, error: 'Bahut galat try ho gaye. Naya code mango.' });
+  }
+  const hash = sha256(`${row.salt}:${code}:${SESSION_SECRET}`);
+  if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(row.hash))) {
+    const attempts = row.attempts + 1;
+    db.prepare('UPDATE otp_codes SET attempts = ? WHERE email = ?').run(attempts, email);
+    const left = OTP_MAX_ATTEMPTS - attempts;
+    return res.status(400).json({
+      ok: false,
+      error: left > 0 ? `Code galat hai. ${left} try aur bache hain.` : 'Code galat hai. Ab naya code mango.',
+      attemptsLeft: left,
+    });
+  }
+  db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
+  let user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!user) {
+    const info = db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?)').run(email, t);
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(sha256(token), user.id, t + SESSION_DAYS * 24 * 3600 * 1000, t);
+  setSessionCookie(res, token);
+  res.json({ ok: true, user: meUser(user) });
+});
+
+app.post('/api/auth/logout', requireAuth, (req, res) => {
+  const token = parseCookies(req).ot_session;
+  if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+  res.setHeader('Set-Cookie', 'ot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (IS_PROD ? '; Secure' : ''));
+  res.json({ ok: true });
+});
+
+// sirf tests ke liye: asal code kabhi API se nahi milta
+if (NODE_ENV === 'test' && MAILER === 'stub') {
+  app.get('/api/test/last-code', (req, res) => {
+    const email = cleanEmail(req.query.email);
+    res.json({ ok: true, code: email ? (testMail.get(email) || null) : null });
+  });
+}
+
+// ---------------------------------------------------------------- profile
+app.get('/api/me', requireAuth, (req, res) => res.json({ ok: true, user: meUser(req.user) }));
+
+app.patch('/api/me', requireAuth, (req, res) => {
+  const body = req.body || {};
+  const updates = {};
+  if (body.name !== undefined) {
+    const name = String(body.name).trim();
+    if (name.length < 1 || name.length > 50) return res.status(400).json({ ok: false, error: 'Naam 1 se 50 akshar ka rakho.' });
+    updates.name = name;
+  }
+  if (body.username !== undefined) {
+    const username = String(body.username).trim().toLowerCase().replace(/^@/, '');
+    if (!USERNAME_RE.test(username)) {
+      return res.status(400).json({ ok: false, error: 'Username 3-20 akshar ka ho, sirf chhote akshar, number aur _ chalega.' });
+    }
+    const taken = db.prepare('SELECT id FROM users WHERE username = ? AND id != ?').get(username, req.user.id);
+    if (taken) return res.status(409).json({ ok: false, error: 'Ye @username kisi aur ne le liya hai. Dusra try karo.' });
+    updates.username = username;
+  }
+  if (body.about !== undefined) {
+    const about = String(body.about).trim();
+    if (about.length > 140) return res.status(400).json({ ok: false, error: 'About 140 akshar se chhota rakho.' });
+    updates.about = about;
+  }
+  if (body.showLastSeen !== undefined) updates.show_last_seen = body.showLastSeen ? 1 : 0;
+  if (body.readReceipts !== undefined) updates.read_receipts = body.readReceipts ? 1 : 0;
+  const keys = Object.keys(updates);
+  if (keys.length) {
+    const sql = `UPDATE users SET ${keys.map(k => `${k} = ?`).join(', ')} WHERE id = ?`;
+    db.prepare(sql).run(...keys.map(k => updates[k]), req.user.id);
+  }
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ ok: true, user: meUser(user) });
+});
+
+app.delete('/api/me', requireAuth, (req, res) => {
+  // asal deletion: profile, messages, status, sessions sab jata hai
+  db.prepare('DELETE FROM messages WHERE sender_id = ?').run(req.user.id);
+  db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
+  res.setHeader('Set-Cookie', 'ot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (IS_PROD ? '; Secure' : ''));
+  res.json({ ok: true, message: 'Tumhara account aur data delete ho gaya.' });
+});
+
+// ---------------------------------------------------------------- users
+app.get('/api/users/search', requireAuth, requireProfile, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  if (q.length < 1) return res.json({ ok: true, users: [] });
+  const rows = db.prepare(
+    `SELECT u.* FROM users u
+     WHERE u.username LIKE ? AND u.id != ?
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+     ORDER BY u.username LIMIT 20`
+  ).all(`${q.replace(/[%_]/g, '')}%`, req.user.id, req.user.id, req.user.id);
+  res.json({
+    ok: true,
+    users: rows.map(u => ({ ...publicUser(u), online: presence.has(u.id) && presence.get(u.id).size > 0 })),
+  });
+});
+
+function findUserByUsername(username) {
+  const u = String(username || '').trim().toLowerCase().replace(/^@/, '');
+  if (!USERNAME_RE.test(u)) return null;
+  return db.prepare('SELECT * FROM users WHERE username = ?').get(u) || null;
+}
+
+app.post('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  db.prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)')
+    .run(req.user.id, target.id, now());
+  res.json({ ok: true, message: `@${target.username} block ho gaya.` });
+});
+app.delete('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  db.prepare('DELETE FROM blocks WHERE blocker_id = ? AND blocked_id = ?').run(req.user.id, target.id);
+  res.json({ ok: true, message: `@${target.username} unblock ho gaya.` });
+});
+app.post('/api/users/:username/report', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
+  if (!reason) return res.status(400).json({ ok: false, error: 'Report ki wajah likho.' });
+  db.prepare('INSERT INTO reports (reporter_id, reported_id, reason, created_at) VALUES (?, ?, ?, ?)')
+    .run(req.user.id, target.id, reason, now());
+  res.json({ ok: true, message: 'Report mil gayi. Dhanyavaad.' });
+});
+
+// ---------------------------------------------------------------- chats
+function chatSummary(chat, userId) {
+  const last = db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(chat.id);
+  const member = db.prepare('SELECT last_read_message_id FROM chat_members WHERE chat_id=? AND user_id=?')
+    .get(chat.id, userId);
+  const unread = db.prepare(
+    'SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ? AND (sender_id IS NULL OR sender_id != ?)'
+  ).get(chat.id, member ? member.last_read_message_id : 0, userId).c;
+  let title = chat.name;
+  let other = null;
+  if (chat.type === 'dm') {
+    const otherRow = db.prepare(
+      `SELECT u.* FROM chat_members cm JOIN users u ON u.id = cm.user_id
+       WHERE cm.chat_id = ? AND cm.user_id != ? LIMIT 1`
+    ).get(chat.id, userId);
+    other = otherRow ? {
+      ...publicUser(otherRow),
+      online: presence.has(otherRow.id) && presence.get(otherRow.id).size > 0,
+    } : null;
+    title = other ? (other.name || `@${other.username}`) : 'Deleted user';
+  }
+  const memberCount = db.prepare('SELECT COUNT(*) AS c FROM chat_members WHERE chat_id=?').get(chat.id).c;
+  return {
+    id: chat.id, type: chat.type, title, other, memberCount,
+    lastMessage: last ? { id: last.id, body: last.body, senderId: last.sender_id, createdAt: last.created_at } : null,
+    unread, createdAt: chat.created_at,
+  };
+}
+
+app.get('/api/chats', requireAuth, requireProfile, (req, res) => {
+  const chats = db.prepare(
+    `SELECT c.* FROM chats c JOIN chat_members cm ON cm.chat_id = c.id
+     WHERE cm.user_id = ? ORDER BY c.id DESC`
+  ).all(req.user.id);
+  const list = chats.map(c => chatSummary(c, req.user.id));
+  list.sort((a, b) => {
+    const ta = a.lastMessage ? a.lastMessage.createdAt : a.createdAt;
+    const tb = b.lastMessage ? b.lastMessage.createdAt : b.createdAt;
+    return tb - ta;
+  });
+  res.json({ ok: true, chats: list });
+});
+
+app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.body && req.body.username);
+  if (!target) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
+  if (target.id === req.user.id) return res.status(400).json({ ok: false, error: 'Khud se chat nahi ho sakti.' });
+  if (isBlockedEither(req.user.id, target.id)) {
+    return res.status(403).json({ ok: false, error: 'Is user se chat nahi ho sakti.' });
+  }
+  const existing = db.prepare(
+    `SELECT c.* FROM chats c
+     JOIN chat_members a ON a.chat_id = c.id AND a.user_id = ?
+     JOIN chat_members b ON b.chat_id = c.id AND b.user_id = ?
+     WHERE c.type = 'dm' LIMIT 1`
+  ).get(req.user.id, target.id);
+  if (existing) return res.json({ ok: true, chat: chatSummary(existing, req.user.id) });
+  const t = now();
+  const info = db.prepare("INSERT INTO chats (type, created_by, created_at) VALUES ('dm', ?, ?)")
+    .run(req.user.id, t);
+  const chatId = info.lastInsertRowid;
+  const ins = db.prepare('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)');
+  ins.run(chatId, req.user.id, t);
+  ins.run(chatId, target.id, t);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
+});
+
+app.post('/api/chats/group', requireAuth, requireProfile, (req, res) => {
+  const name = String((req.body && req.body.name) || '').trim();
+  if (name.length < 1 || name.length > 60) return res.status(400).json({ ok: false, error: 'Group ka naam 1-60 akshar ka rakho.' });
+  const usernames = Array.isArray(req.body && req.body.usernames) ? req.body.usernames : [];
+  const members = [];
+  for (const un of usernames.slice(0, 100)) {
+    const u = findUserByUsername(un);
+    if (!u) return res.status(404).json({ ok: false, error: `@${String(un).replace(/^@/, '')} wala user nahi mila.` });
+    if (u.id !== req.user.id && !members.find(m => m.id === u.id)) members.push(u);
+  }
+  const t = now();
+  const info = db.prepare("INSERT INTO chats (type, name, created_by, created_at) VALUES ('group', ?, ?, ?)")
+    .run(name, req.user.id, t);
+  const chatId = info.lastInsertRowid;
+  const ins = db.prepare('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)');
+  ins.run(chatId, req.user.id, t);
+  for (const m of members) ins.run(chatId, m.id, t);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  for (const m of members) emitToUser(m.id, 'chat:new', { chat: chatSummary(chat, m.id) });
+  res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
+});
+
+function messageView(m, userId) {
+  let status = 'sent';
+  if (m.sender_id === userId) {
+    const others = db.prepare(
+      'SELECT last_read_message_id FROM chat_members WHERE chat_id=? AND user_id != ?'
+    ).all(m.chat_id, userId);
+    if (others.length && others.every(o => o.last_read_message_id >= m.id)) status = 'read';
+    else if (m.delivered_at) status = 'delivered';
+  }
+  const sender = m.sender_id
+    ? db.prepare('SELECT name, username FROM users WHERE id = ?').get(m.sender_id)
+    : null;
+  return {
+    id: m.id, chatId: m.chat_id, senderId: m.sender_id,
+    senderName: sender ? sender.name : 'Deleted user',
+    senderUsername: sender ? sender.username : null,
+    body: m.body, createdAt: m.created_at, status,
+  };
+}
+
+app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+  }
+  const before = Number(req.query.before) || null;
+  const limit = Math.min(Number(req.query.limit) || 50, 100);
+  const rows = before
+    ? db.prepare('SELECT * FROM messages WHERE chat_id=? AND id < ? ORDER BY id DESC LIMIT ?').all(chatId, before, limit)
+    : db.prepare('SELECT * FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT ?').all(chatId, limit);
+  rows.reverse();
+  // history khulna = delivered
+  db.prepare('UPDATE messages SET delivered_at = ? WHERE chat_id=? AND delivered_at IS NULL AND (sender_id IS NULL OR sender_id != ?)')
+    .run(now(), chatId, req.user.id);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  const members = db.prepare(
+    `SELECT u.* FROM chat_members cm JOIN users u ON u.id = cm.user_id WHERE cm.chat_id = ?`
+  ).all(chatId).map(u => ({
+    ...publicUser(u),
+    online: presence.has(u.id) && presence.get(u.id).size > 0,
+  }));
+  res.json({
+    ok: true,
+    chat: chatSummary(chat, req.user.id),
+    members,
+    messages: rows.map(m => messageView(m, req.user.id)),
+    hasMore: rows.length === limit,
+  });
+});
+
+function insertMessage(chatId, senderId, body) {
+  const t = now();
+  const othersOnline = chatMembers(chatId).some(
+    uid => uid !== senderId && presence.has(uid) && presence.get(uid).size > 0
+  );
+  const info = db.prepare(
+    'INSERT INTO messages (chat_id, sender_id, body, delivered_at, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(chatId, senderId, body, othersOnline ? t : null, t);
+  return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
+}
+function broadcastMessage(m) {
+  for (const uid of chatMembers(m.chat_id)) {
+    emitToUser(uid, 'message:new', { message: messageView(m, uid) });
+  }
+}
+function validateBody(body) {
+  const b = String(body || '').trim();
+  if (!b) return null;
+  if (b.length > 4000) return null;
+  return b;
+}
+function canSend(chatId, userId) {
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  if (!chat || !isMember(chatId, userId)) return { ok: false, error: 'Chat nahi mili.' };
+  if (chat.type === 'dm') {
+    const other = chatMembers(chatId).find(uid => uid !== userId);
+    if (other && isBlockedEither(userId, other)) return { ok: false, error: 'Is user ko message nahi ja sakta.' };
+  }
+  return { ok: true, chat };
+}
+
+app.post('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
+  const chatId = Number(req.params.id);
+  const body = validateBody(req.body && req.body.body);
+  if (!body) return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const m = insertMessage(chatId, req.user.id, body);
+  broadcastMessage(m);
+  res.json({ ok: true, message: messageView(m, req.user.id) });
+});
+
+app.post('/api/chats/:id/read', requireAuth, requireProfile, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!isMember(chatId, req.user.id)) return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+  const last = db.prepare('SELECT MAX(id) AS id FROM messages WHERE chat_id=?').get(chatId);
+  const upTo = Math.min(Number(req.body && req.body.messageId) || (last.id || 0), last.id || 0);
+  db.prepare('UPDATE chat_members SET last_read_message_id = MAX(last_read_message_id, ?) WHERE chat_id=? AND user_id=?')
+    .run(upTo, chatId, req.user.id);
+  if (req.user.read_receipts) {
+    for (const uid of chatMembers(chatId)) {
+      if (uid !== req.user.id) emitToUser(uid, 'message:read', { chatId, readerId: req.user.id, upToMessageId: upTo });
+    }
+  }
+  res.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- status
+app.post('/api/status', requireAuth, requireProfile, (req, res) => {
+  const body = String((req.body && req.body.body) || '').trim();
+  if (!body || body.length > 280) return res.status(400).json({ ok: false, error: 'Status 1-280 akshar ka rakho.' });
+  const t = now();
+  const info = db.prepare('INSERT INTO statuses (user_id, body, created_at, expires_at) VALUES (?, ?, ?, ?)')
+    .run(req.user.id, body, t, t + 24 * 3600 * 1000);
+  res.json({ ok: true, status: { id: info.lastInsertRowid, body, createdAt: t } });
+});
+app.get('/api/status', requireAuth, requireProfile, (req, res) => {
+  const t = now();
+  const rows = db.prepare(
+    `SELECT s.*, u.name, u.username FROM statuses s JOIN users u ON u.id = s.user_id
+     WHERE s.expires_at > ? AND (s.user_id = ? OR s.user_id IN (
+       SELECT DISTINCT cm2.user_id FROM chat_members cm1
+       JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id
+       WHERE cm1.user_id = ? AND cm2.user_id != ?))
+     ORDER BY s.created_at DESC LIMIT 100`
+  ).all(t, req.user.id, req.user.id, req.user.id);
+  res.json({
+    ok: true,
+    statuses: rows.map(s => ({
+      id: s.id, userId: s.user_id, name: s.name, username: s.username,
+      body: s.body, createdAt: s.created_at, mine: s.user_id === req.user.id,
+    })),
+  });
+});
+
+// ---------------------------------------------------------------- pages
+function servePage(file) {
+  return (req, res) => {
+    let html = fs.readFileSync(path.join(__dirname, 'public', file), 'utf8');
+    html = html.replaceAll('{{SUPPORT_EMAIL}}', SUPPORT_EMAIL);
+    res.type('html').send(html);
+  };
+}
+app.get('/privacy', servePage('privacy.html'));
+app.get('/terms', servePage('terms.html'));
+app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: IS_PROD ? '1h' : 0 }));
+app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Ye rasta nahi mila.' }));
+app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ ok: false, error: 'Server me kuch gadbad ho gayi. Dobara try karo.' });
+});
+
+// ---------------------------------------------------------------- sockets
+io.use((socket, next) => {
+  const user = userFromRequest(socket.request);
+  if (!user || !user.name || !user.username) return next(new Error('unauthorized'));
+  socket.data.user = user;
+  next();
+});
+io.on('connection', (socket) => {
+  const user = socket.data.user;
+  if (!presence.has(user.id)) presence.set(user.id, new Set());
+  presence.get(user.id).add(socket.id);
+  db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now(), user.id);
+  emitPresence(user.id);
+
+  socket.on('message:send', (payload, ack) => {
+    const chatId = Number(payload && payload.chatId);
+    const body = validateBody(payload && payload.body);
+    const reply = (obj) => { if (typeof ack === 'function') ack(obj); };
+    if (!body) return reply({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+    const check = canSend(chatId, user.id);
+    if (!check.ok) return reply({ ok: false, error: check.error });
+    const m = insertMessage(chatId, user.id, body);
+    broadcastMessage(m);
+    reply({ ok: true, message: messageView(m, user.id) });
+  });
+
+  socket.on('typing', (payload) => {
+    const chatId = Number(payload && payload.chatId);
+    if (!isMember(chatId, user.id)) return;
+    for (const uid of chatMembers(chatId)) {
+      if (uid !== user.id) {
+        emitToUser(uid, 'typing', {
+          chatId, userId: user.id, username: user.username,
+          isTyping: !!(payload && payload.isTyping),
+        });
+      }
+    }
+  });
+
+  socket.on('chat:read', (payload) => {
+    const chatId = Number(payload && payload.chatId);
+    if (!isMember(chatId, user.id)) return;
+    const last = db.prepare('SELECT MAX(id) AS id FROM messages WHERE chat_id=?').get(chatId);
+    const upTo = Math.min(Number(payload && payload.messageId) || (last.id || 0), last.id || 0);
+    db.prepare('UPDATE chat_members SET last_read_message_id = MAX(last_read_message_id, ?) WHERE chat_id=? AND user_id=?')
+      .run(upTo, chatId, user.id);
+    const fresh = db.prepare('SELECT read_receipts FROM users WHERE id=?').get(user.id);
+    if (fresh && fresh.read_receipts) {
+      for (const uid of chatMembers(chatId)) {
+        if (uid !== user.id) emitToUser(uid, 'message:read', { chatId, readerId: user.id, upToMessageId: upTo });
+      }
+    }
+  });
+
+  socket.on('disconnect', () => {
+    const set = presence.get(user.id);
+    if (set) {
+      set.delete(socket.id);
+      if (set.size === 0) presence.delete(user.id);
+    }
+    db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now(), user.id);
+    emitPresence(user.id);
+  });
+});
+
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`OpenTalk chal raha hai: http://localhost:${PORT}`);
+    if (!RESEND_API_KEY && MAILER !== 'stub') {
+      console.log('Dhyaan do: RESEND_API_KEY set nahi hai, OTP email nahi jayega.');
+    }
+  });
+}
+
+module.exports = { app, server, db, testMail };

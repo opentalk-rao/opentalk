@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: opentalk
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OTP_FROM
+        value: OpenTalk <onboarding@resend.dev>
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: DB_PATH
+        value: ./data/opentalk.db
