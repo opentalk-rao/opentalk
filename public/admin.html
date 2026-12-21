@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221v">
+<link rel="stylesheet" href="/admin.css?v=20261222b">
 </head>
 <body>
 <header class="topbar">
@@ -45,6 +45,8 @@
       <button class="tab" data-section="bots" type="button">Bots</button>
       <button class="tab" data-section="lifeverse" type="button">🌍 LifeVerse</button>
       <button class="tab" data-section="posts" type="button">Posts</button>
+      <button class="tab" data-section="youtube" type="button">▶ YouTube Shorts</button>
+      <button class="tab" data-section="instagram" type="button">📷 Instagram</button>
       <button class="tab" data-section="moderation" type="button">Moderation</button>
       <button class="tab" data-section="settings" type="button">Settings</button>
       <button class="tab" data-section="reports" type="button">Reports <span id="badge-reports" class="badge" hidden></span></button>
@@ -177,8 +179,8 @@
       </div>
 
       <div class="factory-card" id="bot-bulk-card">
-        <h3>Bulk control — pause / suspend / delete</h3>
-        <p class="muted small">Pause matlab bot post rok dega (wapas chalu ho sakta hai). Suspend matlab bot ki post/profile bhi band. Delete hamesha ke liye hai — pehle confirm hoga.</p>
+        <h3>Bulk control — pause / suspend / chhupao / delete</h3>
+        <p class="muted small">Pause matlab bot post rok dega (wapas chalu ho sakta hai). Suspend matlab bot ki post/profile bhi band. <strong>Dusre user se chhupao</strong> matlab bot post karta rahega, par aam user ko feed/explore/search/profile/status/reels/LifeVerse kahin nahi dikhega — sirf admin ko dikhega. Delete hamesha ke liye hai — pehle confirm hoga.</p>
         <div class="factory-grid">
           <label class="bot-field">Bot dhundho (naam/@username)
             <input id="bot-search" type="search" placeholder="Jaise: comedy" autocomplete="off">
@@ -194,14 +196,18 @@
           <button class="btn primary" type="button" data-bulk="post-now" data-scope="all">Sab bot abhi post karo</button>
           <button class="btn warn" type="button" data-bulk="suspend" data-scope="all">Sab bot suspend karo</button>
           <button class="btn ghost" type="button" data-bulk="unsuspend" data-scope="all">Sab ka suspend hatao</button>
-          <button class="btn danger" type="button" data-bulk="delete" data-scope="all">Saare bot delete karo</button>
+          <button class="btn warn" type="button" data-bulk="hide" data-scope="all">🙈 Sab bot dusre user se chhupao</button>
+          <button class="btn ok" type="button" data-bulk="show" data-scope="all">👀 Sab bot dusre user ko dikhao</button>
+          <button class="btn danger" type="button" data-bulk="delete" data-scope="all">🗑 Saare bot delete karo (Delete All)</button>
         </div>
         <p class="factory-label">Sirf chuni hui category par (upar category chuno)</p>
         <div class="actions bulk-actions">
           <button class="btn ghost" type="button" data-bulk="pause" data-scope="category">Category pause karo</button>
           <button class="btn ok" type="button" data-bulk="resume" data-scope="category">Category chalu karo</button>
           <button class="btn warn" type="button" data-bulk="suspend" data-scope="category">Category suspend karo</button>
-          <button class="btn danger" type="button" data-bulk="delete" data-scope="category">Category delete karo</button>
+          <button class="btn warn" type="button" data-bulk="hide" data-scope="category">Category chhupao</button>
+          <button class="btn ok" type="button" data-bulk="show" data-scope="category">Category dikhao</button>
+          <button class="btn danger" type="button" data-bulk="delete" data-scope="category">🗑 Category delete karo</button>
         </div>
         <p id="bot-bulk-msg" class="muted small" role="status"></p>
       </div>
@@ -323,6 +329,48 @@
       <p id="posts-empty" class="empty muted" hidden>Yahan koi post nahi hai.</p>
     </section>
 
+
+    <section id="section-youtube" class="section" hidden>
+      <div class="section-head"><h2>YouTube Shorts</h2>
+        <button id="btn-refresh-youtube" class="btn ghost" type="button">Refresh</button>
+      </div>
+      <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai. Apne ya kisi ke bhi Short ka link dal sakte ho.</p>
+      <label for="yt-url">YouTube Short / video link</label>
+      <input id="yt-url" type="text" placeholder="https://youtube.com/shorts/…">
+      <label for="yt-title">Title (app me dikhega)</label>
+      <input id="yt-title" type="text" maxlength="160" placeholder="Jaise: Kutte Se Jung">
+      <label for="yt-channel">Channel naam</label>
+      <input id="yt-channel" type="text" maxlength="80" placeholder="Jaise: Muse Shorts Creat">
+      <label for="yt-handle">Channel @handle</label>
+      <input id="yt-handle" type="text" maxlength="40" placeholder="@MuseCreat">
+      <p><button id="btn-add-youtube" class="btn primary" type="button">Short jodo</button></p>
+      <p id="youtube-msg" class="muted small" role="status"></p>
+      <h3>List (upar wala pehle dikhega)</h3>
+      <div id="youtube-list" class="list"></div>
+      <p id="youtube-empty" class="empty muted" hidden>Abhi koi Short list me nahi hai.</p>
+    </section>
+
+
+    <section id="section-instagram" class="section" hidden>
+      <div class="section-head"><h2>Instagram reels/posts</h2>
+        <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
+      </div>
+      <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. Kisi bhi public reel/post ka link dal sakte ho.</p>
+      <label for="ig-url">Instagram reel / post link</label>
+      <input id="ig-url" type="text" placeholder="https://www.instagram.com/reel/…">
+      <label for="ig-title">Title (app me dikhega)</label>
+      <input id="ig-title" type="text" maxlength="160" placeholder="Jaise: Comedy reel">
+      <label for="ig-account">Account naam</label>
+      <input id="ig-account" type="text" maxlength="80" placeholder="Jaise: Rao">
+      <label for="ig-handle">Account @handle</label>
+      <input id="ig-handle" type="text" maxlength="40" placeholder="@username">
+      <p><button id="btn-add-instagram" class="btn primary" type="button">Instagram reel/post jodo</button></p>
+      <p id="instagram-msg" class="muted small" role="status"></p>
+      <h3>List (upar wala pehle dikhega)</h3>
+      <div id="instagram-list" class="list"></div>
+      <p id="instagram-empty" class="empty muted" hidden>Abhi koi Instagram reel/post list me nahi hai.</p>
+    </section>
+
     <section id="section-moderation" class="section" hidden>
       <div class="section-head"><h2>Content moderation</h2></div>
       <p class="muted small">Posts, reels, status aur comments yahan se hata sakte ho. Post/reel ko featured bhi kar sakte ho.</p>
@@ -409,6 +457,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221v"></script>
+<script src="/admin.js?v=20261222b"></script>
 </body>
 </html>

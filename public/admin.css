@@ -431,3 +431,9 @@ html[data-theme="dark"] .tag.job-failed { background: #4a1d1a; color: #ff9d94; }
   .factory-card { padding: 14px 12px; }
   .factory-job-media { flex-basis: 62px; width: 62px; height: 80px; }
 }
+
+.yt-admin-row { display: flex; gap: 12px; align-items: center; }
+.yt-admin-thumb { width: 54px; height: 96px; object-fit: cover; border-radius: 10px; flex: 0 0 auto; background: #111; }
+.yt-admin-info { flex: 1; min-width: 0; }
+.yt-admin-info p { margin: 2px 0; overflow-wrap: anywhere; }
+.yt-admin-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }

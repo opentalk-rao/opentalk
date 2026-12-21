@@ -4894,11 +4894,31 @@ async function openOnboarding() {
 state.reels = [];
 state.reelsMuted = true;
 state.reelObserver = null;
+state.reelsMode = 'opentalk'; // 'opentalk' | 'youtube' | 'instagram'
+state.igEmbeds = [];
+state.igLoadedAt = 0;
+state.igScriptPromise = null;
+state.ytShorts = [];
+state.ytShortsLoadedAt = 0;
+state.ytShortsMuted = true;
+state.ytObserver = null;
 
 function pauseAllReels() {
   document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
+  unloadYtShorts();
+}
+function unloadYtShorts(exceptItem) {
+  document.querySelectorAll('#yt-shorts-feed .yt-short-iframe').forEach((frame) => {
+    if (exceptItem && exceptItem.contains(frame)) return;
+    frame.removeAttribute('src');
+    frame.hidden = true;
+    const item = frame.closest('.yt-short-item');
+    if (item) item.dataset.playing = '';
+  });
 }
 async function loadReels(reset = false) {
+  if (state.reelsMode === 'youtube') { loadYtShorts(); return; }
+  if (state.reelsMode === 'instagram') { loadIgEmbeds(); return; }
   const feed = $('reel-feed');
   if (state.reels.length && state.reelsLoadedAt && Date.now() - state.reelsLoadedAt < 20000) {
     if (!feed.querySelector('.reel-item')) renderReels(); else observeReels();
@@ -4940,6 +4960,254 @@ function observeReels() {
   }, { root: feed, threshold: [0.6] });
   feed.querySelectorAll('.reel-item').forEach((item) => state.reelObserver.observe(item));
 }
+
+// ---------------------------------------------------------------- YouTube Shorts
+// Sirf YouTube ka official embed player chalta hai — download/copy nahi,
+// view asal channel ko jata hai. Dikhne wale Short ka hi iframe load hota hai.
+function setReelsMode(mode) {
+  state.reelsMode = mode;
+  for (const m of ['opentalk', 'youtube', 'instagram']) {
+    const btn = $(`reels-mode-${m}`);
+    btn.classList.toggle('active', m === mode);
+    btn.setAttribute('aria-selected', String(m === mode));
+  }
+  $('reel-feed').hidden = mode !== 'opentalk';
+  $('yt-shorts-feed').hidden = mode !== 'youtube';
+  $('ig-feed').hidden = mode !== 'instagram';
+  $('btn-upload-reel').hidden = mode !== 'opentalk';
+  if (mode !== 'opentalk') {
+    document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
+    $('reels-empty').hidden = true;
+  }
+  if (mode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
+  if (mode !== 'instagram') $('ig-empty').hidden = true;
+  if (mode === 'youtube') loadYtShorts();
+  else if (mode === 'instagram') loadIgEmbeds();
+  else loadReels(true);
+}
+$('reels-mode-opentalk').addEventListener('click', () => setReelsMode('opentalk'));
+$('reels-mode-youtube').addEventListener('click', () => setReelsMode('youtube'));
+$('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagram'));
+
+async function loadYtShorts() {
+  const feed = $('yt-shorts-feed');
+  if (state.ytShorts.length && Date.now() - state.ytShortsLoadedAt < 20000
+      && feed.querySelector('.yt-short-item')) {
+    observeYtShorts();
+    return;
+  }
+  feed.textContent = '';
+  feed.appendChild(skeletonFeed());
+  $('yt-shorts-empty').hidden = true;
+  try {
+    const data = await api('/api/youtube-shorts');
+    state.ytShorts = data.shorts || [];
+    state.ytShortsLoadedAt = Date.now();
+    renderYtShorts();
+  } catch (e) {
+    feed.textContent = '';
+    $('yt-shorts-empty').hidden = false;
+    $('yt-shorts-empty').querySelector('p strong').textContent = e.message;
+  }
+}
+function ytEmbedSrc(short) {
+  const params = new URLSearchParams({
+    autoplay: '1',
+    mute: state.ytShortsMuted ? '1' : '0',
+    playsinline: '1',
+    rel: '0',
+    loop: '1',
+    playlist: short.videoId,
+  });
+  return `${short.embedUrl}?${params.toString()}`;
+}
+function renderYtShorts() {
+  const feed = $('yt-shorts-feed');
+  feed.textContent = '';
+  $('yt-shorts-empty').hidden = state.ytShorts.length > 0;
+  for (const short of state.ytShorts) feed.appendChild(ytShortNode(short));
+  observeYtShorts();
+}
+function observeYtShorts() {
+  if (state.ytObserver) state.ytObserver.disconnect();
+  const feed = $('yt-shorts-feed');
+  state.ytObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const item = entry.target;
+      const frame = item.querySelector('.yt-short-iframe');
+      if (!frame) continue;
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.6
+          && !$('pane-reels').hidden && state.reelsMode === 'youtube') {
+        if (item.dataset.playing !== '1') {
+          unloadYtShorts(item);
+          const short = state.ytShorts.find((x) => String(x.id) === item.dataset.shortId);
+          if (short) {
+            frame.src = ytEmbedSrc(short);
+            frame.hidden = false;
+            item.dataset.playing = '1';
+          }
+        }
+      } else if (item.dataset.playing === '1') {
+        frame.removeAttribute('src');
+        frame.hidden = true;
+        item.dataset.playing = '';
+      }
+    }
+  }, { root: feed, threshold: [0.6] });
+  feed.querySelectorAll('.yt-short-item').forEach((item) => state.ytObserver.observe(item));
+}
+function ytShortNode(short) {
+  const item = el('article', 'reel-item yt-short-item');
+  item.dataset.shortId = short.id;
+
+  const wrap = el('div', 'yt-short-frame-wrap');
+  const thumb = document.createElement('img');
+  thumb.className = 'yt-short-thumb';
+  thumb.src = short.thumbnailUrl;
+  thumb.alt = short.title || 'YouTube Short';
+  thumb.loading = 'lazy';
+  wrap.appendChild(thumb);
+  const frame = document.createElement('iframe');
+  frame.className = 'yt-short-iframe';
+  frame.title = short.title || 'YouTube Short';
+  frame.hidden = true;
+  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  wrap.appendChild(frame);
+  item.appendChild(wrap);
+
+  item.appendChild(el('span', 'yt-short-badge', '▶ YouTube Shorts'));
+
+  const actions = el('div', 'yt-short-actions');
+  const soundWrap = el('div', 'yt-short-action');
+  const soundBtn = el('button', 'yt-short-action-btn', state.ytShortsMuted ? '🔇' : '🔊');
+  soundBtn.type = 'button';
+  soundBtn.setAttribute('aria-label', 'Awaaz chalu ya band karo');
+  const soundLabel = el('span', 'yt-short-action-label', state.ytShortsMuted ? 'Awaaz chalu' : 'Mute karo');
+  soundBtn.addEventListener('click', () => {
+    state.ytShortsMuted = !state.ytShortsMuted;
+    document.querySelectorAll('#yt-shorts-feed .yt-short-action-btn[data-role="yt-sound"]')
+      .forEach((b) => { b.textContent = state.ytShortsMuted ? '🔇' : '🔊'; });
+    document.querySelectorAll('#yt-shorts-feed .yt-short-action-label[data-role="yt-sound-label"]')
+      .forEach((b) => { b.textContent = state.ytShortsMuted ? 'Awaaz chalu' : 'Mute karo'; });
+    if (item.dataset.playing === '1') frame.src = ytEmbedSrc(short);
+  });
+  soundBtn.dataset.role = 'yt-sound';
+  soundLabel.dataset.role = 'yt-sound-label';
+  soundWrap.append(soundBtn, soundLabel);
+
+  const watchWrap = el('div', 'yt-short-action');
+  const watch = el('a', 'yt-short-action-btn', '▶');
+  watch.href = short.watchUrl;
+  watch.target = '_blank';
+  watch.rel = 'noopener noreferrer';
+  watch.setAttribute('aria-label', 'YouTube par dekho');
+  watchWrap.append(watch, el('span', 'yt-short-action-label', 'YouTube par dekho'));
+  actions.append(soundWrap, watchWrap);
+  item.appendChild(actions);
+
+  const bottom = el('div', 'yt-short-bottom');
+  const channel = el('p', 'yt-short-channel');
+  channel.textContent = short.channelName || 'YouTube channel';
+  if (short.channelHandle) {
+    const handle = el('span', 'yt-handle', ` ${short.channelHandle}`);
+    channel.appendChild(handle);
+  }
+  bottom.appendChild(channel);
+  if (short.title) bottom.appendChild(el('p', 'yt-short-title', short.title));
+  item.appendChild(bottom);
+  return item;
+}
+
+
+// ---------------------------------------------------------------- Instagram embeds
+// Sirf Instagram ka official embed dikhta hai — download/copy nahi,
+// view asal account ko jata hai. Script fail ho to link button rehta hai.
+function loadInstagramScript() {
+  if (window.instgrm && window.instgrm.Embeds) return Promise.resolve(true);
+  if (state.igScriptPromise) return state.igScriptPromise;
+  state.igScriptPromise = new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://www.instagram.com/embed.js';
+    script.async = true;
+    script.onload = () => resolve(!!(window.instgrm && window.instgrm.Embeds));
+    script.onerror = () => { state.igScriptPromise = null; resolve(false); };
+    document.head.appendChild(script);
+    setTimeout(() => resolve(!!(window.instgrm && window.instgrm.Embeds)), 8000);
+  });
+  return state.igScriptPromise;
+}
+async function loadIgEmbeds() {
+  const feed = $('ig-feed');
+  if (state.igEmbeds.length && Date.now() - state.igLoadedAt < 20000
+      && feed.querySelector('.ig-item')) {
+    processIgEmbeds();
+    return;
+  }
+  feed.textContent = '';
+  feed.appendChild(skeletonFeed());
+  $('ig-empty').hidden = true;
+  try {
+    const data = await api('/api/instagram-embeds');
+    state.igEmbeds = data.embeds || [];
+    state.igLoadedAt = Date.now();
+    renderIgEmbeds();
+  } catch (e) {
+    feed.textContent = '';
+    $('ig-empty').hidden = false;
+    $('ig-empty').querySelector('p strong').textContent = e.message;
+  }
+}
+function renderIgEmbeds() {
+  const feed = $('ig-feed');
+  feed.textContent = '';
+  $('ig-empty').hidden = state.igEmbeds.length > 0;
+  for (const embed of state.igEmbeds) feed.appendChild(igEmbedNode(embed));
+  processIgEmbeds();
+}
+async function processIgEmbeds() {
+  const ok = await loadInstagramScript();
+  if (ok && window.instgrm && window.instgrm.Embeds) {
+    try { window.instgrm.Embeds.process(); } catch { /* fallback link hai hi */ }
+  }
+}
+function igEmbedNode(embed) {
+  const item = el('article', 'reel-item ig-item');
+  item.dataset.embedId = embed.id;
+  item.appendChild(el('span', 'yt-short-badge', '📷 Instagram'));
+  const wrap = el('div', 'ig-embed-wrap');
+
+  const quote = document.createElement('blockquote');
+  quote.className = 'instagram-media';
+  quote.dataset.instgrmPermalink = embed.permalink;
+  quote.dataset.instgrmVersion = '14';
+  const quoteLink = document.createElement('a');
+  quoteLink.href = embed.permalink;
+  quoteLink.target = '_blank';
+  quoteLink.rel = 'noopener noreferrer';
+  quoteLink.textContent = 'Instagram par dekho';
+  quote.appendChild(quoteLink);
+  wrap.appendChild(quote);
+
+  const fallback = el('div', 'ig-fallback');
+  const account = [embed.accountName, embed.accountHandle].filter(Boolean).join(' ')
+    || 'Instagram account';
+  fallback.appendChild(el('p', 'ig-account', account));
+  if (embed.title) fallback.appendChild(el('p', '', embed.title));
+  fallback.appendChild(el('p', 'muted small',
+    'Embed na khule to neeche wale button se asal Instagram par dekho.'));
+  const open = el('a', 'ig-open-btn', 'Instagram par dekho');
+  open.href = embed.permalink;
+  open.target = '_blank';
+  open.rel = 'noopener noreferrer';
+  fallback.appendChild(open);
+  wrap.appendChild(fallback);
+
+  item.appendChild(wrap);
+  return item;
+}
+
 function reelActionBtn(icon, label, activeClass) {
   const wrap = el('div', 'reel-action');
   const btn = el('button', `reel-action-btn${activeClass ? ` ${activeClass}` : ''}`);

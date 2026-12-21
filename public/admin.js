@@ -1335,6 +1335,8 @@ async function botBulk(action, scope, btn) {
   }
   if (action === 'suspend' && !confirm(
     `${category ? `"${category}" category ke` : 'Saare'} bot suspend kar dein? Unki post/profile bhi band ho jayegi.`)) return;
+  if (action === 'hide' && !confirm(
+    `${category ? `"${category}" category ke` : 'Saare'} bot dusre users se chhupa dein? Bot post karte rahenge, par aam user ko kahin nahi dikhenge. Sirf admin ko dikhenge.`)) return;
   btn.disabled = true;
   try {
     const data = await api('/api/admin/bots/bulk', {
@@ -1358,9 +1360,12 @@ function botItem(bot) {
   name.appendChild(el('span', `tag ${bot.enabled ? 'online' : 'dismissed'}`,
     bot.enabled ? 'CHALU' : 'PAUSE'));
   if (bot.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
+  if (bot.hiddenFromUsers) name.appendChild(el('span', 'tag dismissed', '🙈 CHHUPA HAI'));
   main.appendChild(name);
   main.appendChild(el('div', 'item-sub',
     `@${bot.username} · ${bot.category} · ${bot.followersCount} followers`));
+  if (bot.hiddenFromUsers) main.appendChild(el('div', 'item-sub',
+    '🙈 Dusre users se chhupa hai — feed/search/profile/status/reels/LifeVerse me aam user ko nahi dikhta. Sirf admin ko dikhta hai, post karta rehta hai.'));
   main.appendChild(el('div', 'item-sub',
     `Kul post: ${bot.postCount} · Active status: ${bot.statusCount} · Content: ${bot.contentCount} lines (${bot.contentSource === 'custom' ? 'owner ki jodi hui' : 'library'})`));
   main.appendChild(el('div', 'item-sub',
@@ -1420,6 +1425,25 @@ function botItem(bot) {
       toast(data.message);
       await loadBots();
     }));
+  controls.appendChild(actionBtn(
+    bot.hiddenFromUsers ? '👀 Dusre user ko dikhao' : '🙈 Dusre user se chhupao',
+    bot.hiddenFromUsers ? 'ok' : 'warn', async () => {
+      if (!bot.hiddenFromUsers && !confirm(
+        `@${bot.username} ko dusre users se chhupa dein? Bot post karta rahega, par aam user ko kahin nahi dikhega. Sirf admin ko dikhega.`)) return;
+      const data = await api(`/api/admin/bots/${bot.id}`, {
+        method: 'PATCH', body: { hiddenFromUsers: !bot.hiddenFromUsers },
+      });
+      toast(data.message);
+      await loadBots();
+    }));
+  controls.appendChild(actionBtn('🗑 Bot delete karo', 'danger', async () => {
+    if (!confirm(`@${bot.username} aur uski saari post hamesha ke liye delete kar dein? Wapas nahi aayega.`)) return;
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'DELETE', body: { keepPosts: false },
+    });
+    toast(data.message);
+    await loadBots();
+  }));
   controls.appendChild(actionBtn('Frequency save karo', 'ghost', async () => {
     const data = await api(`/api/admin/bots/${bot.id}`, {
       method: 'PATCH', body: { frequency: freqSelect.value },
@@ -1838,6 +1862,7 @@ function lifeVerseCitizenItem(citizen) {
   appendBadgeTitle(name, citizen);
   name.appendChild(el('span', 'tag online', 'AI CITIZEN'));
   if (citizen.paused) name.appendChild(el('span', 'tag dismissed', 'PAUSE'));
+  if (citizen.hiddenFromUsers) name.appendChild(el('span', 'tag dismissed', '🙈 CHHUPA HAI'));
   main.appendChild(name);
   main.appendChild(el('p', 'muted small',
     `@${citizen.username} · ${citizen.moodEmoji} ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.friendsCount} AI dost · diary ${citizen.diaryCount} entry`));
@@ -1918,6 +1943,23 @@ function lifeVerseCitizenItem(citizen) {
     } catch (e) { toast(e.message, true); }
     finally { pause.disabled = false; }
   });
+  const hide = el('button', `btn ${citizen.hiddenFromUsers ? 'ok' : 'warn'}`,
+    citizen.hiddenFromUsers ? '👀 Dusre user ko dikhao' : '🙈 Dusre user se chhupao');
+  hide.type = 'button';
+  hide.addEventListener('click', async () => {
+    if (!citizen.hiddenFromUsers && !confirm(
+      `@${citizen.username} ko dusre users se chhupa dein? Citizen post karta rahega, par aam user ko kahin nahi dikhega.`)) return;
+    hide.disabled = true;
+    try {
+      const result = await api(`/api/admin/lifeverse/citizens/${citizen.id}`, {
+        method: 'PATCH', body: { hiddenFromUsers: !citizen.hiddenFromUsers },
+      });
+      toast(result.message || (citizen.hiddenFromUsers
+        ? 'Citizen dusre users ko phir dikhne laga.' : 'Citizen dusre users se chhup gaya.'));
+      await loadLifeVerseAdmin();
+    } catch (e) { toast(e.message, true); }
+    finally { hide.disabled = false; }
+  });
   const del = el('button', 'btn danger', 'Citizen delete karo');
   del.type = 'button';
   del.addEventListener('click', async () => {
@@ -1931,7 +1973,7 @@ function lifeVerseCitizenItem(citizen) {
     } catch (e) { toast(e.message, true); }
     finally { del.disabled = false; }
   });
-  actions.append(save, pause, del);
+  actions.append(save, pause, hide, del);
   item.appendChild(actions);
   return item;
 }
@@ -2010,11 +2052,204 @@ $('btn-lv-community-create').addEventListener('click', async () => {
   } finally { btn.disabled = false; }
 });
 
+
+// ---------------------------------------------------------------- YouTube Shorts
+async function loadYouTubeShorts() {
+  const data = await api('/api/admin/youtube-shorts');
+  renderYouTubeShorts(data.shorts || []);
+}
+function renderYouTubeShorts(shorts) {
+  const list = $('youtube-list');
+  list.textContent = '';
+  $('youtube-empty').hidden = shorts.length > 0;
+  shorts.forEach((short, index) => {
+    const row = document.createElement('div');
+    row.className = 'yt-admin-row';
+    const thumb = document.createElement('img');
+    thumb.className = 'yt-admin-thumb';
+    thumb.src = short.thumbnailUrl;
+    thumb.alt = '';
+    thumb.loading = 'lazy';
+    const info = document.createElement('div');
+    info.className = 'yt-admin-info';
+    const title = document.createElement('p');
+    const strong = document.createElement('strong');
+    strong.textContent = `${index + 1}. ${short.title || short.videoId}`;
+    title.appendChild(strong);
+    const channel = document.createElement('p');
+    channel.className = 'muted small';
+    channel.textContent = [short.channelName, short.channelHandle].filter(Boolean).join(' ') || 'Channel naam nahi diya';
+    const link = document.createElement('a');
+    link.href = short.watchUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = short.watchUrl;
+    const linkP = document.createElement('p');
+    linkP.className = 'small';
+    linkP.appendChild(link);
+    info.append(title, channel, linkP);
+
+    const actions = document.createElement('div');
+    actions.className = 'yt-admin-actions';
+    const mkBtn = (label, cls, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn small-btn ${cls}`;
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const move = async (direction) => {
+      try {
+        const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
+          method: 'PATCH', body: { direction },
+        });
+        renderYouTubeShorts(data.shorts || []);
+      } catch (e) { toast(e.message, true); }
+    };
+    if (index > 0) actions.appendChild(mkBtn('↑ Upar', 'ghost', () => move('up')));
+    if (index < shorts.length - 1) actions.appendChild(mkBtn('↓ Neeche', 'ghost', () => move('down')));
+    actions.appendChild(mkBtn('Hatao', 'danger', async () => {
+      if (!confirm(`"${short.title || short.videoId}" list se hat jayega. Pakka?`)) return;
+      try {
+        const data = await api(`/api/admin/youtube-shorts/${short.id}`, { method: 'DELETE' });
+        renderYouTubeShorts(data.shorts || []);
+        toast(data.message || 'Short hat gaya.');
+      } catch (e) { toast(e.message, true); }
+    }));
+    row.append(thumb, info, actions);
+    list.appendChild(row);
+  });
+}
+$('btn-refresh-youtube').addEventListener('click', () => {
+  loadYouTubeShorts().catch((e) => toast(e.message, true));
+});
+$('btn-add-youtube').addEventListener('click', async () => {
+  const btn = $('btn-add-youtube');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/youtube-shorts', {
+      method: 'POST',
+      body: {
+        url: $('yt-url').value.trim(),
+        title: $('yt-title').value.trim(),
+        channelName: $('yt-channel').value.trim(),
+        channelHandle: $('yt-handle').value.trim(),
+      },
+    });
+    renderYouTubeShorts(data.shorts || []);
+    $('youtube-msg').textContent = data.message || 'Short jud gaya.';
+    toast(data.message || 'Short jud gaya.');
+    $('yt-url').value = '';
+    $('yt-title').value = '';
+  } catch (e) {
+    $('youtube-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+
+// ---------------------------------------------------------------- Instagram embeds
+async function loadInstagramEmbeds() {
+  const data = await api('/api/admin/instagram-embeds');
+  renderInstagramEmbeds(data.embeds || []);
+}
+function renderInstagramEmbeds(embeds) {
+  const list = $('instagram-list');
+  list.textContent = '';
+  $('instagram-empty').hidden = embeds.length > 0;
+  embeds.forEach((embed, index) => {
+    const row = document.createElement('div');
+    row.className = 'yt-admin-row';
+    const info = document.createElement('div');
+    info.className = 'yt-admin-info';
+    const title = document.createElement('p');
+    const strong = document.createElement('strong');
+    strong.textContent = `${index + 1}. ${embed.title || embed.shortcode} (${embed.kind})`;
+    title.appendChild(strong);
+    const account = document.createElement('p');
+    account.className = 'muted small';
+    account.textContent = [embed.accountName, embed.accountHandle].filter(Boolean).join(' ') || 'Account naam nahi diya';
+    const link = document.createElement('a');
+    link.href = embed.permalink;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = embed.permalink;
+    const linkP = document.createElement('p');
+    linkP.className = 'small';
+    linkP.appendChild(link);
+    info.append(title, account, linkP);
+
+    const actions = document.createElement('div');
+    actions.className = 'yt-admin-actions';
+    const mkBtn = (label, cls, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `btn small-btn ${cls}`;
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const move = async (direction) => {
+      try {
+        const data = await api(`/api/admin/instagram-embeds/${embed.id}`, {
+          method: 'PATCH', body: { direction },
+        });
+        renderInstagramEmbeds(data.embeds || []);
+      } catch (e) { toast(e.message, true); }
+    };
+    if (index > 0) actions.appendChild(mkBtn('↑ Upar', 'ghost', () => move('up')));
+    if (index < embeds.length - 1) actions.appendChild(mkBtn('↓ Neeche', 'ghost', () => move('down')));
+    actions.appendChild(mkBtn('Hatao', 'danger', async () => {
+      if (!confirm(`"${embed.title || embed.shortcode}" list se hat jayega. Pakka?`)) return;
+      try {
+        const data = await api(`/api/admin/instagram-embeds/${embed.id}`, { method: 'DELETE' });
+        renderInstagramEmbeds(data.embeds || []);
+        toast(data.message || 'Instagram item hat gaya.');
+      } catch (e) { toast(e.message, true); }
+    }));
+    row.append(info, actions);
+    list.appendChild(row);
+  });
+}
+$('btn-refresh-instagram').addEventListener('click', () => {
+  loadInstagramEmbeds().catch((e) => toast(e.message, true));
+});
+$('btn-add-instagram').addEventListener('click', async () => {
+  const btn = $('btn-add-instagram');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/instagram-embeds', {
+      method: 'POST',
+      body: {
+        url: $('ig-url').value.trim(),
+        title: $('ig-title').value.trim(),
+        accountName: $('ig-account').value.trim(),
+        accountHandle: $('ig-handle').value.trim(),
+      },
+    });
+    renderInstagramEmbeds(data.embeds || []);
+    $('instagram-msg').textContent = data.message || 'Instagram item jud gaya.';
+    toast(data.message || 'Instagram item jud gaya.');
+    $('ig-url').value = '';
+    $('ig-title').value = '';
+  } catch (e) {
+    $('instagram-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 // ---------------------------------------------------------------- tabs + boot
 const LOADERS = {
   dashboard: async () => { await loadStats(); loadAnalytics(); },
   users: loadUsers, effects: loadEffectsAdmin, bots: loadBots, lifeverse: loadLifeVerseAdmin, posts: loadPosts, moderation: () => loadModeration(),
-  settings: loadSettings, reports: loadReports,
+  settings: loadSettings, reports: loadReports, youtube: loadYouTubeShorts, instagram: loadInstagramEmbeds,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };
 document.querySelectorAll('.tab').forEach((tab) => {

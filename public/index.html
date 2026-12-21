@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221v">
+<link rel="stylesheet" href="/style.css?v=20261222b">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -170,10 +170,24 @@
 
         <div id="pane-reels" class="pane pane-reels" hidden>
           <div class="reels-topbar">
-            <span class="reels-title">Reels</span>
+            <div class="reels-switch" role="tablist" aria-label="Reels ya YouTube Shorts">
+              <button id="reels-mode-opentalk" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">OpenTalk</button>
+              <button id="reels-mode-youtube" class="reels-switch-btn" type="button" role="tab" aria-selected="false">YouTube Shorts</button>
+              <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
+            </div>
             <button id="btn-upload-reel" class="icon-btn reels-upload-btn" type="button" aria-label="Reel upload karo" title="Reel upload karo"><span class="icon" data-icon="plus"></span></button>
           </div>
           <div id="reel-feed" class="reel-feed"></div>
+          <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed" hidden></div>
+          <div id="yt-shorts-empty" class="reels-empty" hidden>
+            <p><strong>Abhi koi YouTube Short nahi hai</strong></p>
+            <p class="muted">Owner admin panel se Shorts jodega, phir yahan official YouTube player me chalenge.</p>
+          </div>
+          <div id="ig-feed" class="reel-feed ig-feed" hidden></div>
+          <div id="ig-empty" class="reels-empty" hidden>
+            <p><strong>Abhi koi Instagram reel nahi hai</strong></p>
+            <p class="muted">Owner admin panel se Instagram reel/post jodega, phir yahan official Instagram embed me dikhenge.</p>
+          </div>
           <div id="reels-empty" class="reels-empty" hidden>
             <p><strong>Abhi koi reel nahi hai</strong></p>
             <p class="muted">Pehli reel tum upload karo — upar wale + button se video chuno.</p>
@@ -641,6 +655,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221v"></script>
+<script src="/app.js?v=20261222b"></script>
 </body>
 </html>
