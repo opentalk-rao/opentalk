@@ -9,6 +9,7 @@ const state = {
   socket: null,
   email: '',
   typingTimer: null,
+  call: null,
 };
 
 function el(tag, className, text) {
@@ -206,6 +207,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     $('btn-new-chat').hidden = name !== 'chats';
     if (name === 'updates') loadStatuses();
     if (name === 'communities') renderGroupList();
+    if (name === 'calls') loadCallHistory();
   });
 });
 
@@ -224,6 +226,7 @@ $('menu-dark').addEventListener('click', () => {
 $('menu-privacy').addEventListener('click', () => { location.href = '/privacy'; });
 $('menu-terms').addEventListener('click', () => { location.href = '/terms'; });
 async function logout() {
+  if (state.call) endCallLocal('Call kat gayi.');
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   if (state.socket) state.socket.disconnect();
   state.me = null; state.chats = []; state.currentChat = null;
@@ -336,6 +339,9 @@ async function openChat(chatId) {
       data.chat.other ? data.chat.other.name : data.chat.title,
       data.chat.other ? data.chat.other.username : null
     );
+    const canCall = data.chat.type === 'dm' && !!data.chat.other;
+    $('btn-voice-call').hidden = !canCall;
+    $('btn-video-call').hidden = !canCall;
     renderMessages();
     markRead();
     renderChatList();
@@ -533,6 +539,50 @@ function connectSocket() {
     loadChats();
   });
   socket.on('chat:new', () => loadChats());
+  socket.on('call:invite', onIncomingCall);
+  socket.on('call:answer', async ({ sdp }) => {
+    const call = state.call;
+    if (!call || !call.pc || call.direction !== 'outgoing') return;
+    try {
+      await call.pc.setRemoteDescription(sdp);
+      await flushIce(call);
+      callStatusText('Jud raha hai…');
+    } catch {
+      failCall(call, 'Call connect nahi ho payi. Dobara try karo.');
+    }
+  });
+  socket.on('call:ice', ({ candidate }) => {
+    if (state.call) addIce(state.call, candidate);
+  });
+  socket.on('call:reject', () => {
+    if (!state.call) return;
+    cleanupCall(state.call);
+    alert('Dost ne call kaat di.');
+  });
+  socket.on('call:busy', () => {
+    if (!state.call) return;
+    cleanupCall(state.call);
+    alert('Dost abhi dusri call par hai.');
+  });
+  socket.on('call:unavailable', () => {
+    if (!state.call) return;
+    cleanupCall(state.call);
+    alert('Dost abhi online nahi hai. Baad me try karo.');
+  });
+  socket.on('call:end', ({ reason }) => {
+    if (!state.call) return;
+    const wasConnected = !!state.call.connectedAt;
+    cleanupCall(state.call);
+    if (!wasConnected) {
+      alert(reason === 'disconnect' ? 'Dost ka connection toot gaya.' : 'Call khatam ho gayi.');
+    }
+  });
+  socket.on('disconnect', () => {
+    if (state.call) {
+      cleanupCall(state.call);
+      alert('Internet connection toot gaya, call kat gayi.');
+    }
+  });
   socket.on('typing', ({ chatId, username, isTyping }) => {
     if (!state.currentChat || chatId !== state.currentChat.id) return;
     const line = $('typing-line');
@@ -561,6 +611,426 @@ function connectSocket() {
     if (changed) renderMessages();
   });
 }
+
+// ---------------------------------------------------------------- calling
+// Asli 1-1 voice/video call: WebRTC + Socket.IO signaling + free STUN.
+// Koi paid TURN server nahi hai, isliye kuch network (sakht NAT) par call
+// connect nahi hogi — tab imaandaar error dikhega, fake "connected" kabhi nahi.
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
+function callStatusText(text) { $('call-status').textContent = text; }
+function callNote(text) {
+  const n = $('call-note');
+  n.hidden = !text;
+  n.textContent = text || '';
+}
+function fmtDuration(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  const mm = h ? String(m).padStart(2, '0') : String(m);
+  return `${h ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
+}
+
+function showCallScreen(call, statusText) {
+  $('call-screen').hidden = false;
+  $('call-screen').classList.remove('has-remote-video');
+  $('remote-video').hidden = true;
+  $('call-avatar').textContent = initials(call.other.name, call.other.username);
+  $('call-name').textContent = call.other.name || `@${call.other.username}`;
+  $('call-username').textContent = call.other.username ? `@${call.other.username}` : '';
+  callStatusText(statusText);
+  callNote('');
+  const incoming = call.direction === 'incoming' && call.phase === 'ringing';
+  $('ctl-accept-wrap').hidden = !incoming;
+  $('label-end').textContent = incoming ? 'Kaato' : 'Kaato';
+  const inCall = !incoming;
+  $('ctl-mute-wrap').hidden = !inCall;
+  $('ctl-speaker-wrap').hidden = !inCall;
+  $('ctl-camera-wrap').hidden = !(inCall && call.kind === 'video');
+  $('ctl-switch-wrap').hidden = !(inCall && call.kind === 'video');
+  $('btn-call-mute').classList.remove('off');
+  $('btn-call-mute').textContent = '🎙️';
+  $('label-mute').textContent = 'Mute';
+  $('btn-call-camera').classList.remove('off');
+  $('label-camera').textContent = 'Camera';
+}
+
+function startRingtone() {
+  stopRingtone();
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const beep = () => {
+      if (!state.call || state.call.phase !== 'ringing') return;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.7);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.75);
+    };
+    beep();
+    const timer = setInterval(beep, 1800);
+    if (state.call) state.call.ringtone = { ctx, timer };
+  } catch { /* ringtone na baje to bhi call screen dikhegi */ }
+  if (navigator.vibrate) navigator.vibrate([400, 200, 400]);
+}
+function stopRingtone() {
+  if (state.call && state.call.ringtone) {
+    clearInterval(state.call.ringtone.timer);
+    state.call.ringtone.ctx.close().catch(() => {});
+    state.call.ringtone = null;
+  }
+  if (navigator.vibrate) navigator.vibrate(0);
+}
+
+async function getCallMedia(kind, facingMode) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('Is browser me camera/mic nahi chal sakta. Chrome me kholo aur HTTPS link use karo.');
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true },
+      video: kind === 'video'
+        ? { facingMode: facingMode || 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+        : false,
+    });
+  } catch (e) {
+    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+      throw new Error(kind === 'video'
+        ? 'Camera aur mic ki permission nahi mili. Browser setting me permission do, phir dobara try karo.'
+        : 'Mic ki permission nahi mili. Browser setting me permission do, phir dobara try karo.');
+    }
+    if (e && (e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) {
+      throw new Error(kind === 'video' ? 'Camera nahi mila.' : 'Mic nahi mila.');
+    }
+    throw new Error('Camera/mic shuru nahi ho paya. Dobara try karo.');
+  }
+}
+
+function makePeer(call) {
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  call.pc = pc;
+  call.remoteStream = new MediaStream();
+  $('remote-video').srcObject = call.remoteStream;
+  pc.ontrack = (event) => {
+    for (const track of event.streams[0] ? event.streams[0].getTracks() : [event.track]) {
+      if (!call.remoteStream.getTracks().includes(track)) call.remoteStream.addTrack(track);
+    }
+    if (call.kind === 'video' && event.track.kind === 'video') {
+      $('remote-video').hidden = false;
+      $('call-screen').classList.add('has-remote-video');
+    }
+    $('remote-video').play().catch(() => {});
+  };
+  pc.onicecandidate = (event) => {
+    if (event.candidate && state.socket && state.call === call) {
+      state.socket.emit('call:ice', {
+        toUserId: call.other.id,
+        candidate: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
+      });
+    }
+  };
+  const onState = () => {
+    if (state.call !== call) return;
+    const s = pc.connectionState || pc.iceConnectionState;
+    if (s === 'connected' || s === 'completed') {
+      if (!call.connectedAt) {
+        call.connectedAt = Date.now();
+        call.phase = 'active';
+        stopRingtone();
+        showCallScreen(call, '00:00');
+        if (call.kind === 'video') $('local-video').hidden = false;
+        call.timer = setInterval(() => {
+          if (state.call === call && call.connectedAt) {
+            callStatusText(fmtDuration((Date.now() - call.connectedAt) / 1000));
+          }
+        }, 500);
+      }
+    } else if (s === 'failed') {
+      failCall(call, 'Call connect nahi ho payi. Dono ke network ki wajah se seedha connection nahi bana — Wi-Fi badal kar ya mobile data par dobara try karo.');
+    } else if (s === 'disconnected') {
+      callNote('Connection kamzor hai, dobara judne ki koshish ho rahi hai…');
+      clearTimeout(call.disconnectTimer);
+      call.disconnectTimer = setTimeout(() => {
+        if (state.call === call && pc.connectionState !== 'connected') {
+          failCall(call, 'Call kat gayi — network connection toot gaya. Dobara try karo.');
+        }
+      }, 12000);
+    } else if (s === 'closed') {
+      // cleanupCall sambhal lega
+    }
+  };
+  pc.onconnectionstatechange = onState;
+  pc.oniceconnectionstatechange = onState;
+  return pc;
+}
+
+async function addIce(call, candidate) {
+  if (!call.pc) return;
+  if (!call.pc.remoteDescription) {
+    call.pendingIce.push(candidate);
+    return;
+  }
+  try { await call.pc.addIceCandidate(candidate); } catch { /* purana candidate ignore */ }
+}
+async function flushIce(call) {
+  const queued = call.pendingIce.splice(0);
+  for (const c of queued) {
+    try { await call.pc.addIceCandidate(c); } catch { /* ignore */ }
+  }
+}
+
+function cleanupCall(call) {
+  stopRingtone();
+  if (!call) return;
+  clearInterval(call.timer);
+  clearTimeout(call.ringTimeout);
+  clearTimeout(call.disconnectTimer);
+  if (call.localStream) for (const t of call.localStream.getTracks()) t.stop();
+  if (call.pc) { try { call.pc.close(); } catch { /* ignore */ } }
+  $('local-video').srcObject = null;
+  $('local-video').hidden = true;
+  $('remote-video').srcObject = null;
+  $('remote-video').hidden = true;
+  $('call-screen').classList.remove('has-remote-video');
+  $('call-screen').hidden = true;
+  if (state.call === call) state.call = null;
+  loadCallHistory();
+}
+function endCallLocal(message) {
+  const call = state.call;
+  if (!call) return;
+  if (state.socket) {
+    const event = call.direction === 'incoming' && call.phase === 'ringing' ? 'call:reject' : 'call:end';
+    state.socket.emit(event, { toUserId: call.other.id });
+  }
+  cleanupCall(call);
+  if (message) alert(message);
+}
+function failCall(call, message) {
+  if (state.call !== call) return;
+  if (state.socket) state.socket.emit('call:end', { toUserId: call.other.id });
+  cleanupCall(call);
+  alert(message);
+}
+
+async function startCall(other, kind) {
+  if (!other || !other.id) { alert('Call sirf 1-1 chat me hoti hai.'); return; }
+  if (state.call) { alert('Tum pehle se ek call par ho.'); return; }
+  if (!state.socket || !state.socket.connected) { alert('Internet connection nahi hai. Thodi der baad try karo.'); return; }
+  const call = {
+    other, kind, direction: 'outgoing', phase: 'ringing',
+    pc: null, localStream: null, pendingIce: [], facingMode: 'user',
+    connectedAt: null, timer: null, ringtone: null,
+  };
+  state.call = call;
+  showCallScreen(call, kind === 'video' ? 'Video call lag rahi hai…' : 'Call lag rahi hai…');
+  try {
+    call.localStream = await getCallMedia(kind, call.facingMode);
+    if (state.call !== call) { for (const t of call.localStream.getTracks()) t.stop(); return; }
+    if (kind === 'video') {
+      $('local-video').srcObject = call.localStream;
+      $('local-video').hidden = false;
+    }
+    const pc = makePeer(call);
+    for (const track of call.localStream.getTracks()) pc.addTrack(track, call.localStream);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    call.ringTimeout = setTimeout(() => {
+      if (state.call === call && !call.connectedAt) {
+        endCallLocal('Dost ne call nahi uthayi.');
+      }
+    }, 45000);
+    state.socket.emit('call:invite', { toUserId: other.id, kind, sdp: pc.localDescription }, (ack) => {
+      if (state.call !== call) return;
+      if (!ack || !ack.ok) {
+        cleanupCall(call);
+        alert((ack && ack.error) || 'Call nahi lagi. Dobara try karo.');
+      } else {
+        call.callId = ack.callId;
+        callStatusText('Ghanti ja rahi hai…');
+      }
+    });
+  } catch (e) {
+    cleanupCall(call);
+    alert(e.message || 'Call shuru nahi ho payi.');
+  }
+}
+
+async function acceptCall() {
+  const call = state.call;
+  if (!call || call.direction !== 'incoming' || call.phase !== 'ringing') return;
+  call.phase = 'connecting';
+  stopRingtone();
+  showCallScreen(call, 'Jud raha hai…');
+  try {
+    call.localStream = await getCallMedia(call.kind, call.facingMode);
+    if (state.call !== call) { for (const t of call.localStream.getTracks()) t.stop(); return; }
+    if (call.kind === 'video') {
+      $('local-video').srcObject = call.localStream;
+      $('local-video').hidden = false;
+    }
+    const pc = makePeer(call);
+    for (const track of call.localStream.getTracks()) pc.addTrack(track, call.localStream);
+    await pc.setRemoteDescription(call.remoteSdp);
+    await flushIce(call);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    state.socket.emit('call:answer', { toUserId: call.other.id, sdp: pc.localDescription }, (ack) => {
+      if (state.call === call && ack && !ack.ok) {
+        cleanupCall(call);
+        alert('Call khatam ho gayi.');
+      }
+    });
+  } catch (e) {
+    if (state.socket) state.socket.emit('call:reject', { toUserId: call.other.id });
+    cleanupCall(call);
+    alert(e.message || 'Call uth nahi payi.');
+  }
+}
+
+function onIncomingCall({ callId, kind, sdp, from }) {
+  if (!from || !from.id) return;
+  if (state.call) {
+    if (state.socket) state.socket.emit('call:busy', { toUserId: from.id });
+    return;
+  }
+  const call = {
+    callId, other: from, kind: kind === 'video' ? 'video' : 'audio',
+    direction: 'incoming', phase: 'ringing', remoteSdp: sdp,
+    pc: null, localStream: null, pendingIce: [], facingMode: 'user',
+    connectedAt: null, timer: null, ringtone: null,
+  };
+  state.call = call;
+  showCallScreen(call, kind === 'video' ? 'Video call aa rahi hai…' : 'Voice call aa rahi hai…');
+  startRingtone();
+  call.ringTimeout = setTimeout(() => {
+    if (state.call === call && call.phase === 'ringing') cleanupCall(call);
+  }, 45000);
+}
+
+$('btn-voice-call').addEventListener('click', () => {
+  if (state.currentChat) startCall(state.currentChat.other, 'audio');
+});
+$('btn-video-call').addEventListener('click', () => {
+  if (state.currentChat) startCall(state.currentChat.other, 'video');
+});
+$('btn-call-accept').addEventListener('click', acceptCall);
+$('btn-call-end').addEventListener('click', () => endCallLocal(''));
+$('btn-call-mute').addEventListener('click', () => {
+  const call = state.call;
+  if (!call || !call.localStream) return;
+  const track = call.localStream.getAudioTracks()[0];
+  if (!track) return;
+  track.enabled = !track.enabled;
+  $('btn-call-mute').classList.toggle('off', !track.enabled);
+  $('btn-call-mute').textContent = track.enabled ? '🎙️' : '🔇';
+  $('label-mute').textContent = track.enabled ? 'Mute' : 'Unmute';
+});
+$('btn-call-camera').addEventListener('click', () => {
+  const call = state.call;
+  if (!call || !call.localStream) return;
+  const track = call.localStream.getVideoTracks()[0];
+  if (!track) return;
+  track.enabled = !track.enabled;
+  $('btn-call-camera').classList.toggle('off', !track.enabled);
+  $('label-camera').textContent = track.enabled ? 'Camera' : 'Camera on';
+  $('local-video').hidden = !track.enabled;
+});
+$('btn-call-switch').addEventListener('click', async () => {
+  const call = state.call;
+  if (!call || !call.pc || call.kind !== 'video') return;
+  const nextFacing = call.facingMode === 'user' ? 'environment' : 'user';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: nextFacing } }, audio: false,
+    });
+    const newTrack = stream.getVideoTracks()[0];
+    const sender = call.pc.getSenders().find(s => s.track && s.track.kind === 'video');
+    if (sender) await sender.replaceTrack(newTrack);
+    const oldTrack = call.localStream.getVideoTracks()[0];
+    if (oldTrack) { call.localStream.removeTrack(oldTrack); oldTrack.stop(); }
+    call.localStream.addTrack(newTrack);
+    $('local-video').srcObject = call.localStream;
+    $('local-video').hidden = false;
+    call.facingMode = nextFacing;
+  } catch {
+    callNote('Dusra camera nahi mila. Yehi camera chal raha hai.');
+  }
+});
+$('btn-call-speaker').addEventListener('click', async () => {
+  const video = $('remote-video');
+  if (video.setSinkId) {
+    try {
+      await video.setSinkId('');
+      callNote('Awaaz speaker par hai. Volume phone ke button se badhao.');
+      return;
+    } catch { /* neeche wala note dikhega */ }
+  }
+  callNote('Is browser me speaker alag se nahi badalta — awaaz phone ke speaker/earpiece se aayegi, volume button se badhao.');
+});
+window.addEventListener('beforeunload', () => {
+  if (state.call && state.socket) {
+    state.socket.emit('call:end', { toUserId: state.call.other.id });
+  }
+});
+
+// ---------------------------------------------------------------- call history
+async function loadCallHistory() {
+  const list = $('call-list');
+  if (!list) return;
+  try {
+    const data = await api('/api/calls');
+    list.textContent = '';
+    for (const c of data.calls) list.appendChild(callRow(c));
+    $('calls-empty').hidden = data.calls.length > 0;
+  } catch (e) { console.error(e); }
+}
+function callRow(c) {
+  const row = el('div', 'call-row');
+  const other = c.other || { name: 'Deleted user', username: null };
+  row.appendChild(avatarNode(other.name, other.username, other.online));
+  const main = el('div', 'chat-row-main');
+  main.appendChild(el('div', 'chat-name', other.name || `@${other.username}`));
+  const arrow = c.direction === 'outgoing' ? '↗' : '↙';
+  const kindText = c.kind === 'video' ? '🎥 Video' : '📞 Voice';
+  let statusText = '';
+  if (c.status === 'missed') statusText = c.direction === 'incoming' ? 'Missed call' : 'Jawab nahi mila';
+  else if (c.status === 'rejected') statusText = c.direction === 'incoming' ? 'Kaati gayi' : 'Dost ne kaat di';
+  else statusText = fmtDuration(c.durationSeconds || 0);
+  const sub = el('div', 'chat-sub');
+  const statusSpan = el('span', c.status === 'missed' && c.direction === 'incoming' ? 'missed' : '', statusText);
+  sub.append(
+    document.createTextNode(`${arrow} ${kindText} · `),
+    statusSpan,
+    document.createTextNode(` · ${fmtTime(c.startedAt)}${other.username ? ` · @${other.username}` : ''}`)
+  );
+  main.appendChild(sub);
+  row.appendChild(main);
+  if (c.other) {
+    const btns = el('div', 'call-back-btns');
+    const voice = el('button', 'icon-btn', '📞');
+    voice.setAttribute('aria-label', 'Voice call karo');
+    voice.addEventListener('click', () => startCall(c.other, 'audio'));
+    const video = el('button', 'icon-btn', '🎥');
+    video.setAttribute('aria-label', 'Video call karo');
+    video.addEventListener('click', () => startCall(c.other, 'video'));
+    btns.append(voice, video);
+    row.appendChild(btns);
+  }
+  return row;
+}
+
 
 // ---------------------------------------------------------------- boot
 (async () => {

@@ -236,3 +236,81 @@ html[data-theme="dark"] .composer input { background: var(--surface); }
   }
   .chat-placeholder { display: none !important; }
 }
+
+/* calling */
+.call-head-btn { color: var(--blue); font-size: 20px; }
+.call-row {
+  display: flex; gap: 12px; align-items: center; width: 100%; min-width: 0;
+  padding: 11px 16px; color: var(--ink);
+}
+.call-row:hover { background: var(--surface); }
+.call-row .chat-sub .missed { color: var(--danger); font-weight: 600; }
+.call-back-btns { display: flex; gap: 4px; flex: 0 0 auto; }
+.call-back-btns .icon-btn { color: var(--blue); font-size: 19px; }
+.call-screen {
+  position: fixed; inset: 0; z-index: 200; overflow: hidden;
+  background: linear-gradient(180deg, #0d2f4d 0%, #081a2c 70%, #050f1a 100%);
+  color: #fff; display: flex; flex-direction: column;
+}
+.remote-video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; background: #000;
+}
+.call-avatar-wrap {
+  position: relative; z-index: 2; flex: 1; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: calc(28px + env(safe-area-inset-top)) 24px 12px;
+}
+.call-screen.has-remote-video .call-avatar-wrap {
+  justify-content: flex-start; padding-top: calc(18px + env(safe-area-inset-top));
+  text-shadow: 0 1px 8px rgba(0,0,0,.65);
+}
+.call-screen.has-remote-video .call-avatar { display: none; }
+.avatar.call-avatar {
+  width: 118px; height: 118px; font-size: 48px; margin-bottom: 20px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.35);
+}
+.call-name { font-size: 29px; font-weight: 800; margin: 0; max-width: 100%; overflow-wrap: anywhere; }
+.call-username { margin: 5px 0 0; color: #bcd9f2; font-size: 16px; }
+.call-status { margin: 16px 0 0; color: #e6f2fc; font-size: 16px; }
+.local-video {
+  position: absolute; z-index: 3;
+  right: 14px; top: calc(14px + env(safe-area-inset-top));
+  width: 104px; height: 148px; max-width: 32vw;
+  object-fit: cover; border-radius: 16px; background: #000;
+  border: 2px solid rgba(255,255,255,.75); box-shadow: 0 8px 24px rgba(0,0,0,.4);
+}
+.call-screen.has-remote-video .call-avatar-wrap { padding-right: 132px; align-items: flex-start; text-align: left; }
+.call-note {
+  position: relative; z-index: 2; margin: 0 auto; max-width: min(440px, 92vw);
+  text-align: center; color: #ffe1a8; font-size: 14px; padding: 0 16px 8px;
+}
+.call-controls {
+  position: relative; z-index: 2; display: flex; justify-content: center; align-items: flex-start;
+  gap: clamp(10px, 4vw, 26px); flex-wrap: wrap;
+  padding: 16px 12px calc(24px + env(safe-area-inset-bottom));
+}
+.call-ctl {
+  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  flex: 0 0 auto; font-size: 12.5px; color: #dceefb;
+}
+.call-btn {
+  width: 58px; min-width: 58px; max-width: 58px;
+  height: 58px; min-height: 58px; max-height: 58px;
+  flex: 0 0 58px; padding: 0; margin: 0; border: 0; border-radius: 50%;
+  background: rgba(255,255,255,.18); color: #fff; font-size: 24px; line-height: 1;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.call-btn.off { background: #fff; color: #17324a; }
+.call-btn.accept { background: #1faa55; width: 66px; min-width: 66px; max-width: 66px; height: 66px; min-height: 66px; max-height: 66px; flex-basis: 66px; }
+.call-btn.end {
+  background: var(--danger); width: 66px; min-width: 66px; max-width: 66px;
+  height: 66px; min-height: 66px; max-height: 66px; flex-basis: 66px;
+  transform: rotate(135deg);
+}
+@media (max-width: 380px) {
+  .call-btn { width: 52px; min-width: 52px; max-width: 52px; height: 52px; min-height: 52px; max-height: 52px; flex-basis: 52px; font-size: 21px; }
+  .call-btn.accept, .call-btn.end { width: 60px; min-width: 60px; max-width: 60px; height: 60px; min-height: 60px; max-height: 60px; flex-basis: 60px; }
+  .local-video { width: 88px; height: 124px; }
+  .call-screen.has-remote-video .call-avatar-wrap { padding-right: 112px; }
+}

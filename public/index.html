@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221d">
+<link rel="stylesheet" href="/style.css?v=20261221e">
 </head>
 <body>
 
@@ -99,10 +99,11 @@
         </div>
 
         <div id="pane-calls" class="pane" hidden>
-          <div class="empty">
+          <div id="call-list"></div>
+          <div id="calls-empty" class="empty" hidden>
             <p class="big-icon">📞</p>
-            <p><strong>Voice aur video call jald aa raha hai</strong></p>
-            <p class="muted">Abhi chat ka maza lo. Call wala feature taiyaar hote hi yahin dikhega.</p>
+            <p><strong>Abhi koi call nahi hui</strong></p>
+            <p class="muted">Kisi dost ki chat kholo aur upar phone ya video wale button se call karo.</p>
           </div>
         </div>
 
@@ -153,6 +154,8 @@
           <p id="chat-title"></p>
           <p id="chat-subtitle" class="muted small"></p>
         </div>
+        <button id="btn-video-call" class="icon-btn call-head-btn" aria-label="Video call karo" title="Video call">🎥</button>
+        <button id="btn-voice-call" class="icon-btn call-head-btn" aria-label="Voice call karo" title="Voice call">📞</button>
         <div class="header-actions">
           <button id="btn-chat-menu" class="icon-btn" aria-label="Chat menu">⋮</button>
           <div id="chat-dropdown" class="dropdown" hidden>
@@ -174,6 +177,45 @@
       <p><strong>OpenTalk par swagat hai</strong></p>
       <p class="muted">Baayein taraf se koi chat chuno, ya nayi chat shuru karo.</p>
     </section>
+  </div>
+</section>
+
+<!-- Call screen -->
+<section id="call-screen" class="call-screen" hidden aria-label="Call">
+  <video id="remote-video" class="remote-video" autoplay playsinline hidden></video>
+  <div id="call-avatar-wrap" class="call-avatar-wrap">
+    <div class="avatar call-avatar" id="call-avatar">?</div>
+    <p id="call-name" class="call-name"></p>
+    <p id="call-username" class="call-username"></p>
+    <p id="call-status" class="call-status">Call lag rahi hai…</p>
+  </div>
+  <video id="local-video" class="local-video" autoplay playsinline muted hidden></video>
+  <p id="call-note" class="call-note" hidden></p>
+  <div class="call-controls">
+    <div class="call-ctl" id="ctl-mute-wrap">
+      <button id="btn-call-mute" class="call-btn" aria-label="Mute karo">🎙️</button>
+      <span id="label-mute">Mute</span>
+    </div>
+    <div class="call-ctl" id="ctl-speaker-wrap">
+      <button id="btn-call-speaker" class="call-btn" aria-label="Speaker">🔊</button>
+      <span>Speaker</span>
+    </div>
+    <div class="call-ctl" id="ctl-camera-wrap" hidden>
+      <button id="btn-call-camera" class="call-btn" aria-label="Camera band karo">🎥</button>
+      <span id="label-camera">Camera</span>
+    </div>
+    <div class="call-ctl" id="ctl-switch-wrap" hidden>
+      <button id="btn-call-switch" class="call-btn" aria-label="Camera badlo">🔄</button>
+      <span>Badlo</span>
+    </div>
+    <div class="call-ctl" id="ctl-accept-wrap" hidden>
+      <button id="btn-call-accept" class="call-btn accept" aria-label="Call uthao">📞</button>
+      <span>Uthao</span>
+    </div>
+    <div class="call-ctl">
+      <button id="btn-call-end" class="call-btn end" aria-label="Call kaato">📞</button>
+      <span id="label-end">Kaato</span>
+    </div>
   </div>
 </section>
 
@@ -200,6 +242,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221d"></script>
+<script src="/app.js?v=20261221e"></script>
 </body>
 </html>
