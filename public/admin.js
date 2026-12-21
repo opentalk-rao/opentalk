@@ -1085,8 +1085,210 @@ async function botPhotoDataUrl(file) {
     return canvas.toDataURL('image/jpeg', 0.85);
   } finally { URL.revokeObjectURL(url); }
 }
+// ---- AI Bot Factory (categories/personas/content types server se aate hain) ----
+let factoryMeta = null;
+const FALLBACK_CONTENT_TYPES = [
+  { id: 'text', label: 'Text' }, { id: 'image', label: 'Image' },
+  { id: 'video', label: 'Video' }, { id: 'reel', label: 'Reel' },
+  { id: 'status', label: 'Status' },
+];
+const JOB_KIND_LABELS = {
+  image: 'Image', video: 'Video', reel: 'Reel', 'status-image': 'Status image',
+};
+const JOB_STATUS_LABELS = {
+  queued: 'Line me hai', running: 'Ban raha hai', done: 'Ho gaya', failed: 'Fail',
+};
+function factoryContentTypes() {
+  const types = factoryMeta && factoryMeta.contentTypes;
+  return Array.isArray(types) && types.length ? types : FALLBACK_CONTENT_TYPES;
+}
+function contentTypeLabel(id) {
+  const found = factoryContentTypes().find((t) => t.id === id)
+    || FALLBACK_CONTENT_TYPES.find((t) => t.id === id);
+  return found ? found.label : id;
+}
+function personaLabel(id) {
+  if (!id) return '';
+  const found = ((factoryMeta && factoryMeta.personas) || []).find((p) => p.id === id);
+  return found ? found.label : id;
+}
+function fillFactorySelect(select, items, emptyLabel) {
+  const keep = select.value;
+  select.textContent = '';
+  if (!items.length) {
+    const opt = document.createElement('option');
+    opt.value = ''; opt.textContent = emptyLabel;
+    select.appendChild(opt);
+    return;
+  }
+  for (const item of items) {
+    const opt = document.createElement('option');
+    opt.value = item.id; opt.textContent = item.label || item.id;
+    select.appendChild(opt);
+  }
+  if (keep && items.some((i) => i.id === keep)) select.value = keep;
+}
+function contentTypeChecks(container, selected) {
+  container.textContent = '';
+  const chosen = new Set(selected || []);
+  for (const type of factoryContentTypes()) {
+    const row = el('label', 'content-type-check');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = type.id;
+    cb.checked = chosen.has(type.id);
+    row.append(cb, el('span', '', type.label || type.id));
+    container.appendChild(row);
+  }
+  return container;
+}
+function checkedContentTypes(container) {
+  return [...container.querySelectorAll('input[type="checkbox"]:checked')]
+    .map((cb) => cb.value);
+}
+function renderTrafficMode(mode) {
+  document.querySelectorAll('.traffic-btn').forEach((btn) => {
+    const active = btn.dataset.trafficMode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+function factoryJobItem(job) {
+  const item = el('div', 'factory-job');
+  if (job.mediaUrl && (job.kind === 'video' || job.kind === 'reel')) {
+    const video = document.createElement('video');
+    video.src = job.mediaUrl;
+    video.className = 'factory-job-media';
+    video.controls = true; video.playsInline = true; video.muted = true;
+    video.preload = 'metadata';
+    item.appendChild(video);
+  } else if (job.mediaUrl) {
+    const img = document.createElement('img');
+    img.src = job.mediaUrl;
+    img.alt = `${JOB_KIND_LABELS[job.kind] || job.kind} preview`;
+    img.className = 'factory-job-media';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => img.remove(), { once: true });
+    item.appendChild(img);
+  } else {
+    item.appendChild(el('div', 'factory-job-media factory-job-placeholder',
+      JOB_KIND_LABELS[job.kind] || job.kind || 'Media'));
+  }
+  const main = el('div', 'item-main');
+  const name = el('div', 'item-name');
+  name.appendChild(el('span', '',
+    `${job.botName || 'Bot'}${job.botUsername ? ` @${job.botUsername}` : ''}`));
+  name.appendChild(el('span', 'tag', JOB_KIND_LABELS[job.kind] || job.kind));
+  name.appendChild(el('span', `tag job-${job.status}`,
+    JOB_STATUS_LABELS[job.status] || job.status));
+  main.appendChild(name);
+  main.appendChild(el('div', 'item-sub',
+    `Shuru: ${fmtDate(job.createdAt)}${job.finishedAt ? ` · Khatam: ${fmtDate(job.finishedAt)}` : ''}`));
+  if (job.status === 'failed' && job.error) {
+    main.appendChild(el('div', 'item-sub factory-job-error', String(job.error)));
+  }
+  item.appendChild(main);
+  return item;
+}
+function renderFactory(data) {
+  factoryMeta = data;
+  fillFactorySelect($('factory-category'), data.categories || [], 'Category nahi mili');
+  fillFactorySelect($('factory-persona'), data.personas || [], 'Persona nahi mila');
+  const checks = $('factory-content-types');
+  const previous = checkedContentTypes(checks);
+  contentTypeChecks(checks, previous.length ? previous : ['text', 'image', 'status']);
+  renderTrafficMode(data.trafficMode || 'normal');
+  const note = $('factory-ffmpeg-note');
+  if (data.ffmpegAvailable === false) {
+    note.hidden = false;
+    note.textContent = 'Sach ye hai: server par ffmpeg nahi mila, isliye video/reel generation abhi nahi chalegi. Text, image aur status chalenge; video/reel ke liye server par ffmpeg install hona chahiye.';
+  } else {
+    note.hidden = true;
+    note.textContent = '';
+  }
+  const s = data.stats || {};
+  $('factory-stats').textContent =
+    `Kul bot: ${s.totalBots ?? 0} · Chalu: ${s.enabledBots ?? 0} · Aaj ki post: ${s.postsToday ?? 0}`
+    + ` · Jobs — line me: ${s.jobsQueued ?? 0}, ho gaye: ${s.jobsDone ?? 0}, fail: ${s.jobsFailed ?? 0}`;
+  const jobsBox = $('factory-jobs');
+  jobsBox.textContent = '';
+  const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+  for (const job of jobs) jobsBox.appendChild(factoryJobItem(job));
+  $('factory-jobs-empty').hidden = jobs.length > 0;
+  $('factory-msg').textContent = '';
+}
+async function loadFactory() {
+  try {
+    const data = await api('/api/admin/bots/factory');
+    renderFactory(data);
+    return data;
+  } catch (e) {
+    // Factory API na mile to bhi purani bot list chalti rahe.
+    $('factory-msg').textContent = `Factory load nahi hui: ${e.message}`;
+    $('factory-stats').textContent = 'Factory stats nahi aaye.';
+    if (!$('factory-content-types').childNodes.length) {
+      contentTypeChecks($('factory-content-types'), ['text', 'image', 'status']);
+    }
+    return null;
+  }
+}
+document.querySelectorAll('.traffic-btn').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    if (btn.disabled) return;
+    const mode = btn.dataset.trafficMode;
+    document.querySelectorAll('.traffic-btn').forEach((b) => { b.disabled = true; });
+    try {
+      const data = await api('/api/admin/bots/traffic', { method: 'POST', body: { mode } });
+      renderTrafficMode(data.trafficMode || mode);
+      toast(data.message || 'Traffic mode badal gaya.');
+      await loadBots();
+    } catch (e) { toast(e.message, true); }
+    finally {
+      document.querySelectorAll('.traffic-btn').forEach((b) => { b.disabled = false; });
+    }
+  });
+});
+$('btn-factory-create').addEventListener('click', async () => {
+  const btn = $('btn-factory-create');
+  if (btn.disabled) return;
+  const category = $('factory-category').value;
+  const persona = $('factory-persona').value;
+  const count = Number($('factory-count').value);
+  const contentTypes = checkedContentTypes($('factory-content-types'));
+  if (!category) { toast('Pehle category chuno.', true); return; }
+  if (!persona) { toast('Pehle persona chuno.', true); return; }
+  if (!Number.isInteger(count) || count < 1 || count > 20) {
+    toast('Bot ki sankhya 1 se 20 ke beech rakho.', true);
+    $('factory-count').focus();
+    return;
+  }
+  if (!contentTypes.length) { toast('Kam se kam ek content type tick karo.', true); return; }
+  btn.disabled = true;
+  btn.textContent = 'Bot ban rahe hain…';
+  try {
+    const data = await api('/api/admin/bots/factory', {
+      method: 'POST',
+      body: {
+        category, count, persona,
+        frequency: $('factory-frequency').value,
+        contentTypes,
+      },
+    });
+    const made = Array.isArray(data.bots) ? data.bots.length : count;
+    toast(data.message || `${made} bot ban gaye.`);
+    $('factory-msg').textContent = data.message || `${made} bot ban gaye — neeche list me dikh rahe hain.`;
+    await loadBots();
+  } catch (e) {
+    $('factory-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Bot banao';
+  }
+});
+
 async function loadBots() {
-  const data = await api('/api/admin/bots');
+  const [, data] = await Promise.all([loadFactory(), api('/api/admin/bots')]);
   const list = $('bots-list');
   list.textContent = '';
   for (const bot of data.bots) list.appendChild(botItem(bot));
@@ -1110,6 +1312,17 @@ function botItem(bot) {
     `Kul post: ${bot.postCount} · Active status: ${bot.statusCount} · Content: ${bot.contentCount} lines (${bot.contentSource === 'custom' ? 'owner ki jodi hui' : 'library'})`));
   main.appendChild(el('div', 'item-sub',
     `Aakhri post: ${bot.lastPostAt ? fmtDate(bot.lastPostAt) : 'abhi nahi'} · Agli post: ${bot.nextPostAt ? fmtDate(bot.nextPostAt) : '—'}`));
+  const botContentTypes = Array.isArray(bot.contentTypes) ? bot.contentTypes : [];
+  main.appendChild(el('div', 'item-sub',
+    `Persona: ${personaLabel(bot.persona) || '—'} · Content: ${botContentTypes.length ? botContentTypes.map(contentTypeLabel).join(', ') : '—'}`));
+  if (bot.mediaCounts) {
+    main.appendChild(el('div', 'item-sub',
+      `Media: ${bot.mediaCounts.image ?? 0} image · ${bot.mediaCounts.video ?? 0} video · ${bot.mediaCounts.reel ?? 0} reel`));
+  }
+  if (bot.jobs) {
+    main.appendChild(el('div', 'item-sub',
+      `Generation jobs: ${bot.jobs.queued ?? 0} line me · ${bot.jobs.done ?? 0} ho gaye · ${bot.jobs.failed ?? 0} fail`));
+  }
   if (bot.about) main.appendChild(el('div', 'item-body', bot.about));
   top.appendChild(main);
   item.appendChild(top);
@@ -1143,7 +1356,7 @@ function botItem(bot) {
   }));
   controls.appendChild(actionBtn('Abhi post karo', 'primary', async () => {
     const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
-      method: 'POST', body: {},
+      method: 'POST', body: { kind: 'post' },
     });
     toast(data.message);
     await loadBots();
@@ -1155,6 +1368,17 @@ function botItem(bot) {
     toast(data.message);
     await loadBots();
   }));
+  for (const [label, kind] of [['Image banao', 'image'], ['Video banao', 'video'], ['Reel banao', 'reel']]) {
+    controls.appendChild(actionBtn(label, 'ghost', async () => {
+      const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
+        method: 'POST', body: { kind },
+      });
+      toast(data.message || (data.queued
+        ? `${label.replace(' banao', '')} line me lag gaya — upar jobs me dikhega.`
+        : 'Ho gaya.'));
+      await loadBots();
+    }));
+  }
   item.appendChild(controls);
 
   // Naam / category / bio / photo
@@ -1251,6 +1475,46 @@ function botItem(bot) {
   }));
   badgeRow.appendChild(badgeActions);
   item.appendChild(badgeRow);
+
+  // Persona + content types edit
+  const factoryRow = el('div', 'bot-edit');
+  const personaSelect = document.createElement('select');
+  personaSelect.setAttribute('aria-label', 'Bot persona');
+  const personaOptions = [...((factoryMeta && factoryMeta.personas) || [])];
+  if (bot.persona && !personaOptions.some((p) => p.id === bot.persona)) {
+    personaOptions.push({ id: bot.persona, label: bot.persona });
+  }
+  if (!personaOptions.length) {
+    const opt = document.createElement('option');
+    opt.value = ''; opt.textContent = 'Persona list nahi aayi';
+    personaSelect.appendChild(opt);
+  }
+  for (const p of personaOptions) {
+    const opt = document.createElement('option');
+    opt.value = p.id; opt.textContent = p.label || p.id;
+    personaSelect.appendChild(opt);
+  }
+  if (bot.persona) personaSelect.value = bot.persona;
+  factoryRow.appendChild(botField('Persona (andaaz)', personaSelect));
+  const botTypeChecks = el('div', 'content-type-row');
+  contentTypeChecks(botTypeChecks, botContentTypes);
+  const typesField = el('div', 'bot-field');
+  typesField.appendChild(el('span', '', 'Content type'));
+  typesField.appendChild(botTypeChecks);
+  factoryRow.appendChild(typesField);
+  const factoryActions = el('div', 'actions');
+  factoryActions.appendChild(actionBtn('Persona/content save karo', 'primary', async () => {
+    const contentTypes = checkedContentTypes(botTypeChecks);
+    if (!contentTypes.length) { toast('Kam se kam ek content type tick karo.', true); return; }
+    const data = await api(`/api/admin/bots/${bot.id}`, {
+      method: 'PATCH',
+      body: { persona: personaSelect.value || null, contentTypes },
+    });
+    toast(data.message || 'Persona aur content type save ho gaye.');
+    await loadBots();
+  }));
+  factoryRow.appendChild(factoryActions);
+  item.appendChild(factoryRow);
 
   // Content lines + posts (khulne par load)
   const detail = el('div', 'bot-detail');

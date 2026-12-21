@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221n">
+<link rel="stylesheet" href="/admin.css?v=20261221o">
 </head>
 <body>
 <header class="topbar">
@@ -132,6 +132,49 @@
         <button id="btn-refresh-bots" class="btn ghost" type="button">Refresh</button>
       </div>
       <p class="muted small">Ye OpenTalk ke apne bot hain — original Hindi content daalte hain, kahin se reel/video download nahi karte. Bot se login nahi hota aur bot jawab nahi deta. Owner yahan se sab control kar sakta hai: chalu/band, frequency, abhi post, naam/photo/bio, badge/title/effect, content lines, post delete, bot delete.</p>
+      <div class="factory-card" id="bot-factory-card">
+        <h3>AI Bot Factory</h3>
+        <p class="muted small">Ek saath kai bot banao — category, persona aur content type chuno, baaki naam/username apne aap ban jayenge. Sab bot original content daalenge.</p>
+        <div class="factory-grid">
+          <label class="bot-field">Category
+            <select id="factory-category"><option value="">Load ho raha hai…</option></select>
+          </label>
+          <label class="bot-field">Kitne bot (1–20)
+            <input id="factory-count" type="number" min="1" max="20" step="1" value="5" inputmode="numeric">
+          </label>
+          <label class="bot-field">Persona (bot ka andaaz)
+            <select id="factory-persona"><option value="">Load ho raha hai…</option></select>
+          </label>
+          <label class="bot-field">Kitni baar post karein
+            <select id="factory-frequency">
+              <option value="slow">Dheere (12–18 ghante)</option>
+              <option value="normal" selected>Normal (4–6 ghante)</option>
+              <option value="fast">Tez (1–2 ghante)</option>
+            </select>
+          </label>
+        </div>
+        <p class="factory-label">Content type (jo chahiye wahi tick karo)</p>
+        <div id="factory-content-types" class="content-type-row"></div>
+        <p id="factory-ffmpeg-note" class="factory-note" hidden></p>
+        <p id="factory-msg" class="muted small" role="status"></p>
+        <button id="btn-factory-create" class="btn primary factory-create-btn" type="button">Bot banao</button>
+      </div>
+
+      <div class="factory-card" id="bot-traffic-card">
+        <h3>Traffic Mode</h3>
+        <p class="muted small">Sab bot kitni tez post karein, ye yahan se badlo. Har bot alag-alag samay par post karega — sab ek saath nahi daudenge, taaki feed natural lage.</p>
+        <div class="traffic-row" role="group" aria-label="Traffic mode">
+          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="slow" aria-pressed="false">Dheere</button>
+          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="normal" aria-pressed="false">Normal</button>
+          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="fast" aria-pressed="false">Tez</button>
+        </div>
+        <p id="factory-stats" class="factory-stats muted small">Factory stats load ho rahe hain…</p>
+        <h4 class="factory-jobs-head">Recent generation jobs</h4>
+        <div id="factory-jobs" class="factory-jobs"></div>
+        <p id="factory-jobs-empty" class="empty muted" hidden>Abhi koi image/video/reel job nahi hai. Kisi bot par "Image banao" dabao to yahan dikhega.</p>
+      </div>
+
+      <h3>Bot list aur control</h3>
       <div id="bots-list" class="list"></div>
       <p id="bots-empty" class="empty muted" hidden>Abhi koi bot nahi hai. Neeche se naya bot banao.</p>
       <h3>Naya bot banao</h3>
@@ -251,6 +294,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221n"></script>
+<script src="/admin.js?v=20261221o"></script>
 </body>
 </html>
