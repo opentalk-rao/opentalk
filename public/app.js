@@ -5077,6 +5077,9 @@ state.ytShorts = [];
 state.ytShortsLoadedAt = 0;
 state.ytShortsMuted = true;
 state.ytCategory = null; // null = pehle category chunni hai
+state.ytSearchQuery = '';
+state.ytSearchSuggestions = [];
+state.ytSearchTimer = null;
 const YT_CATEGORY_OPTIONS = [
   ['comedy', '😂 Comedy'], ['facts', '🧠 Facts'], ['news', '📰 News'],
   ['tech', '💻 Tech'], ['study', '📚 Study'], ['sports', '🏏 Sports'],
@@ -5100,7 +5103,7 @@ function unloadYtShorts(exceptItem) {
 async function loadReels() {
   // Reels tab me sirf YouTube Shorts / Instagram embed chalte hain.
   if (state.reelsMode === 'instagram') return loadIgEmbeds();
-  if (!state.ytCategory) { showShortsCategoryPicker(); return; }
+  if (!state.ytCategory && !state.ytSearchQuery) { showShortsCategoryPicker(); return; }
   return loadYtShorts();
 }
 function showShortsCategoryPicker() {
@@ -5122,6 +5125,7 @@ function showShortsCategoryPicker() {
 }
 function hideShortsCategoryPicker() { $('shorts-category-picker').hidden = true; }
 function chooseShortsCategory(id) {
+  clearShortsSearch(false);
   state.ytCategory = id;
   const found = YT_CATEGORY_OPTIONS.find(([c]) => c === id);
   $('btn-shorts-category').textContent = found ? found[1] : '🎲 Sab';
@@ -5129,6 +5133,54 @@ function chooseShortsCategory(id) {
   if (state.reelsMode === 'youtube') loadYtShorts();
 }
 $('btn-shorts-category').addEventListener('click', showShortsCategoryPicker);
+
+// Shorts search: title/channel/category se, guest bhi khoj sakta hai.
+function renderShortsSearchSuggestions(box, suggestions) {
+  box.textContent = '';
+  for (const s of suggestions || []) {
+    const chip = el('button', 'shorts-search-chip', `${s.label} (${s.count})`);
+    chip.type = 'button';
+    chip.addEventListener('click', () => chooseShortsCategory(s.id));
+    box.appendChild(chip);
+  }
+}
+function openShortsSearch() {
+  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
+  hideShortsCategoryPicker();
+  $('shorts-search-bar').hidden = false;
+  renderShortsSearchSuggestions($('shorts-search-suggestions'), state.ytSearchSuggestions);
+  setTimeout(() => $('shorts-search-input').focus(), 30);
+}
+function clearShortsSearch(reload = true) {
+  state.ytSearchQuery = '';
+  $('shorts-search-input').value = '';
+  $('btn-shorts-search-clear').hidden = true;
+  if (reload && state.reelsMode === 'youtube') {
+    if (state.ytCategory) loadYtShorts(); else showShortsCategoryPicker();
+  }
+}
+function runShortsSearch() {
+  const q = $('shorts-search-input').value.trim().slice(0, 80);
+  $('btn-shorts-search-clear').hidden = !q;
+  if (!q) { clearShortsSearch(); return; }
+  if (q.length < 2) { showToast('Kam se kam 2 akshar likho.'); return; }
+  state.ytSearchQuery = q;
+  hideShortsCategoryPicker();
+  loadYtShorts();
+}
+$('btn-shorts-search').addEventListener('click', openShortsSearch);
+$('btn-shorts-search-picker').addEventListener('click', openShortsSearch);
+$('shorts-search-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  clearTimeout(state.ytSearchTimer);
+  runShortsSearch();
+});
+$('shorts-search-input').addEventListener('input', () => {
+  $('btn-shorts-search-clear').hidden = !$('shorts-search-input').value.trim();
+  clearTimeout(state.ytSearchTimer);
+  state.ytSearchTimer = setTimeout(runShortsSearch, 450);
+});
+$('btn-shorts-search-clear').addEventListener('click', () => clearShortsSearch());
 function renderLegacyReels() {
   const feed = $('reel-feed');
   feed.textContent = '';
@@ -5166,6 +5218,8 @@ function setReelsMode(mode, load = true) {
   $('google-login-banner').hidden = state.reelsMode !== 'youtube';
   $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube';
   $('ig-feed').hidden = state.reelsMode !== 'instagram';
+  $('btn-shorts-search').hidden = state.reelsMode !== 'youtube';
+  if (state.reelsMode !== 'youtube') $('shorts-search-bar').hidden = true;
   if (state.reelsMode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
   if (state.reelsMode !== 'instagram') $('ig-empty').hidden = true;
   if (load) loadReels();
@@ -5181,14 +5235,19 @@ async function loadYtShorts() {
   feed.appendChild(skeletonFeed());
   $('yt-shorts-empty').hidden = true;
   try {
-    const data = await api(`/api/youtube-shorts?category=${encodeURIComponent(state.ytCategory || 'mix')}`);
+    const params = new URLSearchParams({ category: state.ytCategory || 'mix' });
+    if (state.ytSearchQuery) params.set('q', state.ytSearchQuery);
+    const data = await api(`/api/youtube-shorts?${params.toString()}`);
     state.ytShorts = data.shorts || [];
+    state.ytSearchSuggestions = data.suggestions || state.ytSearchSuggestions;
     state.ytShortsLoadedAt = Date.now();
     renderYtShorts();
   } catch (e) {
     feed.textContent = '';
     $('yt-shorts-empty').hidden = false;
-    $('yt-shorts-empty').querySelector('p strong').textContent = e.message;
+    $('yt-shorts-empty-title').textContent = e.message;
+    $('yt-shorts-empty-text').textContent = 'Thodi der baad phir koshish karo.';
+    $('yt-shorts-empty-suggestions').textContent = '';
   }
 }
 function ytEmbedSrc(short) {
@@ -5206,6 +5265,18 @@ function renderYtShorts() {
   const feed = $('yt-shorts-feed');
   feed.textContent = '';
   $('yt-shorts-empty').hidden = state.ytShorts.length > 0;
+  if (!state.ytShorts.length) {
+    if (state.ytSearchQuery) {
+      $('yt-shorts-empty-title').textContent = `“${state.ytSearchQuery}” se koi Short nahi mili`;
+      $('yt-shorts-empty-text').textContent = 'Doosra shabd likho, ya neeche se category chuno:';
+      renderShortsSearchSuggestions($('yt-shorts-empty-suggestions'), state.ytSearchSuggestions);
+    } else {
+      $('yt-shorts-empty-title').textContent = 'Abhi koi YouTube Short nahi hai';
+      $('yt-shorts-empty-text').textContent = 'Taaza Shorts khud aate rahenge, yahan official YouTube player me chalenge.';
+      $('yt-shorts-empty-suggestions').textContent = '';
+    }
+  }
+  renderShortsSearchSuggestions($('shorts-search-suggestions'), state.ytSearchSuggestions);
   for (const short of state.ytShorts) feed.appendChild(ytShortNode(short));
   observeYtShorts();
 }

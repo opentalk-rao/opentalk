@@ -2206,3 +2206,52 @@ body.guest-mode .chat-placeholder { display: none !important; }
 .shorts-category-picker .google-login-banner {
   position: static; margin-top: 14px; text-align: left;
 }
+
+/* Shorts search */
+.shorts-search-btn {
+  pointer-events: auto; flex: none; width: 36px; height: 36px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.28); cursor: pointer;
+  background: rgba(0,0,0,.45); color: #fff; font-size: 16px;
+  backdrop-filter: blur(6px);
+}
+.shorts-search-btn[hidden] { display: none; }
+.shorts-search-bar {
+  position: absolute; z-index: 9; left: 10px; right: 10px;
+  top: calc(58px + env(safe-area-inset-top));
+  padding: 10px; border-radius: 16px;
+  background: rgba(10,10,12,.82); border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(10px);
+}
+.shorts-search-bar[hidden] { display: none; }
+.shorts-search-form { display: flex; align-items: center; gap: 7px; }
+.shorts-search-form input {
+  flex: 1; min-width: 0; box-sizing: border-box; font: inherit; font-size: 15px;
+  padding: 11px 13px; border-radius: 999px; border: 0; outline: none;
+  background: rgba(255,255,255,.14); color: #fff;
+}
+.shorts-search-form input::placeholder { color: rgba(255,255,255,.65); }
+.shorts-search-go, .shorts-search-clear {
+  flex: none; border: 0; cursor: pointer; font: inherit; font-weight: 800;
+  border-radius: 999px; padding: 10px 14px; background: #fff; color: #111;
+}
+.shorts-search-clear { padding: 10px 12px; background: rgba(255,255,255,.16); color: #fff; }
+.shorts-search-clear[hidden] { display: none; }
+.shorts-search-suggestions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.shorts-search-suggestions:empty { margin-top: 0; }
+.shorts-search-chip {
+  border: 1px solid rgba(255,255,255,.3); cursor: pointer; font: inherit;
+  font-size: 12.5px; font-weight: 750; padding: 6px 10px; border-radius: 999px;
+  background: rgba(255,255,255,.1); color: #fff;
+}
+.shorts-search-picker-btn {
+  width: 100%; margin-top: 12px; border: 1px solid rgba(127,127,127,.35);
+  cursor: pointer; font: inherit; font-size: 15px; font-weight: 750;
+  padding: 13px 8px; border-radius: 14px;
+  background: rgba(127,127,127,.12); color: inherit;
+}
+#yt-shorts-empty .shorts-search-suggestions { justify-content: center; }
+@media (max-width: 400px) {
+  .shorts-search-btn { width: 33px; height: 33px; font-size: 14px; }
+  .shorts-category-btn { font-size: 11.5px; padding: 6px 8px; }
+  .shorts-search-go { padding: 10px 11px; }
+}
