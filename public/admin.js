@@ -2313,7 +2313,156 @@ $('btn-add-youtube').addEventListener('click', async () => {
 async function loadInstagramEmbeds() {
   const data = await api('/api/admin/instagram-embeds');
   renderInstagramEmbeds(data.embeds || []);
+  renderIgLinkBot(data.bot);
 }
+function renderIgLinkBot(bot) {
+  if (!bot) return;
+  $('ig-bot-enabled').checked = !!bot.enabled;
+  $('ig-bot-auto-approve').checked = !!bot.autoApprove;
+  const speedMin = Math.round(1440 / (bot.perDay || 96));
+  $('ig-bot-speed').value = [15, 30, 60, 120].includes(speedMin) ? String(speedMin) : '15';
+  renderIgBots(bot);
+  const bits = [
+    bot.enabled ? '🟢 Bot chalu hai' : '🔴 Bot band hai',
+    `roz ${bot.perDay} link`,
+    bot.autoApprove ? 'auto-approve ON' : 'manzoori zaroori',
+    `queue me ${bot.queuedCount}`,
+    `manzoori me ${bot.pendingCount}`,
+    `feed me kul ${bot.activeCount}`,
+    `source: ${bot.discoverySource}`,
+  ];
+  if (bot.lastMessage) bits.push(bot.lastMessage);
+  if (bot.lastError) bits.push(`⚠️ ${bot.lastError}`);
+  $('ig-bot-status').textContent = bits.join(' · ');
+  const renderRows = (wrapId, listId, rows, withApproval) => {
+    $(wrapId).hidden = !rows.length;
+    const list = $(listId);
+    list.textContent = '';
+    rows.forEach((row) => {
+      const div = document.createElement('div');
+      div.className = 'yt-admin-row';
+      const info = document.createElement('div');
+      info.className = 'yt-admin-info';
+      const a = document.createElement('a');
+      a.href = row.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.textContent = row.permalink;
+      const meta = document.createElement('p');
+      meta.className = 'muted small';
+      meta.textContent = `🤖 Bot · category: ${row.category} · source: ${row.source} · ${row.seenCount || 1} jagah dikhi${(row.seenCount || 1) > 1 ? ' (popular)' : ''}`;
+      info.append(a, meta);
+      div.appendChild(info);
+      if (withApproval) {
+        const actions = document.createElement('div');
+        actions.className = 'yt-admin-actions';
+        const mk = (label, cls, body) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = `btn small-btn ${cls}`; b.textContent = label;
+          b.addEventListener('click', () => igBotAction(body).catch((e) => toast(e.message, true)));
+          return b;
+        };
+        actions.append(mk('Approve', 'primary', { approveId: row.id }),
+          mk('Reject', 'danger', { rejectId: row.id }));
+        div.appendChild(actions);
+      }
+      list.appendChild(div);
+    });
+  };
+  renderRows('ig-bot-pending-wrap', 'ig-bot-pending', bot.pending || [], true);
+  renderRows('ig-bot-queue-wrap', 'ig-bot-queue', bot.queued || [], false);
+}
+function renderIgBots(bot) {
+  const bots = bot.bots || [];
+  $('ig-bots-summary').textContent =
+    `Kul ${bot.totalBots} bot (${bot.enabledBots} chalu) · aaj ${bot.postedToday} reel lagi · kul ${bot.postedTotal} reel bot ne dali`;
+  const list = $('ig-bots-list');
+  list.textContent = '';
+  bots.forEach((b) => {
+    const row = document.createElement('div');
+    row.className = 'yt-admin-row';
+    const info = document.createElement('div');
+    info.className = 'yt-admin-info';
+    const title = document.createElement('p');
+    const strong = document.createElement('strong');
+    strong.textContent = `🤖 ${b.name} · ${b.category} · ${b.enabled ? '🟢 chalu' : '🔴 band'}`;
+    title.appendChild(strong);
+    const meta = document.createElement('p');
+    meta.className = 'muted small';
+    meta.textContent = `dali reel: ${b.reelsPosted} · queue me: ${b.queuedCount} · manzoori me: ${b.pendingCount}`
+      + (b.lastPostedAt ? ` · aakhri: ${new Date(b.lastPostedAt).toLocaleString('hi-IN')}` : ' · abhi tak koi reel nahi');
+    info.append(title, meta);
+    const actions = document.createElement('div');
+    actions.className = 'yt-admin-actions';
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button'; viewBtn.className = 'btn small-btn ghost';
+    viewBtn.textContent = 'Reel dekho';
+    viewBtn.addEventListener('click', () => showIgBotDetail(b.id).catch((e) => toast(e.message, true)));
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = `btn small-btn ${b.enabled ? 'danger' : 'primary'}`;
+    toggleBtn.textContent = b.enabled ? 'Band karo' : 'Chalu karo';
+    toggleBtn.addEventListener('click', () => {
+      igBotAction({ botId: b.id, botEnabled: !b.enabled }).catch((e) => toast(e.message, true));
+    });
+    actions.append(viewBtn, toggleBtn);
+    row.append(info, actions);
+    list.appendChild(row);
+  });
+}
+async function showIgBotDetail(botId) {
+  const data = await api(`/api/admin/instagram-link-bot/bots/${botId}`);
+  const box = $('ig-bot-detail');
+  box.textContent = '';
+  const head = document.createElement('h4');
+  head.textContent = `🤖 ${data.bot.name} (${data.bot.category}) — dali hui reel (${data.reels.length})`;
+  box.appendChild(head);
+  if (!data.reels.length) {
+    box.appendChild(Object.assign(document.createElement('p'),
+      { className: 'muted small', textContent: 'Is bot ne abhi tak koi reel nahi dali.' }));
+  }
+  data.reels.forEach((reel) => {
+    const p = document.createElement('p');
+    p.className = 'small';
+    const a = document.createElement('a');
+    a.href = reel.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.textContent = reel.permalink;
+    p.append(a, document.createTextNode(
+      ` · ${new Date(reel.createdAt || Date.now()).toLocaleString('hi-IN')}`));
+    box.appendChild(p);
+  });
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+async function igBotAction(body) {
+  const data = await api('/api/admin/instagram-link-bot', { method: 'POST', body });
+  renderInstagramEmbeds(data.embeds || []);
+  renderIgLinkBot(data.bot);
+  toast(data.message || 'Ho gaya.');
+  return data;
+}
+$('btn-ig-bot-save').addEventListener('click', () => {
+  igBotAction({
+    enabled: $('ig-bot-enabled').checked,
+    autoApprove: $('ig-bot-auto-approve').checked,
+    perDay: Math.round(1440 / (Number($('ig-bot-speed').value) || 15)),
+  }).catch((e) => toast(e.message, true));
+});
+$('btn-ig-bot-discover').addEventListener('click', () => {
+  igBotAction({ discoverNow: true }).catch((e) => toast(e.message, true));
+});
+$('btn-ig-bot-post-now').addEventListener('click', () => {
+  igBotAction({ postNow: true }).catch((e) => toast(e.message, true));
+});
+$('btn-ig-bots-all-on').addEventListener('click', () => {
+  igBotAction({ allBotsEnabled: true }).catch((e) => toast(e.message, true));
+});
+$('btn-ig-bots-all-off').addEventListener('click', () => {
+  igBotAction({ allBotsEnabled: false }).catch((e) => toast(e.message, true));
+});
+$('btn-ig-approve-all').addEventListener('click', () => {
+  igBotAction({ approveAll: true }).catch((e) => toast(e.message, true));
+});
+$('btn-ig-reject-all').addEventListener('click', () => {
+  igBotAction({ rejectAll: true }).catch((e) => toast(e.message, true));
+});
 function renderInstagramEmbeds(embeds) {
   const list = $('instagram-list');
   list.textContent = '';
@@ -2329,7 +2478,9 @@ function renderInstagramEmbeds(embeds) {
     title.appendChild(strong);
     const account = document.createElement('p');
     account.className = 'muted small';
-    account.textContent = [embed.accountName, embed.accountHandle].filter(Boolean).join(' ') || 'Account naam nahi diya';
+    account.textContent = [embed.botLabel, embed.accountName, embed.accountHandle,
+      embed.addedBy === 'bot' ? `source: ${embed.source} · ${embed.category}` : '']
+      .filter(Boolean).join(' ') || 'Account naam nahi diya';
     const link = document.createElement('a');
     link.href = embed.permalink;
     link.target = '_blank';
@@ -2380,15 +2531,30 @@ $('btn-add-instagram').addEventListener('click', async () => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    await addEmbedLinks({
-      textareaId: 'ig-url', msgId: 'instagram-msg', path: '/api/admin/instagram-embeds',
-      extra: () => ({
-        title: $('ig-title').value.trim(),
-        accountName: $('ig-account').value.trim(),
-        accountHandle: $('ig-handle').value.trim(),
-      }),
-      render: renderInstagramEmbeds, listKey: 'embeds', noun: 'Instagram reel/post',
-    });
+    const urls = [...new Set($('ig-url').value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
+    if (!urls.length) throw new Error('Pehle link dalo.');
+    if (urls.length > 50) throw new Error('Ek baar me 50 link tak dalo.');
+    if (urls.length > 1) {
+      // Kai link ek saath: bot ki queue me, seedha feed me nahi.
+      const data = await api('/api/admin/instagram-embeds', {
+        method: 'POST', body: { urls },
+      });
+      renderInstagramEmbeds(data.embeds || []);
+      renderIgLinkBot(data.bot);
+      $('instagram-msg').textContent = data.message;
+      toast(data.message);
+      $('ig-url').value = '';
+    } else {
+      await addEmbedLinks({
+        textareaId: 'ig-url', msgId: 'instagram-msg', path: '/api/admin/instagram-embeds',
+        extra: () => ({
+          title: $('ig-title').value.trim(),
+          accountName: $('ig-account').value.trim(),
+          accountHandle: $('ig-handle').value.trim(),
+        }),
+        render: renderInstagramEmbeds, listKey: 'embeds', noun: 'Instagram reel/post',
+      });
+    }
     $('ig-title').value = '';
   } catch (e) {
     $('instagram-msg').textContent = e.message;

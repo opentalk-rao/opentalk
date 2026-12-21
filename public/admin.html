@@ -379,7 +379,45 @@
         <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
       </div>
       <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. <strong>Kisi ke bhi</strong> public reel/post ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
-      <p class="muted small">⚠️ Instagram ki reel <strong>automatic nahi</strong> aa sakti — Instagram bina login/API ke aisa official tareeka nahi deta, aur scraping/login wala jugaad surakshit nahi hai. Isliye yahan link dalna padega.</p>
+      <p class="muted small">⚠️ Bot Instagram me login/scrape <strong>nahi</strong> karta. Wo public web search se reel link dhundhta hai, surakshit link khud approve karke queue se roz ki tay sankhya me official embed lagata hai. Gande/spam shabd wale link manzoori hisse me rukte hain. Nayi aur popular (kai jagah dikhi) reel pehle/upar aati hai — asal Instagram view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate. Haath se link dalna bhi chalta rahega.</p>
+      <div class="card" id="ig-bot-card">
+        <h3>🤖 Instagram Link Bots (100 bot — sirf admin ko dikhte hain)</h3>
+        <p id="ig-bot-status" class="muted small" role="status">Bot ki haalat load ho rahi hai…</p>
+        <label><input id="ig-bot-enabled" type="checkbox"> Bot chalu</label>
+        <label><input id="ig-bot-auto-approve" type="checkbox"> Dhundhe link khud approve karo (band karne par manzoori lagegi)</label>
+        <label for="ig-bot-speed">Raftaar — kitni der me 1 nayi reel lage (pehla batch ~10 turant)</label>
+        <select id="ig-bot-speed">
+          <option value="15" selected>Har 15 minute me 1 (din me ~96-100)</option>
+          <option value="30">Har 30 minute me 1 (din me ~48)</option>
+          <option value="60">Har 1 ghante me 1 (din me ~24)</option>
+          <option value="120">Har 2 ghante me 1 (din me ~12)</option>
+        </select>
+        <p>
+          <button id="btn-ig-bot-save" class="btn primary" type="button">Bot setting save karo</button>
+          <button id="btn-ig-bot-discover" class="btn ghost" type="button">Abhi link dhundho</button>
+          <button id="btn-ig-bot-post-now" class="btn ghost" type="button">Queue se abhi ek lagao</button>
+        </p>
+        <div id="ig-bot-pending-wrap" hidden>
+          <h4>Manzoori ke intezaar me</h4>
+          <p>
+            <button id="btn-ig-approve-all" class="btn small-btn primary" type="button">Sab approve karo</button>
+            <button id="btn-ig-reject-all" class="btn small-btn danger" type="button">Sab reject karo</button>
+          </p>
+          <div id="ig-bot-pending" class="list"></div>
+        </div>
+        <div id="ig-bot-queue-wrap" hidden>
+          <h4>Queue me (bot samay par lagayega)</h4>
+          <div id="ig-bot-queue" class="list"></div>
+        </div>
+        <h4>Har bot ka hisaab</h4>
+        <p id="ig-bots-summary" class="muted small"></p>
+        <p>
+          <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button">Sab bot chalu karo</button>
+          <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button">Sab bot band karo</button>
+        </p>
+        <div id="ig-bots-list" class="list"></div>
+        <div id="ig-bot-detail"></div>
+      </div>
       <label for="ig-url">Instagram reel / post link (ek ya kai, har line me ek)</label>
       <textarea id="ig-url" rows="4" placeholder="https://www.instagram.com/reel/…&#10;https://www.instagram.com/reel/…"></textarea>
       <label for="ig-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
@@ -388,7 +426,7 @@
       <input id="ig-account" type="text" maxlength="80" placeholder="Jaise: Rao">
       <label for="ig-handle">Account @handle</label>
       <input id="ig-handle" type="text" maxlength="40" placeholder="@username">
-      <p><button id="btn-add-instagram" class="btn primary" type="button">Link jodo — app me chalega</button></p>
+      <p><button id="btn-add-instagram" class="btn primary" type="button">Link jodo — ek link turant, kai link bot ki queue me</button></p>
       <p id="instagram-msg" class="muted small" role="status"></p>
       <h3>List (upar wala pehle dikhega)</h3>
       <div id="instagram-list" class="list"></div>

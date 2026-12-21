@@ -5533,7 +5533,9 @@ function igEmbedNode(embed) {
 
   item.appendChild(wrap);
   item.appendChild(embedCreatorBar({
-    handle: embed.accountHandle, name: embed.accountName, url: embed.profileUrl,
+    handle: embed.accountHandle,
+    name: embed.accountName,
+    url: embed.profileUrl,
     actionLabel: 'Follow', title: embed.title,
   }));
   item.appendChild(embedActionRail(
