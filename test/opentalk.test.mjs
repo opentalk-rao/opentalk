@@ -3058,6 +3058,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(first.embedUrl, 'https://www.youtube-nocookie.com/embed/q6P3XK6z1q0');
   assert.equal(first.watchUrl, 'https://youtube.com/shorts/q6P3XK6z1q0');
   assert.equal(first.channelHandle, '@MuseCreat');
+  assert.equal(first.channelUrl, 'https://www.youtube.com/@MuseCreat', 'creator ID se channel link');
 
   // Non-admin admin list/add nahi kar sakta
   assert.equal((await user.call('/api/admin/youtube-shorts')).status, 403);
@@ -3110,6 +3111,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(ig.data.embed.permalink, 'https://www.instagram.com/reel/Cabc123XYZ_/');
   assert.equal(ig.data.embed.kind, 'reel');
   assert.equal(ig.data.embed.accountHandle, '@someuser', 'handle link se nikla');
+  assert.equal(ig.data.embed.profileUrl, 'https://www.instagram.com/someuser/', 'creator ID se profile link');
   const igList = await user.call('/api/instagram-embeds');
   assert.equal(igList.status, 200);
   assert.ok(igList.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
@@ -3135,12 +3137,12 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   }
   assert.ok(!html.includes('reels-mode-opentalk'), 'OpenTalk reels hissa nahi');
   assert.ok(!html.includes('btn-upload-reel'), 'reel upload button nahi');
-  assert.ok(html.includes('Google se login karo'), 'Google login button');
+  assert.ok(!html.includes('Google se login karo'), 'Google banner hata');
+  assert.ok(!html.includes('google-login-banner'), 'banner div nahi');
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
-  assert.match(html, /https:\/\/accounts\.google\.com\/ServiceLogin\?service=youtube/, 'official Google login link');
-  assert.ok(html.includes('Login Google par hoga. OpenTalk tumhara password nahi dekhta.'), 'password saaf note');
-  assert.match(html, /app\.js\?v=20261222h/, 'cache-bust badha');
+  assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
+  assert.match(html, /app\.js\?v=20261222i/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(html.includes('btn-shorts-search-picker'), 'category screen par search');
@@ -3150,7 +3152,9 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!appJs.includes('openUploadReel'), 'reel upload form nahi');
   assert.ok(!appJs.includes('YouTube par dekho'), 'YouTube bahari button nahi');
   assert.ok(!appJs.includes('Instagram par dekho'), 'Instagram bahari button nahi');
-  assert.ok(appJs.includes("google-login-banner').hidden = state.reelsMode !== 'youtube'"), 'Google button sirf YouTube hisse me');
+  assert.ok(!appJs.includes('google-login-banner'), 'Google banner code nahi');
+  assert.ok(appJs.includes('creatorIdChip(short.channelHandle, short.channelUrl)'), 'sirf creator ID YouTube par');
+  assert.ok(appJs.includes('creatorIdChip(embed.accountHandle, embed.profileUrl)'), 'sirf creator ID Instagram par');
   assert.ok(appJs.includes('function enterGuest()'), 'guest mode code');
   assert.ok(appJs.includes('Like karne ke liye login karo'), 'like par sign-up sheet');
   assert.ok(appJs.includes('Comment karne ke liye login karo'), 'comment par sign-up sheet');
