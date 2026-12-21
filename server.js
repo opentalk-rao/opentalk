@@ -27,6 +27,9 @@ const SESSION_DAYS = 30;
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_COOLDOWN_MS = 30 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
+// One-time admin setup code ka sirf SHA-256 hash hai, asal code yahan nahi hai.
+// Setup ek baar ho jane ke baad ye code kabhi dobara kaam nahi karega.
+const SETUP_CODE_HASH = '475235de7732b1f08753bf289cfc91082617d8f5b24cb0096460d98da62e6106';
 
 // ---------------------------------------------------------------- DB layer
 // DB layer alag rakha hai taaki baad me Postgres par jaana aasan ho.
@@ -97,6 +100,10 @@ CREATE TABLE IF NOT EXISTS blocks (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (blocker_id, blocked_id)
 );
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
 CREATE TABLE IF NOT EXISTS reports (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -111,6 +118,22 @@ const now = () => Date.now();
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+
+function getSetting(key) {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
+  return row ? row.value : null;
+}
+function setSetting(key, value) {
+  db.prepare(
+    `INSERT INTO app_settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(key, value);
+}
+// Resend key: pehle server env, phir one-time setup se save hui key.
+// Key kabhi log ya response me nahi jati.
+function getResendKey() {
+  return RESEND_API_KEY || getSetting('resend_api_key') || '';
+}
 
 function cleanEmail(v) {
   const e = String(v || '').trim().toLowerCase();
@@ -173,7 +196,8 @@ async function sendOtpEmail(email, code) {
     if (NODE_ENV === 'test') testMail.set(email, code);
     return { ok: true };
   }
-  if (!RESEND_API_KEY) {
+  const resendKey = getResendKey();
+  if (!resendKey) {
     return { ok: false, status: 503, error: 'OTP setup baaki hai. Server par email key set nahi hai.' };
   }
   let resp;
@@ -181,7 +205,7 @@ async function sendOtpEmail(email, code) {
     resp = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
+        Authorization: `Bearer ${resendKey}`,
         'Content-Type': 'application/json',
         'User-Agent': 'OpenTalk/1.0',
       },
@@ -272,6 +296,73 @@ const otpLimiter = rateLimit({
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
+
+// ------------------------------------------------- one-time admin setup
+// Rao website ke /setup page par ek baar setup code + Resend key daalta hai.
+// Setup ho jane ke baad ye rasta hamesha ke liye band ho jata hai.
+const setupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Bahut zyada try ho gaya. Thodi der ruk kar try karo.' },
+});
+let setupFails = 0;
+let setupLockedUntil = 0;
+
+app.get('/api/admin/setup-status', (req, res) => {
+  res.json({
+    ok: true,
+    configured: !!getResendKey(),
+    setupDone: getSetting('setup_done') === '1',
+  });
+});
+
+app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
+  if (getSetting('setup_done') === '1') {
+    return res.status(410).json({ ok: false, error: 'Setup pehle hi ho chuka hai, ye rasta band hai.' });
+  }
+  const t = now();
+  if (t < setupLockedUntil) {
+    const waitMin = Math.ceil((setupLockedUntil - t) / 60000);
+    return res.status(429).json({ ok: false, error: `Galat code ki wajah se setup band hai. ${waitMin} minute baad try karo.` });
+  }
+  const setupCode = String((req.body && req.body.setupCode) || '').trim();
+  const apiKey = String((req.body && req.body.apiKey) || '').trim();
+  const given = Buffer.from(sha256(setupCode), 'hex');
+  const expected = Buffer.from(SETUP_CODE_HASH, 'hex');
+  const codeOk = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  if (!codeOk) {
+    setupFails += 1;
+    if (setupFails >= 5) {
+      setupLockedUntil = t + 15 * 60 * 1000;
+      setupFails = 0;
+      return res.status(429).json({ ok: false, error: '5 baar galat code daala. Setup 15 minute ke liye band hai.' });
+    }
+    return res.status(401).json({ ok: false, error: 'Setup code galat hai. Dhyaan se dobara daalo.' });
+  }
+  if (!/^re_[A-Za-z0-9_-]{10,200}$/.test(apiKey)) {
+    return res.status(400).json({ ok: false, error: 'Ye Resend key jaisi nahi lag rahi. Key "re_" se shuru hoti hai, poori key copy karke daalo.' });
+  }
+  // Key save karne se pehle Resend se test karo ki key asal me chalti hai.
+  if (!(MAILER === 'stub' && NODE_ENV === 'test')) {
+    let resp;
+    try {
+      resp = await fetch('https://api.resend.com/domains', {
+        headers: { Authorization: `Bearer ${apiKey}`, 'User-Agent': 'OpenTalk/1.0' },
+      });
+    } catch {
+      return res.status(502).json({ ok: false, error: 'Resend se connect nahi ho paya. Internet check karke dobara try karo, key save nahi hui hai.' });
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      return res.status(400).json({ ok: false, error: 'Resend ne ye key nahi maani. Sahi key daalo (Full access wali key best rahegi), key save nahi hui hai.' });
+    }
+    if (!resp.ok) {
+      return res.status(502).json({ ok: false, error: 'Resend se jawab theek nahi aaya. Thodi der baad dobara try karo, key save nahi hui hai.' });
+    }
+  }
+  setSetting('resend_api_key', apiKey);
+  setSetting('setup_done', '1');
+  setupFails = 0;
+  res.json({ ok: true, message: 'Ho gaya! Email key lag gayi hai. Ab login page par apna email daalkar OTP test karo.' });
+});
 
 // ---------------------------------------------------------------- auth
 app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
@@ -675,6 +766,7 @@ function servePage(file) {
     res.type('html').send(html);
   };
 }
+app.get('/setup', servePage('setup.html'));
 app.get('/privacy', servePage('privacy.html'));
 app.get('/terms', servePage('terms.html'));
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -760,7 +852,7 @@ io.on('connection', (socket) => {
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`OpenTalk chal raha hai: http://localhost:${PORT}`);
-    if (!RESEND_API_KEY && MAILER !== 'stub') {
+    if (!getResendKey() && MAILER !== 'stub') {
       console.log('Dhyaan do: RESEND_API_KEY set nahi hai, OTP email nahi jayega.');
     }
   });
