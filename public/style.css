@@ -1419,15 +1419,6 @@ html[data-theme="dark"] .site-status-note { background: #3a2c12; color: #f2cf8f;
   .reels-topbar { padding-left: 8px; padding-right: 8px; }
 }
 .yt-short-item { background: #000; }
-/* Sirf creator ki ID — chhoti pill, neeche baayein, video saaf dikhe */
-.creator-id-chip {
-  position: absolute; left: 12px; bottom: 18px; z-index: 6;
-  max-width: 58vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: #fff; text-decoration: none; font-size: 13.5px; font-weight: 750;
-  padding: 7px 12px; border-radius: 999px;
-  background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25);
-  backdrop-filter: blur(6px); text-shadow: 0 1px 5px rgba(0,0,0,.7);
-}
 
 .yt-short-frame-wrap { position: absolute; inset: 0; }
 .yt-short-thumb {
@@ -2238,4 +2229,133 @@ body.guest-mode .chat-placeholder { display: none !important; }
   .shorts-search-btn { width: 33px; height: 33px; font-size: 14px; }
   .shorts-category-btn { font-size: 11.5px; padding: 6px 8px; }
   .shorts-search-go { padding: 10px 11px; }
+}
+
+/* ===== Shorts screenshot UI (2026-12-22l): poori screen video, patle safed icon ===== */
+.pane-reels { background: #000; }
+.reels-topbar {
+  justify-content: flex-start; gap: 8px;
+  padding: calc(12px + env(safe-area-inset-top)) 12px 18px;
+  background: linear-gradient(rgba(0,0,0,.42), transparent);
+}
+.reels-switch {
+  padding: 3px; background: rgba(0,0,0,.28);
+  border-color: rgba(255,255,255,.18); backdrop-filter: blur(5px);
+}
+.reels-switch-btn { padding: 6px 10px; font-size: 12.5px; }
+.reels-topbar-spacer { flex: 1; }
+.shorts-search-btn, .shorts-category-btn {
+  width: 42px; height: 42px; min-width: 42px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 0; background: transparent; color: #fff;
+  backdrop-filter: none; text-shadow: 0 1px 7px rgba(0,0,0,.75);
+}
+.shorts-search-btn .icon svg, .shorts-category-btn .icon svg {
+  width: 29px; height: 29px; stroke-width: 2.1;
+  filter: drop-shadow(0 1px 5px rgba(0,0,0,.65));
+}
+.shorts-picker-login { width: 100%; margin-top: 10px; padding: 13px 8px; border-radius: 14px; }
+
+/* Dayein kinare: bade gole ghere nahi, sirf patle safed icon + chhota naam/ginti */
+.yt-short-actions, .reel-rail {
+  right: 8px; bottom: 104px; gap: 20px; z-index: 7;
+}
+.yt-short-action, .reel-action { gap: 4px; }
+.yt-short-action-btn, .reel-action-btn {
+  width: 44px; height: 42px; border-radius: 0; background: transparent;
+  color: #fff; font-size: 0;
+}
+.yt-short-action-btn .icon svg, .embed-actions .yt-short-action-btn .icon svg,
+.reel-action-btn .icon svg {
+  width: 31px; height: 31px; stroke-width: 1.75;
+  filter: drop-shadow(0 1px 5px rgba(0,0,0,.7));
+}
+.yt-short-action-label, .reel-action-count {
+  font-size: 12px; line-height: 1.15; font-weight: 650; color: #fff;
+  text-shadow: 0 1px 6px rgba(0,0,0,.85);
+}
+.yt-short-action-btn:active, .reel-action-btn:active { transform: scale(1.12); }
+
+/* Neeche baayein creator DP + @id + safed Subscribe/Follow + ek line title */
+.embed-creator-bottom, .reel-bottom {
+  position: absolute; left: 0; right: 70px; bottom: 0; z-index: 6;
+  padding: 42px 12px 18px 14px; color: #fff;
+  background: linear-gradient(transparent, rgba(0,0,0,.58));
+  pointer-events: none;
+}
+.embed-creator-row, .reel-author-row {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+}
+.embed-creator-avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(145deg, #0b84e6, #7c3aed); color: #fff;
+  border: 1.5px solid rgba(255,255,255,.9);
+  font-size: 17px; font-weight: 800; text-shadow: 0 1px 4px rgba(0,0,0,.45);
+}
+.embed-creator-id {
+  min-width: 0; max-width: 46vw; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: #fff; text-decoration: none;
+  font-size: 15.5px; font-weight: 750; pointer-events: auto;
+  text-shadow: 0 1px 6px rgba(0,0,0,.8);
+}
+.embed-subscribe-btn, .reel-follow-btn {
+  flex: none; pointer-events: auto; background: #fff; color: #111;
+  border: 0; border-radius: 999px; min-height: 36px;
+  padding: 8px 16px; font-size: 14px; font-weight: 800;
+  text-decoration: none; display: inline-flex; align-items: center;
+}
+.embed-creator-title, .reel-caption {
+  margin: 10px 0 0; max-width: 100%; color: #fff;
+  font-size: 14.5px; line-height: 1.35; font-weight: 550;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: block; text-shadow: 0 1px 6px rgba(0,0,0,.85);
+}
+.reel-author { pointer-events: auto; }
+.reel-author .avatar { width: 40px; height: 40px; min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px; }
+.reel-time { display: none; }
+.embed-progress {
+  position: absolute; left: 0; right: -70px; bottom: 0; height: 2px;
+  background: rgba(255,255,255,.28); overflow: hidden;
+}
+.embed-progress-fill {
+  display: block; height: 100%; width: 0; background: #fff;
+}
+.yt-short-item[data-playing="1"] .embed-progress-fill,
+.ig-item .embed-progress-fill {
+  animation: embed-progress-run 60s linear infinite;
+}
+.reel-progress .embed-progress-fill { animation: none; }
+@keyframes embed-progress-run { from { width: 0; } to { width: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .yt-short-item[data-playing="1"] .embed-progress-fill,
+  .ig-item .embed-progress-fill { animation: none; width: 18%; }
+}
+
+/* Instagram bhi kaale poori-screen andaaz me */
+.ig-item { overflow: hidden; }
+.ig-embed-wrap {
+  height: 100%; min-height: 100%; padding: calc(58px + env(safe-area-inset-top)) 0 76px;
+  justify-content: flex-start;
+}
+.ig-embed-wrap .instagram-media { max-width: 520px !important; border-radius: 0; }
+.ig-fallback { margin: auto 14px; }
+
+/* Reels khula ho to bottom navigation kaala, safed icon */
+body.reels-active .tab-bar {
+  background: #000; border-top-color: rgba(255,255,255,.14);
+}
+body.reels-active .tab { color: rgba(255,255,255,.72); background: transparent; }
+body.reels-active .tab.active { color: #fff; background: transparent; }
+body.reels-active .tab.active .avatar.mini {
+  box-shadow: 0 0 0 2px #000, 0 0 0 3.5px #fff;
+}
+@media (max-width: 400px) {
+  .reels-switch-btn { padding: 6px 7px; font-size: 11.5px; }
+  .shorts-search-btn, .shorts-category-btn { width: 38px; min-width: 38px; }
+  .yt-short-actions, .reel-rail { right: 4px; bottom: 100px; gap: 17px; }
+  .embed-creator-bottom, .reel-bottom { right: 60px; padding-left: 12px; }
+  .embed-progress { right: -60px; }
+  .embed-creator-id { max-width: 38vw; font-size: 14.5px; }
+  .embed-subscribe-btn, .reel-follow-btn { padding: 7px 13px; font-size: 13.5px; }
 }

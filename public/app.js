@@ -365,6 +365,7 @@ function setNameWithBadge(node, text, source, opts = {}) {
   appendBadgeTitle(node, source, opts);
 }
 function showView(id) {
+  if (id !== 'view-main') document.body.classList.remove('reels-active');
   for (const v of ['view-login', 'view-profile', 'view-main']) {
     $(v).hidden = v !== id;
   }
@@ -393,6 +394,7 @@ function currentGuestContext(action) {
   };
 }
 function showReelsPane(load = true) {
+  document.body.classList.add('reels-active');
   document.querySelectorAll('.tab').forEach((t) =>
     t.classList.toggle('active', t.dataset.tab === 'reels'));
   for (const pane of ['chats', 'updates', 'reels', 'communities', 'calls', 'you']) {
@@ -746,6 +748,7 @@ document.querySelectorAll('.tab').forEach(tab => {
       return;
     }
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.body.classList.toggle('reels-active', name === 'reels');
     for (const pane of ['chats', 'updates', 'reels', 'communities', 'calls', 'you']) {
       $(`pane-${pane}`).hidden = pane !== name;
     }
@@ -5127,7 +5130,8 @@ function chooseShortsCategory(id) {
   clearShortsSearch(false);
   state.ytCategory = id;
   const found = YT_CATEGORY_OPTIONS.find(([c]) => c === id);
-  $('btn-shorts-category').textContent = found ? found[1] : '🎲 Sab';
+  $('btn-shorts-category').setAttribute('aria-label', `Category: ${found ? found[1] : 'Sab'} — badlo`);
+  $('btn-shorts-category').title = `Category: ${found ? found[1] : 'Sab'}`;
   hideShortsCategoryPicker();
   if (state.reelsMode === 'youtube') loadYtShorts();
 }
@@ -5311,8 +5315,8 @@ function embedActionRail(context, shareUrl, shareTitle) {
   const defs = [
     ['like', 'heart', 'Like'],
     ['comment', 'comment', 'Comment'],
-    ['share', 'send', 'Share'],
     ['save', 'bookmark', 'Save'],
+    ['share', 'send', 'Share'],
   ];
   for (const [action, icon, label] of defs) {
     const wrap = el('div', 'yt-short-action');
@@ -5341,17 +5345,40 @@ function embedActionRail(context, shareUrl, shareTitle) {
   return actions;
 }
 
-// Sirf creator ki ID (@handle) chhoti si dikhti hai — click par creator ke
-// asal channel/profile par jata hai. Title/hashtag overlay nahi hai.
-function creatorIdChip(handle, url) {
+// Screenshot jaisa neeche ka hissa: gol DP, @id, safed Subscribe/Follow
+// button aur ek line title. DP ke liye asal photo na ho to naam ka pehla
+// akshar dikhta hai — nakli photo/ginti nahi banti.
+function embedCreatorBar({ handle, name, url, actionLabel, title }) {
   const clean = String(handle || '').trim();
-  if (!clean || !url) return null;
-  const chip = el('a', 'creator-id-chip', clean.startsWith('@') ? clean : `@${clean}`);
-  chip.href = url;
-  chip.target = '_blank';
-  chip.rel = 'noopener noreferrer';
-  chip.setAttribute('aria-label', `${chip.textContent} ka channel kholo`);
-  return chip;
+  const displayHandle = clean ? (clean.startsWith('@') ? clean : `@${clean}`) : '';
+  const bottom = el('div', 'embed-creator-bottom');
+  const row = el('div', 'embed-creator-row');
+  const avatar = el('span', 'embed-creator-avatar', initials(name, clean.replace(/^@/, '')));
+  avatar.setAttribute('aria-hidden', 'true');
+  row.appendChild(avatar);
+  if (displayHandle && url) {
+    const idLink = el('a', 'embed-creator-id', displayHandle);
+    idLink.href = url;
+    idLink.target = '_blank';
+    idLink.rel = 'noopener noreferrer';
+    idLink.setAttribute('aria-label', `${displayHandle} ka channel kholo`);
+    row.appendChild(idLink);
+    const action = el('a', 'embed-subscribe-btn', actionLabel);
+    action.href = actionLabel === 'Subscribe' && !url.includes('?')
+      ? `${url}?sub_confirmation=1` : url;
+    action.target = '_blank';
+    action.rel = 'noopener noreferrer';
+    row.appendChild(action);
+  } else if (name) {
+    row.appendChild(el('span', 'embed-creator-id', name));
+  }
+  bottom.appendChild(row);
+  if (title) bottom.appendChild(el('p', 'embed-creator-title', title));
+  const progress = el('div', 'embed-progress');
+  progress.setAttribute('aria-hidden', 'true');
+  progress.appendChild(el('span', 'embed-progress-fill'));
+  bottom.appendChild(progress);
+  return bottom;
 }
 function ytShortNode(short) {
   const item = el('article', 'reel-item yt-short-item');
@@ -5374,8 +5401,10 @@ function ytShortNode(short) {
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   wrap.appendChild(frame);
   item.appendChild(wrap);
-  const ytChip = creatorIdChip(short.channelHandle, short.channelUrl);
-  if (ytChip) item.appendChild(ytChip);
+  item.appendChild(embedCreatorBar({
+    handle: short.channelHandle, name: short.channelName, url: short.channelUrl,
+    actionLabel: 'Subscribe', title: short.title,
+  }));
 
 
   const actions = embedActionRail(
@@ -5383,14 +5412,15 @@ function ytShortNode(short) {
     short.watchUrl || `https://youtube.com/shorts/${short.videoId}`,
     short.title || 'YouTube Short');
   const soundWrap = el('div', 'yt-short-action');
-  const soundBtn = el('button', 'yt-short-action-btn', state.ytShortsMuted ? '🔇' : '🔊');
+  const soundBtn = el('button', 'yt-short-action-btn');
+  soundBtn.appendChild(iconNode(state.ytShortsMuted ? 'bell-off' : 'speaker'));
   soundBtn.type = 'button';
   soundBtn.setAttribute('aria-label', 'Awaaz chalu ya band karo');
   const soundLabel = el('span', 'yt-short-action-label', state.ytShortsMuted ? 'Awaaz chalu' : 'Mute karo');
   soundBtn.addEventListener('click', () => {
     state.ytShortsMuted = !state.ytShortsMuted;
     document.querySelectorAll('#yt-shorts-feed .yt-short-action-btn[data-role="yt-sound"]')
-      .forEach((b) => { b.textContent = state.ytShortsMuted ? '🔇' : '🔊'; });
+      .forEach((b) => setIcon(b, state.ytShortsMuted ? 'bell-off' : 'speaker'));
     document.querySelectorAll('#yt-shorts-feed .yt-short-action-label[data-role="yt-sound-label"]')
       .forEach((b) => { b.textContent = state.ytShortsMuted ? 'Awaaz chalu' : 'Mute karo'; });
     if (item.dataset.playing === '1') frame.src = ytEmbedSrc(short);
@@ -5477,8 +5507,10 @@ function igEmbedNode(embed) {
   wrap.appendChild(fallback);
 
   item.appendChild(wrap);
-  const igChip = creatorIdChip(embed.accountHandle, embed.profileUrl);
-  if (igChip) item.appendChild(igChip);
+  item.appendChild(embedCreatorBar({
+    handle: embed.accountHandle, name: embed.accountName, url: embed.profileUrl,
+    actionLabel: 'Follow', title: embed.title,
+  }));
   item.appendChild(embedActionRail(
     { mode: 'instagram', embedId: embed.id, shortcode: embed.shortcode },
     embed.permalink, embed.title || 'Instagram reel'));
@@ -5578,7 +5610,7 @@ function reelNode(reel) {
   const menu = reelActionBtn('menu', 'Reel menu');
   menu.count.textContent = '';
   menu.btn.addEventListener('click', () => reelMenu(reel, item));
-  rail.append(like.wrap, comment.wrap, share.wrap, save.wrap, menu.wrap);
+  rail.append(like.wrap, comment.wrap, save.wrap, share.wrap, menu.wrap);
   item.appendChild(rail);
 
   // neeche author + caption
@@ -5608,6 +5640,13 @@ function reelNode(reel) {
       + (reel.aiCommentCount ? ` · ${fmtCount(reel.aiCommentCount)} AI comment` : '')));
   }
   bottom.appendChild(el('p', 'reel-time', fmtRelative(reel.createdAt)));
+  const progress = el('div', 'embed-progress reel-progress');
+  const progressFill = el('span', 'embed-progress-fill');
+  progress.appendChild(progressFill);
+  video.addEventListener('timeupdate', () => {
+    if (video.duration > 0) progressFill.style.width = `${Math.min(100, (video.currentTime / video.duration) * 100)}%`;
+  });
+  bottom.appendChild(progress);
   item.appendChild(bottom);
   return item;
 }

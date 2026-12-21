@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222k">
+<link rel="stylesheet" href="/style.css?v=20261222l">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -176,9 +176,9 @@
               <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube Shorts</button>
               <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
             </div>
-            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Shorts khojo">🔍</button>
-            <button id="btn-shorts-category" class="shorts-category-btn" type="button">🎲 Sab</button>
-            <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Login karo</button>
+            <span class="reels-topbar-spacer"></span>
+            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Shorts khojo"><span class="icon" data-icon="search"></span></button>
+            <button id="btn-shorts-category" class="shorts-category-btn" type="button" aria-label="Category badlo" title="Category badlo"><span class="icon" data-icon="menu"></span></button>
           </div>
           <div id="shorts-search-bar" class="shorts-search-bar" hidden>
             <form id="shorts-search-form" class="shorts-search-form">
@@ -194,6 +194,7 @@
               <p class="muted small">Ek category chuno, usi se judi Shorts aayengi.</p>
               <div id="shorts-category-grid" class="shorts-category-grid"></div>
               <button id="btn-shorts-search-picker" class="shorts-search-picker-btn" type="button">🔍 Shorts khojo</button>
+              <button id="btn-guest-login" class="guest-login-btn shorts-picker-login" type="button" hidden>Login karo</button>
             </div>
           </div>
           <div id="reel-feed" class="reel-feed" hidden></div>
@@ -670,6 +671,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222k"></script>
+<script src="/app.js?v=20261222l"></script>
 </body>
 </html>
