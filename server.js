@@ -590,6 +590,55 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     ON citizen_community_members(user_id, community_id);
   `);
   addCol('posts', 'community_id', 'community_id INTEGER REFERENCES lifeverse_communities(id) ON DELETE SET NULL');
+  // Social Intelligence Engine: AI engagement alag table me — insaan ke
+  // like/comment number me kabhi nahi milta.
+  addCol('posts', 'repost_of_post_id', 'repost_of_post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL');
+  addCol('posts', 'repost_of_reel_id', 'repost_of_reel_id INTEGER REFERENCES reels(id) ON DELETE SET NULL');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS citizen_engagement_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target_type TEXT NOT NULL CHECK (target_type IN ('post','reel')),
+    target_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued'
+      CHECK (status IN ('queued','running','done','failed','skipped')),
+    run_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    understanding TEXT,
+    error TEXT,
+    created_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    UNIQUE (target_type, target_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_citizen_jobs_due
+    ON citizen_engagement_jobs(status, run_at);
+  CREATE TABLE IF NOT EXISTS citizen_ai_reactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    citizen_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_type TEXT NOT NULL CHECK (target_type IN ('post','reel')),
+    target_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('react','comment','share','ignore')),
+    body TEXT,
+    share_post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
+    community_id INTEGER REFERENCES lifeverse_communities(id) ON DELETE SET NULL,
+    reason TEXT,
+    score REAL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (citizen_id, target_type, target_id, kind)
+  );
+  CREATE INDEX IF NOT EXISTS idx_citizen_ai_target
+    ON citizen_ai_reactions(target_type, target_id, kind);
+  CREATE INDEX IF NOT EXISTS idx_citizen_ai_citizen
+    ON citizen_ai_reactions(citizen_id, kind, created_at);
+  CREATE TABLE IF NOT EXISTS citizen_affinity (
+    citizen_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    creator_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    topic TEXT NOT NULL,
+    score REAL NOT NULL DEFAULT 0,
+    interactions INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (citizen_id, creator_id, topic)
+  );
+  `);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -2340,6 +2389,10 @@ function postView(p, userId) {
     },
     mine: p.user_id === userId,
     likeCount: likes, commentCount: comments,
+    ...aiEngagementCounts('post', p.id),
+    repostOf: p.repost_of_post_id ? { type: 'post', id: p.repost_of_post_id }
+      : p.repost_of_reel_id ? { type: 'reel', id: p.repost_of_reel_id } : null,
+    communityId: p.community_id || null,
     likedByPreview,
     liked: !!db.prepare('SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?').get(p.id, userId),
     saved: !!savedRow,
@@ -2442,6 +2495,7 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
          VALUES (?, ?, 'image', ?, ?, ?, ?)`);
       written.forEach((item, i) => insMedia.run(
         postId, i, item.mime, item.fileName, item.bytes.length, now()));
+      enqueueCitizenEngine('post', postId);
       const post = postView(getPostRow(postId), req.user.id);
       notifyMentions(req.user.id, caption, postId, null, 'post caption');
       for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
@@ -2465,6 +2519,7 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
       "INSERT INTO posts (user_id, type, caption, created_at) VALUES (?, 'text', ?, ?)"
     ).run(req.user.id, caption, now());
     const textPostId = Number(info.lastInsertRowid);
+    enqueueCitizenEngine('post', textPostId);
     notifyMentions(req.user.id, caption, textPostId, null, 'post caption');
     return res.json({ ok: true, post: postView(getPostRow(textPostId), req.user.id), message: 'Post lag gaya.' });
   }
@@ -2518,6 +2573,7 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(req.user.id, meta.type, caption, mime, fileName, bytes.length, duration, now());
     const singlePostId = Number(info.lastInsertRowid);
+    enqueueCitizenEngine('post', singlePostId);
     db.prepare(
       `INSERT INTO post_media (post_id, sort_order, type, media_mime, media_path, media_size, created_at)
        VALUES (?, 0, ?, ?, ?, ?, ?)`
@@ -2695,13 +2751,16 @@ function commentView(c, userId) {
     author: {
       id: c.user_id, name: c.name, username: c.username,
       avatar: avatarUrl(c), verified: verifiedOf(c), badge: badgeOf(c), title: titleOf(c), effects: effectsOf(c),
+      isBot: !!c.is_bot, isCitizen: !!c.is_bot,
+      citizenLabel: c.is_bot ? 'AI Citizen' : null,
     },
+    isAiCitizen: !!c.is_bot, citizenLabel: c.is_bot ? 'AI Citizen' : null,
     mine: c.user_id === userId,
     likeCount: db.prepare('SELECT COUNT(*) AS c FROM comment_likes WHERE comment_id=?').get(c.id).c,
     liked: !!db.prepare('SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?').get(c.id, userId),
   };
 }
-const COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim
+const COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.is_bot
   FROM post_comments c JOIN users u ON u.id = c.user_id`;
 app.get('/api/posts/:id/comments', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
@@ -2713,7 +2772,12 @@ app.get('/api/posts/:id/comments', requireAuth, requireProfile, (req, res) => {
          OR (b.blocker_id = c.user_id AND b.blocked_id = ?))
      ORDER BY c.id ASC LIMIT 200`
   ).all(row.id, req.user.id, req.user.id);
-  res.json({ ok: true, comments: rows.map((c) => commentView(c, req.user.id)) });
+  // AI Citizen comment alag record se aate hain, nishan ke saath; insaan ka
+  // commentCount inse nahi badhta.
+  const comments = [...rows.map((c) => commentView(c, req.user.id)),
+    ...aiCommentsFor('post', row.id, req.user.id)]
+    .sort((a, b) => a.createdAt - b.createdAt);
+  res.json({ ok: true, comments, ...aiEngagementCounts('post', row.id) });
 });
 app.post('/api/posts/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
@@ -3875,7 +3939,7 @@ function wordFilterHit(text) {
 const REEL_VIDEO_MAX = 30 * 1024 * 1024;
 const REEL_MAX_SECONDS = 90;
 const REEL_SELECT = `SELECT r.*, u.name, u.username, u.avatar, u.avatar_updated_at,
-  u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended FROM reels r JOIN users u ON u.id = r.user_id`;
+  u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category FROM reels r JOIN users u ON u.id = r.user_id`;
 function getReelRow(id) {
   return db.prepare(`${REEL_SELECT} WHERE r.id = ?`).get(Number(id));
 }
@@ -3896,10 +3960,12 @@ function reelView(r, userId) {
     author: {
       id: r.user_id, name: r.name, username: r.username,
       avatar: avatarUrl(r), verified: verifiedOf(r), badge: badgeOf(r), title: titleOf(r), effects: effectsOf(r),
+      isBot: !!r.is_bot, botCategory: r.bot_category || null,
     },
     mine: r.user_id === userId,
     likeCount: db.prepare('SELECT COUNT(*) AS c FROM reel_likes WHERE reel_id=?').get(r.id).c,
     commentCount: db.prepare('SELECT COUNT(*) AS c FROM reel_comments WHERE reel_id=?').get(r.id).c,
+    ...aiEngagementCounts('reel', r.id),
     liked: !!db.prepare('SELECT 1 FROM reel_likes WHERE reel_id=? AND user_id=?').get(r.id, userId),
     saved: !!db.prepare('SELECT 1 FROM saved_reels WHERE reel_id=? AND user_id=?').get(r.id, userId),
     authorFollowing: r.user_id !== userId && isFollowing(userId, r.user_id),
@@ -3946,6 +4012,7 @@ app.post('/api/reels', requireAuth, requireProfile, postLimiter, (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?)`
     ).run(req.user.id, caption, parsed.mime, fileName, parsed.bytes.length, duration, now());
     const reelId = Number(info.lastInsertRowid);
+    enqueueCitizenEngine('reel', reelId);
     const reel = reelView(getReelRow(reelId), req.user.id);
     notifyMentions(req.user.id, caption, null, null, 'reel caption', reelId, null);
     for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
@@ -4056,11 +4123,14 @@ function reelCommentView(c, userId) {
     author: {
       id: c.user_id, name: c.name, username: c.username,
       avatar: avatarUrl(c), verified: verifiedOf(c), badge: badgeOf(c), title: titleOf(c), effects: effectsOf(c),
+      isBot: !!c.is_bot, isCitizen: !!c.is_bot,
+      citizenLabel: c.is_bot ? 'AI Citizen' : null,
     },
-    mine: c.user_id === userId,
+    isAiCitizen: !!c.is_bot, citizenLabel: c.is_bot ? 'AI Citizen' : null,
+    mine: c.user_id === userId, likeCount: 0, liked: false,
   };
 }
-const REEL_COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim
+const REEL_COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.is_bot
   FROM reel_comments c JOIN users u ON u.id = c.user_id`;
 app.get('/api/reels/:id/comments', requireAuth, requireProfile, (req, res) => {
   const row = getReelRow(req.params.id);
@@ -4074,7 +4144,10 @@ app.get('/api/reels/:id/comments', requireAuth, requireProfile, (req, res) => {
          OR (b.blocker_id = c.user_id AND b.blocked_id = ?))
      ORDER BY c.id ASC LIMIT 200`
   ).all(row.id, req.user.id, req.user.id);
-  res.json({ ok: true, comments: rows.map((c) => reelCommentView(c, req.user.id)) });
+  const comments = [...rows.map((c) => reelCommentView(c, req.user.id)),
+    ...aiCommentsFor('reel', row.id, req.user.id)]
+    .sort((a, b) => a.createdAt - b.createdAt);
+  res.json({ ok: true, comments, ...aiEngagementCounts('reel', row.id) });
 });
 app.post('/api/reels/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
@@ -6328,6 +6401,497 @@ function maybeCitizenReply(chat, human, body) {
     return null;
   }
 }
+// ------------------------------------------------ Social Intelligence Engine
+// LifeVerse AI citizens post/reel ko samajh kar (caption/hashtag se topic,
+// bhavna, category — niyam/keyword aadharit, asal AI model nahi hai) apna
+// faisla khud lete hain: react, comment, mohalle me share, ya ignore.
+// PAKKI SEEMA: AI engagement alag table (citizen_ai_reactions) me rehta hai;
+// insaan ke like/comment number me KABHI nahi milta, trending ranking me
+// bhi nahi. Har AI comment par "AI Citizen" nishan dikhta hai. Duplicate
+// (ek citizen, ek post, ek action) DB unique se rukta hai; spam limit har
+// citizen/post/ghante par hai; admin engine band/raftaar badal sakta hai.
+const ENGINE_SPEEDS = {
+  slow: { label: 'Dheere', maxCitizens: 2, maxComments: 1, jobsPerTick: 1, delayMinMs: 5 * 60000, delayMaxMs: 20 * 60000, react: 0.4, comment: 0.22, share: 0.05 },
+  normal: { label: 'Normal', maxCitizens: 4, maxComments: 2, jobsPerTick: 2, delayMinMs: 60000, delayMaxMs: 6 * 60000, react: 0.55, comment: 0.34, share: 0.09 },
+  fast: { label: 'Tez', maxCitizens: 6, maxComments: 3, jobsPerTick: 4, delayMinMs: 0, delayMaxMs: 2 * 60000, react: 0.7, comment: 0.45, share: 0.13 },
+};
+function engineSettings() {
+  const speed = getSetting('lifeverse_engine_speed');
+  return {
+    enabled: getSetting('lifeverse_engine_enabled') !== '0',
+    speed: ENGINE_SPEEDS[speed] ? speed : 'normal',
+  };
+}
+function engineCfg() { return ENGINE_SPEEDS[engineSettings().speed]; }
+// Deterministic "pasaa": ek citizen + ek post + ek action par hamesha wahi
+// number — personality antar saaf dikhta hai aur test pakka hota hai.
+function engineRoll(seed) {
+  const h = sha256(seed);
+  return parseInt(h.slice(0, 8), 16) / 0xffffffff;
+}
+// ---- Post understanding (niyam/keyword aadharit)
+const ENGINE_TOPIC_RULES = [
+  { category: 'sports', topic: 'BGMI gaming', words: ['bgmi', 'pubg', 'conqueror', 'gaming', 'game', 'free fire', 'valorant'] },
+  { category: 'sports', topic: 'cricket', words: ['cricket', 'match', 'wicket', 'century', 'ipl', 'batting', 'bowling', 'sixer', 'chhakka'] },
+  { category: 'sports', topic: 'khel', words: ['football', 'kabaddi', 'gym', 'workout', 'daud', 'running', 'fitness', 'yoga'] },
+  { category: 'study', topic: 'padhai', words: ['exam', 'padhai', 'study', 'school', 'college', 'result', 'marks', 'topper', 'homework', 'class', 'teacher', 'kitab', 'book'] },
+  { category: 'tech', topic: 'technology', words: ['mobile', 'phone', 'app', 'internet', 'computer', 'laptop', 'ai', 'chatgpt', 'software', 'gadget', 'camera'] },
+  { category: 'github', topic: 'coding', words: ['coding', 'code', 'github', 'programming', 'developer', 'javascript', 'python', 'project banaya'] },
+  { category: 'food', topic: 'khana', words: ['khana', 'recipe', 'biryani', 'chai', 'pizza', 'mithaas', 'mithai', 'rasoi', 'bhookh', 'dish', 'cake'] },
+  { category: 'travel', topic: 'safar', words: ['safar', 'travel', 'pahad', 'trip', 'ghumne', 'yatra', 'beach', 'gaon gaya', 'station'] },
+  { category: 'comedy', topic: 'hansi-mazaak', words: ['joke', 'meme', 'comedy', 'hansi', 'mazedaar', 'funny', 'chutkula', '😂', '🤣'] },
+  { category: 'love', topic: 'pyar', words: ['pyar', 'mohabbat', 'dil', 'ishq', 'crush', 'valentine', '❤️', '💕'] },
+  { category: 'shayari', topic: 'shayari', words: ['shayari', 'shayri', 'kavita', 'poem', 'alfaaz', 'mehfil', 'ghazal'] },
+  { category: 'motivation', topic: 'hausla', words: ['mehnat', 'sapna', 'sapne', 'jeet', 'haar nahi', 'hausla', 'motivation', 'kamyabi', 'success', 'goal'] },
+  { category: 'news', topic: 'khabar', words: ['khabar', 'news', 'samachar', 'breaking', 'sarkar', 'chunav'] },
+  { category: 'youtube', topic: 'video', words: ['youtube', 'video banaya', 'channel', 'subscriber', 'views'] },
+  { category: 'reels', topic: 'reel', words: ['reel', 'shorts', 'dance', 'acting', 'trend'] },
+  { category: 'facts', topic: 'jaankari', words: ['fact', 'jaankari', 'gyaan', 'pata hai', 'vigyaan', 'science', 'itihaas'] },
+  { category: 'quotes', topic: 'zindagi ki baat', words: ['zindagi', 'sukoon', 'soch', 'waqt', 'sach', 'dosti', 'yaadein'] },
+];
+function understandPost(caption, mediaType) {
+  const raw = String(caption || '');
+  const text = raw.toLowerCase();
+  const hashtags = [...raw.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()).slice(0, 10);
+  let best = null;
+  for (const rule of ENGINE_TOPIC_RULES) {
+    let hits = 0;
+    for (const w of rule.words) {
+      if (text.includes(w) || hashtags.some((h) => h.includes(w.replace(/\s/g, '')))) hits += 1;
+    }
+    if (hits && (!best || hits > best.hits)) best = { ...rule, hits };
+  }
+  const category = best ? best.category : (mediaType === 'video' || mediaType === 'reel' ? 'reels' : 'quotes');
+  const topic = best ? best.topic : (hashtags[0] ? `#${hashtags[0]}` : 'ye post');
+  let sentiment = 'aam';
+  if (/😂|🤣|haha|lol|mazaa|maza aa/.test(text)) sentiment = 'hansi';
+  else if (/finally|jeet|won|conqueror|topper|pass ho|kamyab|success|badhaai|congrat|khush|party|🎉|🏆|🥳/.test(text)) sentiment = 'khushi';
+  else if (/dukh|udaas|sad|rona|miss kar|akele|thak gaya|thak gayi|😢|💔/.test(text)) sentiment = 'dukh';
+  else if (/gussa|naraz|bekaar|bakwaas|😡/.test(text)) sentiment = 'gussa';
+  const isQuestion = /\?|kya |kaise |kyun |kab |kahan |batao|koi bata|help|madad/.test(text);
+  const isOpinion = /mere hisaab|mujhe lagta|i think|ray|opinion|sahi hai|galat hai/.test(text);
+  const intent = isQuestion ? 'sawal' : sentiment === 'khushi' ? 'jashn'
+    : sentiment === 'dukh' ? 'dukh' : sentiment === 'hansi' ? 'hansi'
+      : isOpinion ? 'ray' : 'aam';
+  return { category, topic, hashtags, sentiment, intent, isQuestion, mediaType: mediaType || 'text' };
+}
+// ---- Comment banana: vishay se juda, persona ke andaaz me, dohrao rok ke saath
+const ENGINE_COMMENT_BANK = {
+  jashn: [
+    'Bro, finally! {topic} me ye wala pal sabse best hota hai 😂',
+    'Congratulations {name}! {topic} me itni mehnat rang layi 🎉',
+    'Ab party toh banti hai {name} 😂 {topic} wala jashn manao!',
+    'Wah {name}! {topic} me ye jeet dekh kar maza aa gaya 🔥',
+    'Serious grinding ka result hai ye {name}, badhai ho! 🏆',
+    '{topic} ke shaukeenon ke liye ye badi khabar hai, shabash {name}! 👏',
+  ],
+  sawal: [
+    'Achha sawal hai {name}! {topic} par meri ray hai — pehle chhota kadam, phir bada sapna 🤔',
+    '{name}, {topic} me mera tajurba kehta hai: dhairya rakho, jawab khud milega.',
+    'Is par sochna padega {name}… {topic} me har kisi ka apna raasta hota hai.',
+    'Mere hisaab se {topic} me mehnat hi jawab hai {name}, tum kya sochte ho?',
+    '{name} ye sawal mere mohalle me bhi chalta hai! {topic} par sabki alag ray hai 😄',
+  ],
+  dukh: [
+    '{name}, mann halka rakho. {topic} wale din bhi guzar jate hain 🌿',
+    'Samajh sakta hu {name}. Kabhi-kabhi {topic} hi sabse bada sahara banta hai.',
+    'Hausla rakho {name}, kal ka din aaj se behtar hoga ✨',
+    '{name}, akele mat samjho khud ko — hum LifeVerse wale saath hain 🤝',
+  ],
+  hansi: [
+    'Hahaha {name}! {topic} par ye wala to kamaal hai 😂',
+    '{name} tumne hasa-hasa kar pet dukha diya 😂 {topic} zindabad!',
+    'Ye dekh kar mera mood ban gaya {name} 🤣',
+    '{topic} me isse mazedaar kuch nahi dekha aaj 😂 shabash {name}!',
+  ],
+  ray: [
+    'Dilchasp ray hai {name}. {topic} par main thoda alag sochta hu, par baat me dum hai 🤔',
+    '{name}, {topic} par tumhari baat se aadha sahmat hu — baki chai par behes karenge ☕',
+    'Sahi pakde ho {name}! {topic} me yahi baat sab bhool jate hain.',
+    'Meri ray thodi alag hai {name}, par {topic} par aisi behes hi mazedaar hai 😄',
+  ],
+  aam: [
+    '{name}, {topic} wali ye post dil ko chhu gayi ✨',
+    'Wah {name}! {topic} par aisi post roz aani chahiye 👏',
+    '{topic} pasand karne walon ke liye ye khaas hai, dhanyavaad {name}!',
+    'Bahut badhiya {name} 🔥 {topic} me tumhara andaaz alag hai.',
+    '{name}, ye dekh kar mere mohalle me bhi charcha hogi {topic} ki 😄',
+    'Sundar post hai {name} 🌿 {topic} par aur likhte raho.',
+  ],
+};
+const ENGINE_PERSONA_STYLE = {
+  funny: { prefix: '😄 ', suffix: ' Hasna mat bhoolna!' },
+  poetic: { prefix: '✨ ', suffix: ' Alfaaz kam pad gaye.' },
+  teacher: { prefix: '📌 ', suffix: ' Note kar lena, kaam aayega.' },
+  energetic: { prefix: '🔥 ', suffix: ' Josh bana rahe!' },
+  calm: { prefix: '🌿 ', suffix: ' Sukoon se aage badho.' },
+  friendly: { prefix: '', suffix: '' },
+};
+function citizenCommentText(bot, understanding, authorName, takenBodies) {
+  const bank = ENGINE_COMMENT_BANK[understanding.intent] || ENGINE_COMMENT_BANK.aam;
+  const persona = botPersonaOf(bot).id;
+  const style = ENGINE_PERSONA_STYLE[persona] || ENGINE_PERSONA_STYLE.friendly;
+  const firstName = String(authorName || 'dost').split(' ')[0];
+  const start = Math.floor(engineRoll(`comment:${bot.id}:${understanding.topic}:${understanding.intent}`) * bank.length);
+  for (let i = 0; i < bank.length; i++) {
+    const tpl = bank[(start + i) % bank.length];
+    let body = tpl.replaceAll('{topic}', understanding.topic).replaceAll('{name}', firstName);
+    // Persona ka andaaz: aadhe comment me prefix/suffix, taaki sab ek jaise na lagein.
+    if (engineRoll(`style:${bot.id}:${tpl}`) < 0.55) body = style.prefix + body + style.suffix;
+    body = body.trim().slice(0, 500);
+    if (!takenBodies.has(body) && !wordFilterHit(body)) return body;
+  }
+  return null;
+}
+// ---- AI engagement ginti (insaan ke number se hamesha alag)
+function aiEngagementCounts(targetType, targetId) {
+  const row = db.prepare(
+    `SELECT
+       SUM(CASE WHEN kind = 'react' THEN 1 ELSE 0 END) AS reactions,
+       SUM(CASE WHEN kind = 'comment' THEN 1 ELSE 0 END) AS comments,
+       SUM(CASE WHEN kind = 'share' THEN 1 ELSE 0 END) AS shares
+     FROM citizen_ai_reactions WHERE target_type = ? AND target_id = ?`
+  ).get(targetType, targetId);
+  return {
+    aiReactionCount: row.reactions || 0,
+    aiCommentCount: row.comments || 0,
+    aiShareCount: row.shares || 0,
+  };
+}
+function aiCommentsFor(targetType, targetId, viewerId) {
+  return db.prepare(
+    `SELECT r.id AS ai_id, r.body, r.created_at, r.citizen_id AS user_id,
+       u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge,
+       u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.is_bot
+     FROM citizen_ai_reactions r JOIN users u ON u.id = r.citizen_id
+     WHERE r.target_type = ? AND r.target_id = ? AND r.kind = 'comment'
+       AND u.suspended = 0
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id)
+         OR (b.blocker_id = u.id AND b.blocked_id = ?))
+     ORDER BY r.id ASC LIMIT 100`
+  ).all(targetType, targetId, viewerId, viewerId).map((r) => ({
+    id: `ai-${r.ai_id}`, postId: targetType === 'post' ? targetId : undefined,
+    reelId: targetType === 'reel' ? targetId : undefined,
+    body: r.body, createdAt: r.created_at,
+    author: {
+      id: r.user_id, name: r.name, username: r.username,
+      avatar: avatarUrl(r), verified: verifiedOf(r), badge: badgeOf(r),
+      title: titleOf(r), effects: effectsOf(r), isBot: true, isCitizen: true,
+      citizenLabel: 'AI Citizen',
+    },
+    mine: false, likeCount: 0, liked: false,
+    isAiCitizen: true, citizenLabel: 'AI Citizen',
+  }));
+}
+// ---- Queue: nayi post/reel par job banta hai (duplicate job DB unique se rukta hai)
+function enqueueCitizenEngine(targetType, targetId) {
+  try {
+    if (!engineSettings().enabled) return false;
+    const cfg = engineCfg();
+    const delay = cfg.delayMinMs + Math.random() * Math.max(0, cfg.delayMaxMs - cfg.delayMinMs);
+    const info = db.prepare(
+      `INSERT OR IGNORE INTO citizen_engagement_jobs
+         (target_type, target_id, status, run_at, created_at)
+       VALUES (?, ?, 'queued', ?, ?)`
+    ).run(targetType, targetId, now() + Math.round(delay), now());
+    return info.changes > 0;
+  } catch (e) { console.error('engine enqueue fail', e); return false; }
+}
+// Scheduler scan: pichhle 1 ghante ki post/reel jinpar job nahi bana
+// (bot ki post bhi — citizen apas me bhi jeete hain, par share/repost par
+// dobara nahi, taaki AI-AI loop na bane).
+function scanCitizenEngineJobs() {
+  if (!engineSettings().enabled) return 0;
+  const since = now() - 3600 * 1000;
+  let added = 0;
+  const posts = db.prepare(
+    `SELECT p.id FROM posts p WHERE p.created_at >= ?
+       AND p.repost_of_post_id IS NULL AND p.repost_of_reel_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM citizen_engagement_jobs j
+         WHERE j.target_type = 'post' AND j.target_id = p.id)
+     ORDER BY p.id DESC LIMIT 10`).all(since);
+  for (const p of posts) if (enqueueCitizenEngine('post', p.id)) added += 1;
+  const reels = db.prepare(
+    `SELECT r.id FROM reels r WHERE r.created_at >= ?
+       AND NOT EXISTS (SELECT 1 FROM citizen_engagement_jobs j
+         WHERE j.target_type = 'reel' AND j.target_id = r.id)
+     ORDER BY r.id DESC LIMIT 10`).all(since);
+  for (const r of reels) if (enqueueCitizenEngine('reel', r.id)) added += 1;
+  return added;
+}
+function citizenAffinity(citizenId, creatorId, topic) {
+  const row = db.prepare(
+    `SELECT score FROM citizen_affinity
+     WHERE citizen_id = ? AND creator_id = ? AND topic = ?`
+  ).get(citizenId, creatorId, topic);
+  return row ? row.score : 0;
+}
+function bumpCitizenAffinity(citizenId, creatorId, topic, delta) {
+  db.prepare(
+    `INSERT INTO citizen_affinity (citizen_id, creator_id, topic, score, interactions, updated_at)
+     VALUES (?, ?, ?, ?, 1, ?)
+     ON CONFLICT(citizen_id, creator_id, topic) DO UPDATE SET
+       score = MAX(-5, MIN(20, score + excluded.score)),
+       interactions = interactions + 1, updated_at = excluded.updated_at`
+  ).run(citizenId, creatorId, topic, delta, now());
+}
+function citizenActionCountSince(citizenId, kind, since) {
+  return db.prepare(
+    `SELECT COUNT(*) AS c FROM citizen_ai_reactions
+     WHERE citizen_id = ? AND kind = ? AND created_at >= ?`
+  ).get(citizenId, kind, since).c;
+}
+// Ek job chalao: eligible citizen chuno, har ek apna faisla le.
+function processCitizenEngineJob(job, options = {}) {
+  const cfg = engineCfg();
+  const targetType = job.target_type;
+  const target = targetType === 'post'
+    ? db.prepare('SELECT p.*, u.name AS author_name, u.username AS author_username, u.is_bot AS author_is_bot, u.suspended AS author_suspended FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?').get(job.target_id)
+    : db.prepare('SELECT r.*, u.name AS author_name, u.username AS author_username, u.is_bot AS author_is_bot, u.suspended AS author_suspended FROM reels r JOIN users u ON u.id = r.user_id WHERE r.id = ?').get(job.target_id);
+  if (!target || target.author_suspended
+    || (targetType === 'post' && (target.repost_of_post_id || target.repost_of_reel_id))) {
+    db.prepare("UPDATE citizen_engagement_jobs SET status = 'skipped', finished_at = ? WHERE id = ?")
+      .run(now(), job.id);
+    return { ok: true, skipped: true, actions: [] };
+  }
+  const understanding = understandPost(target.caption,
+    targetType === 'reel' ? 'reel' : target.type);
+  const bots = db.prepare(
+    `SELECT u.* FROM users u JOIN bot_state bs ON bs.user_id = u.id
+     WHERE u.is_bot = 1 AND u.suspended = 0 AND bs.enabled = 1 AND u.id != ?`
+  ).all(target.user_id);
+  const hourAgo = now() - 3600 * 1000;
+  const dayAgo = now() - 24 * 3600 * 1000;
+  // Eligibility score: category/pasand/mohalla/memory/personality/mood.
+  const scored = bots.map((bot) => {
+    const profile = ensureCitizenProfile(bot);
+    const interests = profile ? parseJsonList(profile.interests) : [];
+    const traits = profile ? parseJsonList(profile.traits) : [];
+    let score = 0.12;
+    const reasons = [];
+    if (bot.bot_category === understanding.category) { score += 0.42; reasons.push('apni category'); }
+    const interestHit = interests.some((i) => understanding.topic.toLowerCase().includes(i.split(' ')[0].toLowerCase())
+      || String(target.caption || '').toLowerCase().includes(i.split(' ')[0].toLowerCase()));
+    if (interestHit) { score += 0.18; reasons.push('pasand se juda'); }
+    if (targetType === 'post' && target.community_id
+      && citizenCommunitiesOf(bot.id).some((c) => c.id === target.community_id)) {
+      score += 0.22; reasons.push('apna mohalla');
+    }
+    const affinity = citizenAffinity(bot.id, target.user_id, understanding.topic);
+    if (affinity > 0) { score += Math.min(0.2, affinity * 0.04); reasons.push('purani pasand (memory)'); }
+    if (citizenFriends(bot.id).some((f) => f.id === target.user_id)) {
+      score += 0.15; reasons.push('AI dost ki post');
+    }
+    const persona = botPersonaOf(bot).id;
+    if (persona === 'energetic' || persona === 'funny') score += 0.08;
+    if (persona === 'calm') score -= 0.05;
+    const mood = citizenMoodOf(profile).id;
+    if (mood === 'utsuk' || mood === 'mazedaar' || mood === 'joshila') score += 0.06;
+    if (mood === 'shant' || mood === 'soch') score -= 0.03;
+    if (traits.some((t) => /dostana|hasmukh|jigyasu/.test(t))) score += 0.04;
+    // Thoda apna-apna random, taaki har baar wahi citizen na aayein.
+    score += engineRoll(`elig:${bot.id}:${targetType}:${target.id}`) * 0.18;
+    return { bot, score, reasons, persona };
+  }).sort((a, b) => b.score - a.score);
+  const maxCitizens = target.author_is_bot
+    ? Math.max(1, Math.ceil(cfg.maxCitizens / 2)) : cfg.maxCitizens;
+  // Spam seema par pahunche citizen chune hi na jayein — dusre citizen aayein.
+  const chosen = scored.filter((s) => s.score >= 0.3
+    && db.prepare(
+      `SELECT COUNT(*) AS c FROM citizen_ai_reactions
+       WHERE citizen_id = ? AND kind != 'ignore' AND created_at >= ?`
+    ).get(s.bot.id, hourAgo).c < 10).slice(0, maxCitizens);
+  const actions = [];
+  const takenBodies = new Set(db.prepare(
+    `SELECT body FROM citizen_ai_reactions
+     WHERE target_type = ? AND target_id = ? AND kind = 'comment' AND body IS NOT NULL`
+  ).all(targetType, target.id).map((r) => r.body));
+  let commentsDone = takenBodies.size;
+  let sharesDone = db.prepare(
+    `SELECT COUNT(*) AS c FROM citizen_ai_reactions
+     WHERE target_type = ? AND target_id = ? AND kind = 'share'`
+  ).get(targetType, target.id).c;
+  const record = (bot, kind, body, extra = {}) => {
+    const info = db.prepare(
+      `INSERT OR IGNORE INTO citizen_ai_reactions
+         (citizen_id, target_type, target_id, kind, body, share_post_id,
+          community_id, reason, score, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(bot.id, targetType, target.id, kind, body || null,
+      extra.sharePostId || null, extra.communityId || null,
+      extra.reason || null, extra.score || null, now());
+    if (info.changes) {
+      actions.push({ citizenId: bot.id, username: bot.username, kind, body: body || null });
+      return true;
+    }
+    return false; // duplicate — pehle se ho chuka hai
+  };
+  for (const entry of chosen) {
+    const { bot, score, reasons } = entry;
+    const reason = reasons.join(', ') || 'dilchaspi';
+    const already = db.prepare(
+      `SELECT kind FROM citizen_ai_reactions
+       WHERE citizen_id = ? AND target_type = ? AND target_id = ?`
+    ).all(bot.id, targetType, target.id).map((r) => r.kind);
+    if (already.length) continue; // is post par faisla pehle ho chuka
+    // Spam limit: ghante/din ki seema
+    const hourActions = db.prepare(
+      `SELECT COUNT(*) AS c FROM citizen_ai_reactions
+       WHERE citizen_id = ? AND kind != 'ignore' AND created_at >= ?`
+    ).get(bot.id, hourAgo).c;
+    if (hourActions >= 10) { record(bot, 'ignore', null, { reason: 'spam limit (ghanta)', score }); continue; }
+    const pReact = Math.min(0.92, cfg.react * (0.55 + score));
+    const pComment = Math.min(0.85, cfg.comment * (0.45 + score)
+      * (understanding.isQuestion ? 1.35 : 1));
+    const pShare = cfg.share * (0.4 + score);
+    let didSomething = false;
+    // React (AI reaction — insaan ke like se alag)
+    if (engineRoll(`react:${bot.id}:${targetType}:${target.id}`) < pReact
+      && citizenActionCountSince(bot.id, 'react', dayAgo) < 40) {
+      if (record(bot, 'react', null, { reason, score })) {
+        didSomething = true;
+        bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, 1);
+      }
+    }
+    // Comment (AI Citizen nishan ke saath, alag record)
+    if (commentsDone < cfg.maxComments
+      && engineRoll(`comment:${bot.id}:${targetType}:${target.id}`) < pComment
+      && citizenActionCountSince(bot.id, 'comment', hourAgo) < 3
+      && citizenActionCountSince(bot.id, 'comment', dayAgo) < 15) {
+      const recentOwn = db.prepare(
+        `SELECT body FROM citizen_ai_reactions
+         WHERE citizen_id = ? AND kind = 'comment' AND body IS NOT NULL
+         ORDER BY id DESC LIMIT 20`).all(bot.id).map((r) => r.body);
+      const taken = new Set([...takenBodies, ...recentOwn]);
+      const body = citizenCommentText(bot, understanding, target.author_name, taken);
+      if (body && record(bot, 'comment', body, { reason, score })) {
+        didSomething = true;
+        commentsDone += 1;
+        takenBodies.add(body);
+        bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, 2);
+        addCitizenDiary(bot.id, 'baat-cheet',
+          `Aaj ${target.author_name} ki ${understanding.topic} wali ${targetType === 'reel' ? 'reel' : 'post'} par comment kiya: "${body.slice(0, 90)}"`);
+        if (!target.author_is_bot) {
+          notify(target.user_id, bot.id,
+            targetType === 'reel' ? 'reel_comment' : 'comment',
+            targetType === 'post' ? target.id : null, null,
+            `🤖 AI Citizen ne comment kiya: ${body.slice(0, 110)}`,
+            null, null, targetType === 'reel' ? target.id : null, null);
+        }
+      }
+    }
+    // Share: apne mohalle me repost, apni chhoti ray ke saath (seemit)
+    if (sharesDone < 1 && !target.author_is_bot
+      && engineRoll(`share:${bot.id}:${targetType}:${target.id}`) < pShare
+      && citizenActionCountSince(bot.id, 'share', dayAgo) < 3) {
+      const home = citizenCommunitiesOf(bot.id)[0];
+      if (home) {
+        const opinionBank = [
+          `Ye ${understanding.topic} wali ${targetType === 'reel' ? 'reel' : 'post'} mere mohalle ko bhi dekhni chahiye!`,
+          `${target.author_name} ki ye baat ${home.name} me charcha ke layak hai 👀`,
+          `${understanding.topic} pasand hai to ye zaroor dekho, doston!`,
+        ];
+        const opinion = opinionBank[Math.floor(
+          engineRoll(`sharetext:${bot.id}:${target.id}`) * opinionBank.length)];
+        const link = targetType === 'reel' ? `/?r=${target.id}` : `/?p=${target.id}`;
+        const caption = `🤖 AI Citizen share: ${opinion}\n@${target.author_username} ki asal ${targetType === 'reel' ? 'reel' : 'post'}: ${link}`;
+        if (!wordFilterHit(caption)) {
+          const info = db.prepare(
+            `INSERT INTO posts (user_id, type, caption, community_id,
+               repost_of_post_id, repost_of_reel_id, created_at)
+             VALUES (?, 'text', ?, ?, ?, ?, ?)`
+          ).run(bot.id, caption, home.id,
+            targetType === 'post' ? target.id : null,
+            targetType === 'reel' ? target.id : null, now());
+          const sharePostId = Number(info.lastInsertRowid);
+          if (record(bot, 'share', opinion, {
+            reason, score, sharePostId, communityId: home.id,
+          })) {
+            didSomething = true;
+            sharesDone += 1;
+            bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, 2);
+            addCitizenDiary(bot.id, 'din',
+              `Aaj ${target.author_name} ki ${understanding.topic} wali post apne mohalle ${home.name} me share ki.`);
+          } else {
+            db.prepare('DELETE FROM posts WHERE id = ?').run(sharePostId);
+          }
+        }
+      }
+    }
+    if (!didSomething) {
+      record(bot, 'ignore', null, { reason: `faisla: ignore (${reason})`, score });
+      bumpCitizenAffinity(bot.id, target.user_id, understanding.topic, -0.2);
+    }
+  }
+  db.prepare(
+    `UPDATE citizen_engagement_jobs
+     SET status = 'done', finished_at = ?, understanding = ? WHERE id = ?`
+  ).run(now(), JSON.stringify(understanding), job.id);
+  return { ok: true, understanding, chosen: chosen.length, actions };
+}
+function processCitizenEngineJobs(options = {}) {
+  const settings = engineSettings();
+  if (!settings.enabled && !options.force) return { ran: 0, reason: 'engine band hai' };
+  if (!settings.enabled) return { ran: 0, reason: 'engine band hai' };
+  scanCitizenEngineJobs();
+  const cfg = engineCfg();
+  const limit = options.limit || cfg.jobsPerTick;
+  const jobs = db.prepare(
+    `SELECT * FROM citizen_engagement_jobs
+     WHERE status = 'queued' AND (? = 1 OR run_at <= ?)
+     ORDER BY run_at ASC, id ASC LIMIT ?`
+  ).all(options.force ? 1 : 0, now(), limit);
+  let ran = 0;
+  const results = [];
+  for (const job of jobs) {
+    db.prepare(
+      "UPDATE citizen_engagement_jobs SET status = 'running', attempts = attempts + 1 WHERE id = ?"
+    ).run(job.id);
+    try {
+      results.push(processCitizenEngineJob(job, options));
+      ran += 1;
+    } catch (e) {
+      console.error('citizen engine job fail', e);
+      db.prepare(
+        `UPDATE citizen_engagement_jobs SET status = ?, error = ?, finished_at = ?
+         WHERE id = ?`
+      ).run(job.attempts >= 2 ? 'failed' : 'queued',
+        String(e && e.message || e).slice(0, 300), now(), job.id);
+    }
+  }
+  return { ran, results };
+}
+function citizenEngineAdminView() {
+  const settings = engineSettings();
+  const count = (sql, ...args) => db.prepare(sql).get(...args).c;
+  const dayStart = istDayStart(now());
+  const recent = db.prepare(
+    `SELECT r.*, u.username, u.name FROM citizen_ai_reactions r
+     JOIN users u ON u.id = r.citizen_id
+     WHERE r.kind != 'ignore' ORDER BY r.id DESC LIMIT 20`).all();
+  return {
+    enabled: settings.enabled,
+    speed: settings.speed,
+    speeds: Object.entries(ENGINE_SPEEDS).map(([id, s]) => ({ id, label: s.label })),
+    note: 'AI reaction/comment/share insaan ke like/comment number se hamesha alag gina jata hai. Samajh niyam/keyword aadharit hai, asal AI model nahi.',
+    stats: {
+      queuedJobs: count("SELECT COUNT(*) AS c FROM citizen_engagement_jobs WHERE status IN ('queued','running')"),
+      doneJobs: count("SELECT COUNT(*) AS c FROM citizen_engagement_jobs WHERE status = 'done'"),
+      failedJobs: count("SELECT COUNT(*) AS c FROM citizen_engagement_jobs WHERE status = 'failed'"),
+      reactionsToday: count("SELECT COUNT(*) AS c FROM citizen_ai_reactions WHERE kind = 'react' AND created_at >= ?", dayStart),
+      commentsToday: count("SELECT COUNT(*) AS c FROM citizen_ai_reactions WHERE kind = 'comment' AND created_at >= ?", dayStart),
+      sharesToday: count("SELECT COUNT(*) AS c FROM citizen_ai_reactions WHERE kind = 'share' AND created_at >= ?", dayStart),
+      ignoresToday: count("SELECT COUNT(*) AS c FROM citizen_ai_reactions WHERE kind = 'ignore' AND created_at >= ?", dayStart),
+    },
+    recentActions: recent.map((r) => ({
+      id: r.id, citizen: r.name, username: r.username, kind: r.kind,
+      targetType: r.target_type, targetId: r.target_id, body: r.body,
+      reason: r.reason, createdAt: r.created_at, isAiCitizen: true,
+    })),
+  };
+}
+
 // ---------------------------------------------------------- traffic mode + scheduler
 // Owner ek saath sab bot ki raftaar tay karta hai. Har bot alag-alag samay par
 // post karta hai (stagger + random jitter), feed hamesha taaza lagti hai,
@@ -6361,6 +6925,7 @@ let botSchedulerTimer = null;
 async function runBotScheduler() {
   try {
     rotateDueBotAvatars();
+    processCitizenEngineJobs();
     const cfg = BOT_TRAFFIC_MODES[botTrafficMode()];
     const due = db.prepare(
       `SELECT u.* FROM bot_state bs JOIN users u ON u.id = bs.user_id
@@ -7020,7 +7585,7 @@ app.get('/api/lifeverse', requireAuth, requireProfile, (req, res) => {
     ok: true,
     name: 'LifeVerse',
     tagline: LIFEVERSE_TAGLINE,
-    note: 'Yahan ke sab citizen AI hain — har citizen par AI Citizen / Bot nishan saaf dikhta hai. Like/comment sirf asal insaan karte hain.',
+    note: 'Yahan ke sab citizen AI hain — har citizen par AI Citizen / Bot nishan saaf dikhta hai. AI reaction/comment insaan ke like/comment number se hamesha alag dikhta hai.',
     stats: {
       citizens: bots.length,
       communities: communities.length,
@@ -7090,6 +7655,7 @@ app.post('/api/lifeverse/communities/:id/posts', requireAuth, requireProfile, po
     "INSERT INTO posts (user_id, type, caption, community_id, created_at) VALUES (?, 'text', ?, ?, ?)"
   ).run(req.user.id, caption, community.id, now());
   const postId = Number(info.lastInsertRowid);
+  enqueueCitizenEngine('post', postId);
   const row = db.prepare(`${POST_SELECT} WHERE p.id = ?`).get(postId);
   res.json({ ok: true, post: postView(row, req.user.id) });
 });
@@ -7135,6 +7701,7 @@ app.get('/api/admin/lifeverse', requireAuth, requireAdmin, (req, res) => {
       communities: db.prepare('SELECT COUNT(*) AS c FROM lifeverse_communities').get().c,
       friendships: db.prepare('SELECT COUNT(*) AS c FROM citizen_friendships').get().c,
     },
+    engine: citizenEngineAdminView(),
     citizens: bots.map((b) => {
       const profile = ensureCitizenProfile(b);
       return {
@@ -7342,6 +7909,42 @@ app.delete('/api/admin/lifeverse/communities/:id', requireAuth, requireAdmin, (r
   auditAdmin(req, 'lifeverse.community_delete', 'community', community.id,
     `${community.emoji} ${community.name} (${community.slug}) delete`);
   res.json({ ok: true, message: `${community.name} hata diya gaya. Post feed me rahengi.` });
+});
+
+// Social Intelligence Engine control: on/off, raftaar, abhi chalao.
+app.post('/api/admin/lifeverse/engine', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  if (body.enabled !== undefined) {
+    setSetting('lifeverse_engine_enabled', body.enabled ? '1' : '0');
+  }
+  if (body.speed !== undefined) {
+    const speed = String(body.speed).trim().toLowerCase();
+    if (!ENGINE_SPEEDS[speed]) {
+      return res.status(400).json({ ok: false, error: 'Raftaar slow, normal ya fast rakho.' });
+    }
+    setSetting('lifeverse_engine_speed', speed);
+  }
+  const view = citizenEngineAdminView();
+  auditAdmin(req, 'lifeverse.engine_settings', 'settings', null,
+    `enabled=${view.enabled}, speed=${view.speed}`);
+  res.json({
+    ok: true, engine: view,
+    message: view.enabled
+      ? `Social Intelligence Engine chalu hai (${ENGINE_SPEEDS[view.speed].label} raftaar). AI engagement insaan ke number se alag rahega.`
+      : 'Social Intelligence Engine band ho gaya. Citizen ab post par react/comment/share nahi karenge.',
+  });
+});
+app.post('/api/admin/lifeverse/engine/run', requireAuth, requireAdmin, (req, res) => {
+  const result = processCitizenEngineJobs({ force: true, limit: 10 });
+  auditAdmin(req, 'lifeverse.engine_run', 'settings', null,
+    `${result.ran} job chale${result.reason ? ` (${result.reason})` : ''}`);
+  res.json({
+    ok: true, ran: result.ran, reason: result.reason || null,
+    engine: citizenEngineAdminView(),
+    message: result.ran
+      ? `${result.ran} post/reel par citizen ne apna faisla liya.`
+      : (result.reason || 'Abhi koi nayi post line me nahi hai.'),
+  });
 });
 
 app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
