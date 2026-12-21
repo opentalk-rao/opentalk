@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222b">
+<link rel="stylesheet" href="/admin.css?v=20261222c">
 </head>
 <body>
 <header class="topbar">
@@ -175,7 +175,7 @@
         <p id="factory-stats" class="factory-stats muted small">Factory stats load ho rahe hain…</p>
         <h4 class="factory-jobs-head">Recent generation jobs</h4>
         <div id="factory-jobs" class="factory-jobs"></div>
-        <p id="factory-jobs-empty" class="empty muted" hidden>Abhi koi image/video/reel job nahi hai. Kisi bot par "Image banao" dabao to yahan dikhega.</p>
+        <p id="factory-jobs-empty" class="empty muted" hidden>Abhi koi image/video job nahi hai. Kisi bot par "Image banao" dabao to yahan dikhega.</p>
       </div>
 
       <div class="factory-card" id="bot-bulk-card">
@@ -334,16 +334,16 @@
       <div class="section-head"><h2>YouTube Shorts</h2>
         <button id="btn-refresh-youtube" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai. Apne ya kisi ke bhi Short ka link dal sakte ho.</p>
-      <label for="yt-url">YouTube Short / video link</label>
-      <input id="yt-url" type="text" placeholder="https://youtube.com/shorts/…">
-      <label for="yt-title">Title (app me dikhega)</label>
+      <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai. <strong>Apne ya dusre kisi ke bhi</strong> public Short ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
+      <label for="yt-url">YouTube Short / video link (ek ya kai, har line me ek)</label>
+      <textarea id="yt-url" rows="4" placeholder="https://youtube.com/shorts/…&#10;https://youtube.com/shorts/…"></textarea>
+      <label for="yt-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
       <input id="yt-title" type="text" maxlength="160" placeholder="Jaise: Kutte Se Jung">
       <label for="yt-channel">Channel naam</label>
       <input id="yt-channel" type="text" maxlength="80" placeholder="Jaise: Muse Shorts Creat">
       <label for="yt-handle">Channel @handle</label>
       <input id="yt-handle" type="text" maxlength="40" placeholder="@MuseCreat">
-      <p><button id="btn-add-youtube" class="btn primary" type="button">Short jodo</button></p>
+      <p><button id="btn-add-youtube" class="btn primary" type="button">Link jodo — app me chalega</button></p>
       <p id="youtube-msg" class="muted small" role="status"></p>
       <h3>List (upar wala pehle dikhega)</h3>
       <div id="youtube-list" class="list"></div>
@@ -355,16 +355,16 @@
       <div class="section-head"><h2>Instagram reels/posts</h2>
         <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. Kisi bhi public reel/post ka link dal sakte ho.</p>
-      <label for="ig-url">Instagram reel / post link</label>
-      <input id="ig-url" type="text" placeholder="https://www.instagram.com/reel/…">
-      <label for="ig-title">Title (app me dikhega)</label>
+      <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. <strong>Kisi ke bhi</strong> public reel/post ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
+      <label for="ig-url">Instagram reel / post link (ek ya kai, har line me ek)</label>
+      <textarea id="ig-url" rows="4" placeholder="https://www.instagram.com/reel/…&#10;https://www.instagram.com/reel/…"></textarea>
+      <label for="ig-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
       <input id="ig-title" type="text" maxlength="160" placeholder="Jaise: Comedy reel">
       <label for="ig-account">Account naam</label>
       <input id="ig-account" type="text" maxlength="80" placeholder="Jaise: Rao">
       <label for="ig-handle">Account @handle</label>
       <input id="ig-handle" type="text" maxlength="40" placeholder="@username">
-      <p><button id="btn-add-instagram" class="btn primary" type="button">Instagram reel/post jodo</button></p>
+      <p><button id="btn-add-instagram" class="btn primary" type="button">Link jodo — app me chalega</button></p>
       <p id="instagram-msg" class="muted small" role="status"></p>
       <h3>List (upar wala pehle dikhega)</h3>
       <div id="instagram-list" class="list"></div>
@@ -457,6 +457,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222b"></script>
+<script src="/admin.js?v=20261222c"></script>
 </body>
 </html>

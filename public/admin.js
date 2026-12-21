@@ -1089,7 +1089,7 @@ async function botPhotoDataUrl(file) {
 let factoryMeta = null;
 const FALLBACK_CONTENT_TYPES = [
   { id: 'text', label: 'Text' }, { id: 'image', label: 'Image' },
-  { id: 'video', label: 'Video' }, { id: 'reel', label: 'Reel' },
+  { id: 'video', label: 'Video' },
   { id: 'status', label: 'Status' },
 ];
 const JOB_KIND_LABELS = {
@@ -1201,7 +1201,7 @@ function renderFactory(data) {
   const note = $('factory-ffmpeg-note');
   if (data.ffmpegAvailable === false) {
     note.hidden = false;
-    note.textContent = 'Sach ye hai: server par ffmpeg nahi mila, isliye video/reel generation abhi nahi chalegi. Text, image aur status chalenge; video/reel ke liye server par ffmpeg install hona chahiye.';
+    note.textContent = 'Sach ye hai: server par ffmpeg nahi mila, isliye video generation abhi nahi chalegi. Text, image aur status chalenge; video ke liye server par ffmpeg install hona chahiye.';
   } else {
     note.hidden = true;
     note.textContent = '';
@@ -1465,7 +1465,7 @@ function botItem(bot) {
     toast(data.message);
     await loadBots();
   }));
-  for (const [label, kind] of [['Image banao', 'image'], ['Video banao', 'video'], ['Reel banao', 'reel']]) {
+  for (const [label, kind] of [['Image banao', 'image'], ['Video banao', 'video']]) {
     controls.appendChild(actionBtn(label, 'ghost', async () => {
       const data = await api(`/api/admin/bots/${bot.id}/post-now`, {
         method: 'POST', body: { kind },
@@ -2053,6 +2053,26 @@ $('btn-lv-community-create').addEventListener('click', async () => {
 });
 
 
+// Ek ya kai link (har line me ek) ek-ek karke jodo; duplicate/galat chhod do.
+async function addEmbedLinks({ textareaId, msgId, path, extra, render, listKey, noun }) {
+  const urls = [...new Set($(textareaId).value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
+  if (!urls.length) throw new Error('Pehle link dalo.');
+  if (urls.length > 50) throw new Error('Ek baar me 50 link tak dalo.');
+  let added = 0; const failed = []; const failedUrls = []; let latest = null;
+  for (const url of urls) {
+    try {
+      latest = await api(path, { method: 'POST', body: { url, ...(urls.length === 1 ? extra() : {}) } });
+      added += 1;
+    } catch (e) { failed.push(e.message); failedUrls.push(url); }
+  }
+  if (latest) render(latest[listKey] || []);
+  const msg = `${added} ${noun} jud gaya${failed.length ? `, ${failed.length} nahi juda (${failed[0]})` : ''}. App ke andar hi chalega.`;
+  $(msgId).textContent = msg;
+  toast(msg, added === 0);
+  if (added) $(textareaId).value = failedUrls.join('\n');
+  return added;
+}
+
 // ---------------------------------------------------------------- YouTube Shorts
 async function loadYouTubeShorts() {
   const data = await api('/api/admin/youtube-shorts');
@@ -2129,26 +2149,20 @@ $('btn-add-youtube').addEventListener('click', async () => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    const data = await api('/api/admin/youtube-shorts', {
-      method: 'POST',
-      body: {
-        url: $('yt-url').value.trim(),
+    await addEmbedLinks({
+      textareaId: 'yt-url', msgId: 'youtube-msg', path: '/api/admin/youtube-shorts',
+      extra: () => ({
         title: $('yt-title').value.trim(),
         channelName: $('yt-channel').value.trim(),
         channelHandle: $('yt-handle').value.trim(),
-      },
+      }),
+      render: renderYouTubeShorts, listKey: 'shorts', noun: 'Short',
     });
-    renderYouTubeShorts(data.shorts || []);
-    $('youtube-msg').textContent = data.message || 'Short jud gaya.';
-    toast(data.message || 'Short jud gaya.');
-    $('yt-url').value = '';
     $('yt-title').value = '';
   } catch (e) {
     $('youtube-msg').textContent = e.message;
     toast(e.message, true);
-  } finally {
-    btn.disabled = false;
-  }
+  } finally { btn.disabled = false; }
 });
 
 
@@ -2223,26 +2237,20 @@ $('btn-add-instagram').addEventListener('click', async () => {
   if (btn.disabled) return;
   btn.disabled = true;
   try {
-    const data = await api('/api/admin/instagram-embeds', {
-      method: 'POST',
-      body: {
-        url: $('ig-url').value.trim(),
+    await addEmbedLinks({
+      textareaId: 'ig-url', msgId: 'instagram-msg', path: '/api/admin/instagram-embeds',
+      extra: () => ({
         title: $('ig-title').value.trim(),
         accountName: $('ig-account').value.trim(),
         accountHandle: $('ig-handle').value.trim(),
-      },
+      }),
+      render: renderInstagramEmbeds, listKey: 'embeds', noun: 'Instagram reel/post',
     });
-    renderInstagramEmbeds(data.embeds || []);
-    $('instagram-msg').textContent = data.message || 'Instagram item jud gaya.';
-    toast(data.message || 'Instagram item jud gaya.');
-    $('ig-url').value = '';
     $('ig-title').value = '';
   } catch (e) {
     $('instagram-msg').textContent = e.message;
     toast(e.message, true);
-  } finally {
-    btn.disabled = false;
-  }
+  } finally { btn.disabled = false; }
 });
 
 // ---------------------------------------------------------------- tabs + boot

@@ -3453,7 +3453,7 @@ function renderYouGrid(posts) {
     : state.youGridMode === 'tagged'
       ? 'Abhi tagged post nahi hai.'
       : state.youGridMode === 'reels'
-        ? 'Abhi koi reel nahi hai. Reels tab se pehli reel upload karo.'
+        ? 'Abhi koi purani reel nahi hai.'
       : 'Abhi koi post nahi hai. Feed tab se pehli post banao.';
 }
 function setYouGridMode(mode) {
@@ -4894,7 +4894,7 @@ async function openOnboarding() {
 state.reels = [];
 state.reelsMuted = true;
 state.reelObserver = null;
-state.reelsMode = 'opentalk'; // 'opentalk' | 'youtube' | 'instagram'
+state.reelsMode = 'youtube'; // 'youtube' | 'instagram' (purani profile reel alag viewer me)
 state.igEmbeds = [];
 state.igLoadedAt = 0;
 state.igScriptPromise = null;
@@ -4916,32 +4916,14 @@ function unloadYtShorts(exceptItem) {
     if (item) item.dataset.playing = '';
   });
 }
-async function loadReels(reset = false) {
-  if (state.reelsMode === 'youtube') { loadYtShorts(); return; }
-  if (state.reelsMode === 'instagram') { loadIgEmbeds(); return; }
-  const feed = $('reel-feed');
-  if (state.reels.length && state.reelsLoadedAt && Date.now() - state.reelsLoadedAt < 20000) {
-    if (!feed.querySelector('.reel-item')) renderReels(); else observeReels();
-    return;
-  }
-  feed.textContent = '';
-  feed.appendChild(skeletonFeed());
-  $('reels-empty').hidden = true;
-  try {
-    const data = await api('/api/reels');
-    state.reels = data.reels || [];
-    state.reelsLoadedAt = Date.now();
-    renderReels();
-  } catch (e) {
-    feed.textContent = '';
-    $('reels-empty').hidden = false;
-    $('reels-empty').querySelector('p strong').textContent = e.message;
-  }
+async function loadReels() {
+  // Reels tab me sirf YouTube Shorts / Instagram embed chalte hain.
+  if (state.reelsMode === 'instagram') loadIgEmbeds();
+  else loadYtShorts();
 }
-function renderReels() {
+function renderLegacyReels() {
   const feed = $('reel-feed');
   feed.textContent = '';
-  $('reels-empty').hidden = state.reels.length > 0;
   for (const reel of state.reels) feed.appendChild(reelNode(reel));
   observeReels();
 }
@@ -4952,7 +4934,7 @@ function observeReels() {
     for (const entry of entries) {
       const video = entry.target.querySelector('video');
       if (!video) continue;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.6 && !$('pane-reels').hidden) {
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.6 && !$('pane-reels').hidden && !feed.hidden) {
         video.muted = state.reelsMuted;
         video.play().catch(() => {});
       } else video.pause();
@@ -4965,27 +4947,20 @@ function observeReels() {
 // Sirf YouTube ka official embed player chalta hai — download/copy nahi,
 // view asal channel ko jata hai. Dikhne wale Short ka hi iframe load hota hai.
 function setReelsMode(mode) {
-  state.reelsMode = mode;
-  for (const m of ['opentalk', 'youtube', 'instagram']) {
+  state.reelsMode = mode === 'instagram' ? 'instagram' : 'youtube';
+  for (const m of ['youtube', 'instagram']) {
     const btn = $(`reels-mode-${m}`);
-    btn.classList.toggle('active', m === mode);
-    btn.setAttribute('aria-selected', String(m === mode));
+    btn.classList.toggle('active', m === state.reelsMode);
+    btn.setAttribute('aria-selected', String(m === state.reelsMode));
   }
-  $('reel-feed').hidden = mode !== 'opentalk';
-  $('yt-shorts-feed').hidden = mode !== 'youtube';
-  $('ig-feed').hidden = mode !== 'instagram';
-  $('btn-upload-reel').hidden = mode !== 'opentalk';
-  if (mode !== 'opentalk') {
-    document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
-    $('reels-empty').hidden = true;
-  }
-  if (mode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
-  if (mode !== 'instagram') $('ig-empty').hidden = true;
-  if (mode === 'youtube') loadYtShorts();
-  else if (mode === 'instagram') loadIgEmbeds();
-  else loadReels(true);
+  document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
+  $('reel-feed').hidden = true;
+  $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube';
+  $('ig-feed').hidden = state.reelsMode !== 'instagram';
+  if (state.reelsMode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
+  if (state.reelsMode !== 'instagram') $('ig-empty').hidden = true;
+  loadReels();
 }
-$('reels-mode-opentalk').addEventListener('click', () => setReelsMode('opentalk'));
 $('reels-mode-youtube').addEventListener('click', () => setReelsMode('youtube'));
 $('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagram'));
 
@@ -5097,14 +5072,7 @@ function ytShortNode(short) {
   soundLabel.dataset.role = 'yt-sound-label';
   soundWrap.append(soundBtn, soundLabel);
 
-  const watchWrap = el('div', 'yt-short-action');
-  const watch = el('a', 'yt-short-action-btn', '▶');
-  watch.href = short.watchUrl;
-  watch.target = '_blank';
-  watch.rel = 'noopener noreferrer';
-  watch.setAttribute('aria-label', 'YouTube par dekho');
-  watchWrap.append(watch, el('span', 'yt-short-action-label', 'YouTube par dekho'));
-  actions.append(soundWrap, watchWrap);
+  actions.append(soundWrap);
   item.appendChild(actions);
 
   const bottom = el('div', 'yt-short-bottom');
@@ -5123,7 +5091,7 @@ function ytShortNode(short) {
 
 // ---------------------------------------------------------------- Instagram embeds
 // Sirf Instagram ka official embed dikhta hai — download/copy nahi,
-// view asal account ko jata hai. Script fail ho to link button rehta hai.
+// view asal account ko jata hai. Bahari button nahi hai; reel app me hi chalti hai.
 function loadInstagramScript() {
   if (window.instgrm && window.instgrm.Embeds) return Promise.resolve(true);
   if (state.igScriptPromise) return state.igScriptPromise;
@@ -5169,7 +5137,7 @@ function renderIgEmbeds() {
 async function processIgEmbeds() {
   const ok = await loadInstagramScript();
   if (ok && window.instgrm && window.instgrm.Embeds) {
-    try { window.instgrm.Embeds.process(); } catch { /* fallback link hai hi */ }
+    try { window.instgrm.Embeds.process(); } catch { /* app ke andar fallback jaankari hai */ }
   }
 }
 function igEmbedNode(embed) {
@@ -5182,12 +5150,8 @@ function igEmbedNode(embed) {
   quote.className = 'instagram-media';
   quote.dataset.instgrmPermalink = embed.permalink;
   quote.dataset.instgrmVersion = '14';
-  const quoteLink = document.createElement('a');
-  quoteLink.href = embed.permalink;
-  quoteLink.target = '_blank';
-  quoteLink.rel = 'noopener noreferrer';
-  quoteLink.textContent = 'Instagram par dekho';
-  quote.appendChild(quoteLink);
+  const quoteText = el('span', '', 'Instagram reel yahi app me load ho rahi hai…');
+  quote.appendChild(quoteText);
   wrap.appendChild(quote);
 
   const fallback = el('div', 'ig-fallback');
@@ -5196,12 +5160,7 @@ function igEmbedNode(embed) {
   fallback.appendChild(el('p', 'ig-account', account));
   if (embed.title) fallback.appendChild(el('p', '', embed.title));
   fallback.appendChild(el('p', 'muted small',
-    'Embed na khule to neeche wale button se asal Instagram par dekho.'));
-  const open = el('a', 'ig-open-btn', 'Instagram par dekho');
-  open.href = embed.permalink;
-  open.target = '_blank';
-  open.rel = 'noopener noreferrer';
-  fallback.appendChild(open);
+    'Reel yahi app me chalegi. Load na ho to scroll karke agli reel dekho.'));
   wrap.appendChild(fallback);
 
   item.appendChild(wrap);
@@ -5374,7 +5333,6 @@ function reelMenu(reel, item) {
           await api(`/api/reels/${reel.id}`, { method: 'DELETE' });
           state.reels = state.reels.filter((r) => r.id !== reel.id);
           item.remove();
-          $('reels-empty').hidden = state.reels.length > 0;
           observeReels();
         } catch (e) { alert(e.message); }
       }, true));
@@ -5391,106 +5349,6 @@ function reelMenu(reel, item) {
     }
   });
 }
-function openUploadReel() {
-  pauseAllReels();
-  openGenericSheet('Reel upload karo', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'Vertical (9:16) video sabse achha lagega. 90 second tak, 20 MB se chhota video chuno. Share dabane par upload background me chalega — tum app use karte raho.'));
-    const draftsBox = el('div', 'drafts-box');
-    body.appendChild(draftsBox);
-    const file = document.createElement('input');
-    file.type = 'file'; file.accept = 'video/mp4,video/webm,video/quicktime,video/*'; file.hidden = true;
-    const pick = el('button', 'btn ghost block icon-label'); pick.type = 'button';
-    pick.append(iconNode('video'), el('span', '', 'Video chuno'));
-    const preview = document.createElement('video');
-    preview.className = 'reel-upload-preview'; preview.controls = true; preview.playsInline = true; preview.hidden = true;
-    const note = el('p', 'muted small');
-    const captionLabel = el('label', '', 'Caption');
-    const caption = document.createElement('textarea');
-    caption.maxLength = 2200; caption.rows = 3; caption.placeholder = 'Kuch likho… #opentalk @dost';
-    const captionTools = el('div', 'caption-tools');
-    const err = el('p', 'error');
-    const publish = el('button', 'btn primary block', 'Share karo'); publish.type = 'button';
-    const draftBtn = el('button', 'btn ghost block', 'Draft save karo'); draftBtn.type = 'button';
-    let pending = null;
-    let draftId = null;
-    renderDraftsInto(draftsBox, 'reel', (d) => {
-      draftId = d.id;
-      state.currentReelDraftId = d.id;
-      caption.value = d.caption || '';
-      caption.dispatchEvent(new Event('input', { bubbles: true }));
-      if (d.media) {
-        pending = { media: d.media, durationSeconds: d.durationSeconds || undefined };
-        preview.src = d.media;
-        preview.hidden = false;
-        note.textContent = 'Draft khul gaya. Caption check karke Share karo.';
-      } else {
-        pending = null;
-        preview.hidden = true;
-        note.textContent = 'Draft ka caption aa gaya. Video bada tha isliye draft me nahi tha — video dobara chuno.';
-      }
-      err.textContent = '';
-    });
-    pick.addEventListener('click', () => file.click());
-    file.addEventListener('change', async () => {
-      const f = file.files && file.files[0]; file.value = '';
-      if (!f) return;
-      err.textContent = '';
-      note.textContent = 'Video check ho raha hai…';
-      try {
-        if (!f.type.startsWith('video/')) throw new Error('Video wali file chuno.');
-        if (f.size > 20 * 1024 * 1024) throw new Error('Video 20 MB se bada hai. Chhota video chuno.');
-        const durationSeconds = await videoDurationSeconds(f);
-        if (durationSeconds > 90.5) throw new Error('Video 90 second se lamba hai. Chhota video chuno.');
-        const media = await readFileAsDataUrl(f);
-        pending = { media, durationSeconds };
-        preview.src = URL.createObjectURL(f);
-        preview.hidden = false;
-        note.textContent = `Video ${Math.ceil(durationSeconds)} second ka hai, taiyaar hai. Caption likhkar Share karo.`;
-      } catch (e) { err.textContent = e.message; note.textContent = ''; pending = null; }
-    });
-    draftBtn.addEventListener('click', () => {
-      if (!pending && !caption.value.trim()) { err.textContent = 'Draft ke liye pehle video chuno ya caption likho.'; return; }
-      const draft = saveDraft('reel', {
-        id: draftId,
-        caption: caption.value.trim(),
-        media: pending ? pending.media : null,
-        mediaKind: 'video',
-        durationSeconds: pending ? pending.durationSeconds : null,
-      });
-      if (draft) {
-        showToast(draft.mediaOmitted
-          ? 'Reel draft save ho gaya (video bada tha, sirf caption rakha — video dobara chunna hoga).'
-          : `Reel draft save ho gaya (${fmtBytes(draftSize(draft))}).`);
-        close();
-      }
-    });
-    publish.addEventListener('click', () => {
-      if (!pending) { err.textContent = 'Pehle video chuno.'; return; }
-      const jobBody = { media: pending.media, caption: caption.value.trim(), durationSeconds: pending.durationSeconds };
-      const jobDraftId = draftId;
-      close();
-      startUploadJob({
-        label: 'Reel upload ho rahi hai…',
-        failLabel: 'Reel upload fail ho gaya',
-        path: '/api/reels',
-        body: jobBody,
-        draftId: jobDraftId,
-        successMsg: 'Reel post ho gayi.',
-        onSuccess: async (data) => {
-          state.reels = [];
-          state.reelsLoadedAt = 0;
-          await loadReels(true);
-          if (data && data.reel) openReelById(data.reel.id, true);
-        },
-      });
-    });
-    body.append(pick, file, preview, note, captionLabel, caption, captionTools, err, publish, draftBtn);
-    attachCaptionTools(caption, captionTools, 2200);
-  });
-}
-$('btn-upload-reel').addEventListener('click', openUploadReel);
-$('btn-upload-reel-empty').addEventListener('click', openUploadReel);
-
 async function fetchUserReels(profile) {
   if (profile && profile.reels) return profile.reels;
   try {
@@ -5523,25 +5381,40 @@ function renderYouReelsGrid(reels) {
     $('you-posts-empty').hidden = true;
   } else {
     grid.textContent = '';
-    $('you-posts-empty').textContent = 'Abhi koi reel nahi hai. Reels tab se pehli reel upload karo.';
+    $('you-posts-empty').textContent = 'Abhi koi purani reel nahi hai.';
     $('you-posts-empty').hidden = false;
   }
 }
-async function openReelById(id, alreadyLoaded = false) {
+async function openReelById(id) {
+  // Purani OpenTalk reel sirf profile/link se khulti hai; Reels tab ke
+  // YouTube/Instagram hisse waise hi rehte hain, upload wapas nahi aata.
   $('profile-screen').hidden = true;
   $('post-screen').hidden = true;
   document.querySelector('[data-tab="reels"]').click();
-  if (!alreadyLoaded || !state.reels.some((r) => r.id === id)) {
-    // loadReels tab click se chala hoga; uske baad scroll karo
-    for (let i = 0; i < 20 && !state.reels.some((r) => r.id === id); i += 1) {
-      await new Promise((r) => setTimeout(r, 250));
-    }
+  try {
+    const data = await api(`/api/reels/${id}`);
+    state.reels = data.reel ? [data.reel] : [];
+  } catch {
+    state.reels = [];
   }
-  const item = document.querySelector(`.reel-item[data-reel-id="${id}"]`);
-  if (item) item.scrollIntoView({ behavior: 'instant', block: 'start' });
-  else if (state.reels.length) alert('Ye reel abhi list me nahi mili. Reels tab me neeche scroll karke dekho.');
+  if (!state.reels.length) {
+    alert('Ye purani reel nahi mili.');
+    setReelsMode(state.reelsMode);
+    return;
+  }
+  unloadYtShorts();
+  for (const m of ['youtube', 'instagram']) {
+    const btn = $(`reels-mode-${m}`);
+    btn.classList.remove('active');
+    btn.setAttribute('aria-selected', 'false');
+  }
+  $('yt-shorts-feed').hidden = true;
+  $('yt-shorts-empty').hidden = true;
+  $('ig-feed').hidden = true;
+  $('ig-empty').hidden = true;
+  $('reel-feed').hidden = false;
+  renderLegacyReels();
 }
-
 // Calls overlay (header phone button)
 $('btn-calls-history').addEventListener('click', () => {
   const pane = $('pane-calls');
