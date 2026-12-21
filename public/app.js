@@ -10,7 +10,72 @@ const state = {
   email: '',
   typingTimer: null,
   call: null,
+  scanStream: null,
+  scanTimer: null,
 };
+
+
+// Clean inline SVG icons (koi emoji UI icon nahi). Sirf ye static paths
+// innerHTML se lagte hain; user text hamesha textContent se render hota hai.
+const ICON_PATHS = {
+  chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>',
+  status: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/>',
+  menu: '<circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/>',
+  'new-chat': '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  video: '<path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+  'video-off': '<path d="m16 16 6 4V8l-6 4"/><path d="M2 8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path d="m2 2 20 20"/>',
+  mic: '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>',
+  'mic-off': '<path d="m2 2 20 20"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><path d="M12 19v3"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2Z"/><circle cx="12" cy="13" r="4"/>',
+  'switch-camera': '<path d="M17 2.5 21 6.5l-4 4"/><path d="M3 12.5v-1a5 5 0 0 1 5-5h13"/><path d="m7 21.5-4-4 4-4"/><path d="M21 11.5v1a5 5 0 0 1-5 5H3"/>',
+  back: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1.5 14h5M9.5 8h5M17.5 16h5"/>',
+  block: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1Z"/><path d="M4 22v-7"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>',
+  speaker: '<path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+  lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  shield: '<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10Z"/>',
+  moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  trash: '<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  checks: '<path d="m18 6-8.5 8.5L5 10"/><path d="m22 6-8.5 8.5"/>',
+  'arrow-out': '<path d="M7 17 17 7M8 7h9v9"/>',
+  'arrow-in': '<path d="m17 7-10 10M17 16V7H8"/>',
+};
+function iconSvg(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.chat}</svg>`;
+}
+function iconNode(name, className = 'icon') {
+  const node = el('span', className);
+  node.innerHTML = iconSvg(name);
+  return node;
+}
+function setIcon(node, name) {
+  if (!node) return;
+  node.textContent = '';
+  node.appendChild(iconNode(name));
+}
+function hydrateIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((node) => {
+    if (!node.dataset.iconDone) {
+      node.innerHTML = iconSvg(node.dataset.icon);
+      node.dataset.iconDone = '1';
+    }
+  });
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -41,10 +106,26 @@ function initials(name, username) {
   const s = (name || username || '?').trim();
   return s.charAt(0).toUpperCase();
 }
-function avatarNode(name, username, online) {
-  const a = el('div', 'avatar', initials(name, username));
-  if (online) a.appendChild(el('span', 'dot'));
-  return a;
+function fillAvatar(node, name, username, avatar, online) {
+  node.textContent = '';
+  if (avatar) {
+    const img = document.createElement('img');
+    img.src = avatar;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => {
+      node.textContent = initials(name, username);
+      if (online) node.appendChild(el('span', 'dot'));
+    }, { once: true });
+    node.appendChild(img);
+  } else {
+    node.textContent = initials(name, username);
+  }
+  if (online) node.appendChild(el('span', 'dot'));
+  return node;
+}
+function avatarNode(name, username, online, avatar) {
+  return fillAvatar(el('div', 'avatar'), name, username, avatar, online);
 }
 function showView(id) {
   for (const v of ['view-login', 'view-profile', 'view-main']) {
@@ -136,11 +217,18 @@ async function enterApp() {
   renderYou();
   connectSocket();
   await loadChats();
+  await openPendingQrUser();
 }
 function renderYou() {
   const me = state.me;
-  $('you-avatar').textContent = initials(me.name, me.username);
-  $('tab-avatar').textContent = initials(me.name, me.username);
+  fillAvatar($('you-avatar'), me.name, me.username, me.avatar, false);
+  if (me.avatar) fillAvatar($('tab-avatar'), me.name, me.username, me.avatar, false);
+  else { $('tab-avatar').textContent = ''; $('tab-avatar').appendChild(iconNode('user')); }
+  $('btn-remove-photo').hidden = !me.avatar;
+  if (me.username) {
+    $('you-qr').src = `/api/users/${encodeURIComponent(me.username)}/qr.png`;
+    $('you-qr-username').textContent = `@${me.username}`;
+  }
   $('you-name').textContent = me.name || '';
   $('you-username').textContent = me.username ? `@${me.username}` : '';
   $('you-about').textContent = me.about || '';
@@ -148,6 +236,7 @@ function renderYou() {
   $('you-edit-about').value = me.about || '';
   $('set-last-seen').checked = !!me.showLastSeen;
   $('set-read-receipts').checked = !!me.readReceipts;
+  syncNotificationToggle();
 }
 
 async function loadChats() {
@@ -164,7 +253,7 @@ function chatRow(chat) {
   const row = el('button', 'chat-row' + (state.currentChat && state.currentChat.id === chat.id ? ' active' : ''));
   const name = chat.type === 'group' ? chat.title : (chat.other ? chat.other.name : chat.title);
   const username = chat.other ? chat.other.username : null;
-  row.appendChild(avatarNode(name, username, chat.other && chat.other.online));
+  row.appendChild(avatarNode(name, username, chat.other && chat.other.online, chat.other && chat.other.avatar));
   const main = el('div', 'chat-row-main');
   const top = el('div', 'chat-row-top');
   top.appendChild(el('span', 'chat-name', chat.title));
@@ -260,7 +349,7 @@ $('search-input').addEventListener('input', () => {
 });
 function userRow(u, onClick) {
   const row = el('button', 'user-row');
-  row.appendChild(avatarNode(u.name, u.username, u.online));
+  row.appendChild(avatarNode(u.name, u.username, u.online, u.avatar));
   const main = el('div', 'chat-row-main');
   main.appendChild(el('div', 'chat-name', u.name || `@${u.username}`));
   main.appendChild(el('div', 'chat-sub', `@${u.username}${u.online ? ' · online' : ''}`));
@@ -335,10 +424,14 @@ async function openChat(chatId) {
     $('chat-placeholder').style.display = 'none';
     $('chat-title').textContent = data.chat.title;
     updateChatSubtitle(data.chat);
-    $('chat-avatar').textContent = initials(
+    fillAvatar(
+      $('chat-avatar'),
       data.chat.other ? data.chat.other.name : data.chat.title,
-      data.chat.other ? data.chat.other.username : null
+      data.chat.other ? data.chat.other.username : null,
+      data.chat.other ? data.chat.other.avatar : null,
+      false
     );
+    renderGroupMembers(data.chat, data.members || []);
     const canCall = data.chat.type === 'dm' && !!data.chat.other;
     $('btn-voice-call').hidden = !canCall;
     $('btn-video-call').hidden = !canCall;
@@ -348,6 +441,19 @@ async function openChat(chatId) {
     $('composer-input').focus();
   } catch (e) {
     alert(e.message);
+  }
+}
+function renderGroupMembers(chat, members) {
+  const box = $('group-members');
+  box.textContent = '';
+  box.hidden = chat.type !== 'group' || !members.length;
+  if (box.hidden) return;
+  for (const member of members) {
+    const item = el('div', 'group-member');
+    item.appendChild(avatarNode(member.name, member.username, member.online, member.avatar));
+    item.appendChild(el('span', '', member.id === state.me.id ? 'Tum' : (member.name || `@${member.username}`)));
+    item.title = member.username ? `@${member.username}` : '';
+    box.appendChild(item);
   }
 }
 function updateChatSubtitle(chat) {
@@ -363,12 +469,13 @@ $('btn-back').addEventListener('click', () => {
   $('chat-view').hidden = true;
   $('chat-placeholder').style.display = '';
   state.currentChat = null;
+  $('group-members').hidden = true;
   loadChats();
 });
-function tickText(status) {
-  if (status === 'read') return '✓✓';
-  if (status === 'delivered') return '✓✓';
-  return '✓';
+function tickNode(status) {
+  const node = iconNode(status === 'sent' ? 'check' : 'checks', 'tick-icon');
+  node.setAttribute('aria-label', status);
+  return node;
 }
 function renderMessages() {
   const box = $('messages');
@@ -377,16 +484,28 @@ function renderMessages() {
   box.scrollTop = box.scrollHeight;
 }
 function messageNode(m) {
+  if (m.type === 'call') {
+    const node = el('div', `msg system${m.callStatus === 'missed' || m.callStatus === 'rejected' ? ' missed' : ''}`);
+    node.appendChild(iconNode(m.callKind === 'video' ? 'video' : 'phone'));
+    node.appendChild(el('span', '', String(m.body || '').replace(/^[\u{1F4DE}\u{1F3A5}]\s*/u, '')));
+    node.appendChild(el('span', 'meta', fmtTime(m.createdAt)));
+    node.dataset.messageId = m.id;
+    return node;
+  }
   const mine = m.senderId === state.me.id;
   const node = el('div', `msg ${mine ? 'me' : 'them'}`);
   if (!mine && state.currentChat && state.currentChat.type === 'group') {
-    node.appendChild(el('div', 'sender', m.senderName ? `${m.senderName} · @${m.senderUsername}` : 'Deleted user'));
+    const senderRow = el('div', 'sender-row');
+    senderRow.appendChild(avatarNode(m.senderName, m.senderUsername, false, m.senderAvatar));
+    senderRow.appendChild(el('div', 'sender', m.senderName ? `${m.senderName} · @${m.senderUsername}` : 'Deleted user'));
+    node.appendChild(senderRow);
   }
   node.appendChild(el('div', '', m.body));
   const meta = el('div', 'meta');
   meta.appendChild(document.createTextNode(fmtTime(m.createdAt) + ' '));
   if (mine) {
-    const tick = el('span', `tick${m.status === 'read' ? ' read' : ''}`, tickText(m.status));
+    const tick = el('span', `tick${m.status === 'read' ? ' read' : ''}`);
+    tick.appendChild(tickNode(m.status));
     meta.appendChild(tick);
   }
   node.appendChild(meta);
@@ -465,7 +584,7 @@ async function loadStatuses() {
     list.textContent = '';
     for (const s of data.statuses) {
       const row = el('div', 'status-row');
-      row.appendChild(avatarNode(s.name, s.username, false));
+      row.appendChild(avatarNode(s.name, s.username, false, s.avatar));
       const main = el('div', 'chat-row-main');
       main.appendChild(el('div', 'chat-name', s.mine ? 'Mera status' : `${s.name} · @${s.username}`));
       main.appendChild(el('div', '', s.body));
@@ -522,12 +641,78 @@ $('btn-delete-account').addEventListener('click', async () => {
   } catch (e) { alert(e.message); }
 });
 
+// ---------------------------------------------------------------- browser notifications
+// Tab background me ho tab Notification API; browser poori band ho to bina
+// Web Push service ke notification/ring nahi ho sakti (agla phase).
+function notificationsEnabled() {
+  return localStorage.getItem('ot-notifications') !== 'off' &&
+    'Notification' in window && Notification.permission === 'granted';
+}
+function syncNotificationToggle() {
+  const toggle = $('set-notifications');
+  const note = $('notification-note');
+  if (!toggle) return;
+  if (!('Notification' in window)) {
+    toggle.checked = false;
+    toggle.disabled = true;
+    note.textContent = 'Is browser me notification nahi chalti. Chrome me kholo to call/message ki notification milegi.';
+    return;
+  }
+  toggle.disabled = false;
+  toggle.checked = notificationsEnabled();
+  note.textContent = Notification.permission === 'denied'
+    ? 'Notification band hai. Browser ki site setting me OpenTalk ko notification ki permission do, phir ye on karo.'
+    : 'Tab background me ho to incoming call aur naye message ki notification aayegi. Browser poori band ho to abhi notification nahi aayegi.';
+}
+async function setNotifications(on) {
+  if (!on) {
+    localStorage.setItem('ot-notifications', 'off');
+    syncNotificationToggle();
+    return;
+  }
+  if (!('Notification' in window)) { syncNotificationToggle(); return; }
+  let permission = Notification.permission;
+  if (permission === 'default') {
+    try { permission = await Notification.requestPermission(); } catch { permission = 'denied'; }
+  }
+  localStorage.setItem('ot-notifications', permission === 'granted' ? 'on' : 'off');
+  syncNotificationToggle();
+  if (permission !== 'granted') {
+    $('you-msg').textContent = 'Notification ki permission nahi mili. Browser setting se permission do.';
+  } else {
+    $('you-msg').textContent = 'Notification on ho gayi.';
+  }
+}
+function showBrowserNotification(title, body, tag, onClick) {
+  if (!notificationsEnabled() || !document.hidden) return;
+  try {
+    const n = new Notification(title, { body, tag, icon: '/logo.png', renotify: true });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+      if (onClick) onClick();
+    };
+  } catch { /* notification na bane to call screen phir bhi aayegi */ }
+}
+$('set-notifications').addEventListener('change', () => setNotifications($('set-notifications').checked));
+
 // ---------------------------------------------------------------- socket
 function connectSocket() {
   if (state.socket) state.socket.disconnect();
   const socket = io();
   state.socket = socket;
   socket.on('message:new', ({ message }) => {
+    if (message.senderId !== state.me.id && message.actorId !== state.me.id) {
+      const inThisChat = state.currentChat && message.chatId === state.currentChat.id && !document.hidden;
+      if (!inThisChat) {
+        showBrowserNotification(
+          message.type === 'call' ? 'OpenTalk call' : (message.senderName || 'OpenTalk'),
+          message.body || 'Naya message aaya hai',
+          `ot-msg-${message.chatId}`,
+          () => openChat(message.chatId)
+        );
+      }
+    }
     if (state.currentChat && message.chatId === state.currentChat.id) {
       if (!state.messages.some(m => m.id === message.id)) {
         state.messages.push(message);
@@ -613,12 +798,21 @@ function connectSocket() {
 }
 
 // ---------------------------------------------------------------- calling
-// Asli 1-1 voice/video call: WebRTC + Socket.IO signaling + free STUN.
-// Koi paid TURN server nahi hai, isliye kuch network (sakht NAT) par call
-// connect nahi hogi — tab imaandaar error dikhega, fake "connected" kabhi nahi.
+// Asli 1-1 voice/video call: WebRTC + Socket.IO signaling + free STUN/TURN.
+// OpenRelay free TURN sakht NAT par madad karta hai; phir bhi network fail ho
+// to imaandaar error dikhega, fake "connected" kabhi nahi.
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:443',
+      'turns:openrelay.metered.ca:443',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
 
 function callStatusText(text) { $('call-status').textContent = text; }
@@ -636,11 +830,22 @@ function fmtDuration(sec) {
   return `${h ? `${h}:` : ''}${mm}:${String(r).padStart(2, '0')}`;
 }
 
+function updateLocalPreview(call) {
+  const local = $('local-video');
+  local.muted = true;
+  local.classList.toggle('mirror', call.facingMode !== 'environment');
+  if (call.kind === 'video' && call.localStream) {
+    if (local.srcObject !== call.localStream) local.srcObject = call.localStream;
+    local.hidden = false;
+    local.play().catch(() => {});
+  }
+}
 function showCallScreen(call, statusText) {
   $('call-screen').hidden = false;
-  $('call-screen').classList.remove('has-remote-video');
-  $('remote-video').hidden = true;
-  $('call-avatar').textContent = initials(call.other.name, call.other.username);
+  const hasRemoteVideo = !!(call.remoteStream && call.remoteStream.getVideoTracks().length);
+  $('call-screen').classList.toggle('has-remote-video', hasRemoteVideo);
+  $('remote-video').hidden = !hasRemoteVideo;
+  fillAvatar($('call-avatar'), call.other.name, call.other.username, call.other.avatar, false);
   $('call-name').textContent = call.other.name || `@${call.other.username}`;
   $('call-username').textContent = call.other.username ? `@${call.other.username}` : '';
   callStatusText(statusText);
@@ -654,9 +859,10 @@ function showCallScreen(call, statusText) {
   $('ctl-camera-wrap').hidden = !(inCall && call.kind === 'video');
   $('ctl-switch-wrap').hidden = !(inCall && call.kind === 'video');
   $('btn-call-mute').classList.remove('off');
-  $('btn-call-mute').textContent = '🎙️';
+  setIcon($('btn-call-mute'), 'mic');
   $('label-mute').textContent = 'Mute';
   $('btn-call-camera').classList.remove('off');
+  setIcon($('btn-call-camera'), 'video');
   $('label-camera').textContent = 'Camera';
 }
 
@@ -666,6 +872,7 @@ function startRingtone() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
+    if (ctx.resume) ctx.resume().catch(() => {});
     const beep = () => {
       if (!state.call || state.call.phase !== 'ringing') return;
       const osc = ctx.createOscillator();
@@ -718,19 +925,34 @@ async function getCallMedia(kind, facingMode) {
 }
 
 function makePeer(call) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS, iceCandidatePoolSize: 10 });
   call.pc = pc;
   call.remoteStream = new MediaStream();
   $('remote-video').srcObject = call.remoteStream;
   pc.ontrack = (event) => {
-    for (const track of event.streams[0] ? event.streams[0].getTracks() : [event.track]) {
-      if (!call.remoteStream.getTracks().includes(track)) call.remoteStream.addTrack(track);
+    const incoming = event.streams && event.streams[0] ? event.streams[0] : null;
+    if (incoming) {
+      call.remoteStream = incoming;
+    } else if (!call.remoteStream.getTracks().includes(event.track)) {
+      call.remoteStream.addTrack(event.track);
     }
-    if (call.kind === 'video' && event.track.kind === 'video') {
-      $('remote-video').hidden = false;
-      $('call-screen').classList.add('has-remote-video');
-    }
-    $('remote-video').play().catch(() => {});
+    const remoteVideo = $('remote-video');
+    if (remoteVideo.srcObject !== call.remoteStream) remoteVideo.srcObject = call.remoteStream;
+    remoteVideo.muted = false;
+    const showRemote = () => {
+      if (call.kind === 'video' && call.remoteStream.getVideoTracks().length) {
+        remoteVideo.hidden = false;
+        $('call-screen').classList.add('has-remote-video');
+      }
+      remoteVideo.play().catch(() => {
+        callNote('Video chalane ke liye screen par ek baar tap karo.');
+      });
+    };
+    event.track.onunmute = showRemote;
+    event.track.onmute = () => {
+      if (event.track.kind === 'video') callNote('Dost ka camera ruk gaya hai ya net kamzor hai…');
+    };
+    showRemote();
   };
   pc.onicecandidate = (event) => {
     if (event.candidate && state.socket && state.call === call) {
@@ -747,6 +969,8 @@ function makePeer(call) {
       if (!call.connectedAt) {
         call.connectedAt = Date.now();
         call.phase = 'active';
+        callNote('Connected');
+        setTimeout(() => { if (state.call === call) callNote(''); }, 2500);
         stopRingtone();
         showCallScreen(call, '00:00');
         if (call.kind === 'video') $('local-video').hidden = false;
@@ -756,6 +980,8 @@ function makePeer(call) {
           }
         }, 500);
       }
+    } else if (s === 'checking' || s === 'connecting') {
+      if (!call.connectedAt) callStatusText('Connect ho raha hai…');
     } else if (s === 'failed') {
       failCall(call, 'Call connect nahi ho payi. Dono ke network ki wajah se seedha connection nahi bana — Wi-Fi badal kar ya mobile data par dobara try karo.');
     } else if (s === 'disconnected') {
@@ -838,10 +1064,7 @@ async function startCall(other, kind) {
   try {
     call.localStream = await getCallMedia(kind, call.facingMode);
     if (state.call !== call) { for (const t of call.localStream.getTracks()) t.stop(); return; }
-    if (kind === 'video') {
-      $('local-video').srcObject = call.localStream;
-      $('local-video').hidden = false;
-    }
+    updateLocalPreview(call);
     const pc = makePeer(call);
     for (const track of call.localStream.getTracks()) pc.addTrack(track, call.localStream);
     const offer = await pc.createOffer();
@@ -876,10 +1099,7 @@ async function acceptCall() {
   try {
     call.localStream = await getCallMedia(call.kind, call.facingMode);
     if (state.call !== call) { for (const t of call.localStream.getTracks()) t.stop(); return; }
-    if (call.kind === 'video') {
-      $('local-video').srcObject = call.localStream;
-      $('local-video').hidden = false;
-    }
+    updateLocalPreview(call);
     const pc = makePeer(call);
     for (const track of call.localStream.getTracks()) pc.addTrack(track, call.localStream);
     await pc.setRemoteDescription(call.remoteSdp);
@@ -914,6 +1134,12 @@ function onIncomingCall({ callId, kind, sdp, from }) {
   state.call = call;
   showCallScreen(call, kind === 'video' ? 'Video call aa rahi hai…' : 'Voice call aa rahi hai…');
   startRingtone();
+  showBrowserNotification(
+    'OpenTalk call aa rahi hai',
+    `${from.name || `@${from.username}`} · ${kind === 'video' ? 'Video' : 'Voice'} call`,
+    'ot-incoming-call',
+    () => { if (state.call) showCallScreen(state.call, $('call-status').textContent); }
+  );
   call.ringTimeout = setTimeout(() => {
     if (state.call === call && call.phase === 'ringing') cleanupCall(call);
   }, 45000);
@@ -934,7 +1160,7 @@ $('btn-call-mute').addEventListener('click', () => {
   if (!track) return;
   track.enabled = !track.enabled;
   $('btn-call-mute').classList.toggle('off', !track.enabled);
-  $('btn-call-mute').textContent = track.enabled ? '🎙️' : '🔇';
+  setIcon($('btn-call-mute'), track.enabled ? 'mic' : 'mic-off');
   $('label-mute').textContent = track.enabled ? 'Mute' : 'Unmute';
 });
 $('btn-call-camera').addEventListener('click', () => {
@@ -944,28 +1170,60 @@ $('btn-call-camera').addEventListener('click', () => {
   if (!track) return;
   track.enabled = !track.enabled;
   $('btn-call-camera').classList.toggle('off', !track.enabled);
+  setIcon($('btn-call-camera'), track.enabled ? 'video' : 'video-off');
   $('label-camera').textContent = track.enabled ? 'Camera' : 'Camera on';
   $('local-video').hidden = !track.enabled;
 });
 $('btn-call-switch').addEventListener('click', async () => {
   const call = state.call;
-  if (!call || !call.pc || call.kind !== 'video') return;
+  if (!call || !call.pc || call.kind !== 'video' || call.switchingCamera) return;
+  call.switchingCamera = true;
   const nextFacing = call.facingMode === 'user' ? 'environment' : 'user';
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { exact: nextFacing } }, audio: false,
-    });
+    if (navigator.mediaDevices.enumerateDevices) {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cameras = devices.filter((d) => d.kind === 'videoinput');
+      if (cameras.length <= 1) {
+        callNote('Is phone me ek hi camera mila, isliye flip nahi ho sakta.');
+        return;
+      }
+    }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { exact: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+    } catch {
+      // Kuch phone exact facingMode nahi mante; ideal se dobara try karo.
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+    }
     const newTrack = stream.getVideoTracks()[0];
-    const sender = call.pc.getSenders().find(s => s.track && s.track.kind === 'video');
-    if (sender) await sender.replaceTrack(newTrack);
+    if (!newTrack) throw new Error('no-track');
+    const actualFacing = (newTrack.getSettings && newTrack.getSettings().facingMode) || nextFacing;
+    if (actualFacing === call.facingMode && call.localStream.getVideoTracks().length) {
+      // Wahi camera dobara mila = dusra camera asal me nahi hai.
+      newTrack.stop();
+      callNote('Dusra camera nahi mila. Yehi camera chal raha hai.');
+      return;
+    }
+    const sender = call.pc.getSenders().find((x) => x.track && x.track.kind === 'video');
+    if (!sender) throw new Error('no-sender');
+    await sender.replaceTrack(newTrack);
     const oldTrack = call.localStream.getVideoTracks()[0];
     if (oldTrack) { call.localStream.removeTrack(oldTrack); oldTrack.stop(); }
     call.localStream.addTrack(newTrack);
-    $('local-video').srcObject = call.localStream;
-    $('local-video').hidden = false;
-    call.facingMode = nextFacing;
+    call.facingMode = actualFacing;
+    updateLocalPreview(call);
+    callNote(actualFacing === 'environment' ? 'Back camera chal raha hai.' : 'Front camera chal raha hai.');
+    setTimeout(() => { if (state.call === call) callNote(''); }, 2200);
   } catch {
-    callNote('Dusra camera nahi mila. Yehi camera chal raha hai.');
+    callNote('Camera flip nahi ho paya. Permission check karke dobara try karo.');
+  } finally {
+    call.switchingCamera = false;
   }
 });
 $('btn-call-speaker').addEventListener('click', async () => {
@@ -999,11 +1257,12 @@ async function loadCallHistory() {
 function callRow(c) {
   const row = el('div', 'call-row');
   const other = c.other || { name: 'Deleted user', username: null };
-  row.appendChild(avatarNode(other.name, other.username, other.online));
+  row.appendChild(avatarNode(other.name, other.username, other.online, other.avatar));
   const main = el('div', 'chat-row-main');
   main.appendChild(el('div', 'chat-name', other.name || `@${other.username}`));
-  const arrow = c.direction === 'outgoing' ? '↗' : '↙';
-  const kindText = c.kind === 'video' ? '🎥 Video' : '📞 Voice';
+  const arrow = iconNode(c.direction === 'outgoing' ? 'arrow-out' : 'arrow-in', 'call-kind-icon');
+  const kindIcon = iconNode(c.kind === 'video' ? 'video' : 'phone', 'call-kind-icon');
+  const kindText = c.kind === 'video' ? 'Video' : 'Voice';
   let statusText = '';
   if (c.status === 'missed') statusText = c.direction === 'incoming' ? 'Missed call' : 'Jawab nahi mila';
   else if (c.status === 'rejected') statusText = c.direction === 'incoming' ? 'Kaati gayi' : 'Dost ne kaat di';
@@ -1011,7 +1270,10 @@ function callRow(c) {
   const sub = el('div', 'chat-sub');
   const statusSpan = el('span', c.status === 'missed' && c.direction === 'incoming' ? 'missed' : '', statusText);
   sub.append(
-    document.createTextNode(`${arrow} ${kindText} · `),
+    arrow,
+    document.createTextNode(' '),
+    kindIcon,
+    document.createTextNode(` ${kindText} · `),
     statusSpan,
     document.createTextNode(` · ${fmtTime(c.startedAt)}${other.username ? ` · @${other.username}` : ''}`)
   );
@@ -1019,10 +1281,12 @@ function callRow(c) {
   row.appendChild(main);
   if (c.other) {
     const btns = el('div', 'call-back-btns');
-    const voice = el('button', 'icon-btn', '📞');
+    const voice = el('button', 'icon-btn');
+    voice.appendChild(iconNode('phone'));
     voice.setAttribute('aria-label', 'Voice call karo');
     voice.addEventListener('click', () => startCall(c.other, 'audio'));
-    const video = el('button', 'icon-btn', '🎥');
+    const video = el('button', 'icon-btn');
+    video.appendChild(iconNode('video'));
     video.setAttribute('aria-label', 'Video call karo');
     video.addEventListener('click', () => startCall(c.other, 'video'));
     btns.append(voice, video);
@@ -1032,7 +1296,221 @@ function callRow(c) {
 }
 
 
+
+// ---------------------------------------------------------------- profile photo + QR
+function profileLink(username) {
+  return `${location.origin}/?u=${encodeURIComponent(username)}`;
+}
+function rememberQrUserFromUrl() {
+  const username = new URLSearchParams(location.search).get('u');
+  if (username && /^[a-z0-9_]{3,20}$/i.test(username.trim().replace(/^@/, ''))) {
+    sessionStorage.setItem('ot-pending-user', username.trim().toLowerCase().replace(/^@/, ''));
+  }
+}
+async function openPendingQrUser() {
+  const username = sessionStorage.getItem('ot-pending-user');
+  if (!username || !state.me || !state.me.profileComplete) return;
+  sessionStorage.removeItem('ot-pending-user');
+  history.replaceState(null, '', location.pathname);
+  if (username === state.me.username) {
+    document.querySelector('[data-tab="you"]').click();
+    return;
+  }
+  await startDm(username);
+}
+
+async function fileToAvatarDataUrl(file) {
+  if (!file || !file.type.startsWith('image/')) throw new Error('Photo wali file chuno.');
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error('Ye photo khul nahi payi. Dusri photo chuno.');
+  }
+  const side = Math.min(bitmap.width, bitmap.height);
+  const sx = Math.floor((bitmap.width - side) / 2);
+  const sy = Math.floor((bitmap.height - side) / 2);
+  for (const [size, quality] of [[512, 0.82], [448, 0.76], [384, 0.7], [320, 0.64]]) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (blob && blob.size <= 300 * 1024) {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      if (bitmap.close) bitmap.close();
+      return dataUrl;
+    }
+  }
+  if (bitmap.close) bitmap.close();
+  throw new Error('Photo bahut badi hai. Chhoti photo chuno.');
+}
+
+async function uploadAvatar(file) {
+  $('you-msg').textContent = 'Photo lag rahi hai…';
+  try {
+    const avatar = await fileToAvatarDataUrl(file);
+    const data = await api('/api/me/avatar', { method: 'POST', body: { avatar } });
+    state.me = data.user;
+    renderYou();
+    await loadChats();
+    $('you-msg').textContent = data.message || 'Profile photo lag gayi.';
+  } catch (e) {
+    $('you-msg').textContent = e.message;
+  } finally {
+    $('avatar-file').value = '';
+  }
+}
+$('btn-avatar-photo').addEventListener('click', () => $('avatar-file').click());
+$('btn-change-photo').addEventListener('click', () => $('avatar-file').click());
+$('avatar-file').addEventListener('change', () => {
+  const file = $('avatar-file').files && $('avatar-file').files[0];
+  if (file) uploadAvatar(file);
+});
+$('btn-remove-photo').addEventListener('click', async () => {
+  if (!confirm('Profile photo hata dein?')) return;
+  try {
+    const data = await api('/api/me/avatar', { method: 'POST', body: { avatar: null } });
+    state.me = data.user;
+    renderYou();
+    await loadChats();
+    $('you-msg').textContent = data.message || 'Profile photo hat gayi.';
+  } catch (e) { $('you-msg').textContent = e.message; }
+});
+$('btn-share-qr').addEventListener('click', async () => {
+  if (!state.me || !state.me.username) return;
+  const url = profileLink(state.me.username);
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: 'OpenTalk par mujhse chat karo', text: `Mera OpenTalk @${state.me.username}`, url });
+    } else if (navigator.clipboard) {
+      await navigator.clipboard.writeText(url);
+      $('you-msg').textContent = 'Profile link copy ho gaya.';
+    } else {
+      prompt('Ye profile link copy karo:', url);
+    }
+  } catch (e) {
+    if (!e || e.name !== 'AbortError') $('you-msg').textContent = 'Link share nahi ho paya. Dobara try karo.';
+  }
+});
+
+// ---------------------------------------------------------------- QR scanner
+function usernameFromQrText(text) {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const fromQuery = url.searchParams.get('u');
+    if (fromQuery && /^[a-z0-9_]{3,20}$/i.test(fromQuery.replace(/^@/, ''))) {
+      return fromQuery.toLowerCase().replace(/^@/, '');
+    }
+  } catch { /* URL nahi hai, neeche username check hoga */ }
+  const match = raw.match(/@?([a-z0-9_]{3,20})/i);
+  return match ? match[1].toLowerCase() : null;
+}
+function scanStatus(text) { $('scan-status').textContent = text; }
+function stopScanner() {
+  clearInterval(state.scanTimer);
+  state.scanTimer = null;
+  if (state.scanStream) {
+    for (const track of state.scanStream.getTracks()) track.stop();
+    state.scanStream = null;
+  }
+  $('scan-video').srcObject = null;
+  $('scan-screen').hidden = true;
+}
+async function handleScannedText(text) {
+  const username = usernameFromQrText(text);
+  if (!username) {
+    scanStatus('Ye OpenTalk profile QR nahi laga. Sahi QR scan karo ya @username haath se likho.');
+    return false;
+  }
+  stopScanner();
+  closeSheet();
+  if (state.me && username === state.me.username) {
+    alert('Ye tumhara apna QR hai.');
+    document.querySelector('[data-tab="you"]').click();
+    return true;
+  }
+  await startDm(username);
+  return true;
+}
+async function openScanner() {
+  $('scan-screen').hidden = false;
+  scanStatus('Camera shuru ho raha hai…');
+  if (!('BarcodeDetector' in window)) {
+    scanStatus('Is browser me camera se QR scan nahi hota. Neeche QR photo chuno ya @username haath se likho.');
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    scanStatus('Camera nahi mila. Neeche QR photo chuno ya @username haath se likho.');
+    return;
+  }
+  try {
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    state.scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+    const video = $('scan-video');
+    video.srcObject = state.scanStream;
+    await video.play();
+    scanStatus('QR ko frame ke andar rakho…');
+    let busy = false;
+    state.scanTimer = setInterval(async () => {
+      if (busy || !state.scanStream || video.readyState < 2) return;
+      busy = true;
+      try {
+        const codes = await detector.detect(video);
+        if (codes.length && codes[0].rawValue) await handleScannedText(codes[0].rawValue);
+      } catch { /* agla frame try hoga */ }
+      busy = false;
+    }, 350);
+  } catch (e) {
+    scanStatus(e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
+      ? 'Camera ki permission nahi mili. Browser setting me permission do, ya neeche QR photo chuno.'
+      : 'Camera shuru nahi ho paya. Neeche QR photo chuno ya @username haath se likho.');
+  }
+}
+$('btn-scan-qr').addEventListener('click', openScanner);
+$('btn-scan-qr-you').addEventListener('click', openScanner);
+$('btn-close-scan').addEventListener('click', stopScanner);
+$('btn-scan-upload').addEventListener('click', () => $('scan-file').click());
+$('scan-file').addEventListener('change', async () => {
+  const file = $('scan-file').files && $('scan-file').files[0];
+  $('scan-file').value = '';
+  if (!file) return;
+  if (!('BarcodeDetector' in window)) {
+    scanStatus('Is browser me QR photo bhi scan nahi hoti. Chrome me kholo ya @username haath se likho.');
+    return;
+  }
+  scanStatus('QR photo padh raha hu…');
+  try {
+    const bitmap = await createImageBitmap(file);
+    const detector = new BarcodeDetector({ formats: ['qr_code'] });
+    const codes = await detector.detect(bitmap);
+    if (bitmap.close) bitmap.close();
+    if (!codes.length || !codes[0].rawValue) {
+      scanStatus('Is photo me QR nahi mila. Saaf QR wali photo chuno.');
+      return;
+    }
+    await handleScannedText(codes[0].rawValue);
+  } catch {
+    scanStatus('QR photo padh nahi paya. Dusri saaf photo chuno.');
+  }
+});
+
 // ---------------------------------------------------------------- boot
+hydrateIcons();
+rememberQrUserFromUrl();
 (async () => {
   try {
     const data = await api('/api/me');
