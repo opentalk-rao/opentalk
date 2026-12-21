@@ -437,3 +437,112 @@ test('call system message chat me, unread/last-message, pending ring redelivery'
   socketA.close();
   socketB.close();
 });
+
+test('status photo/video, seen, reply, privacy, block aur expiry', async () => {
+  const a = await loginUser('mediaa@example.com', 'Media A', 'media_a');
+  const b = await loginUser('mediab@example.com', 'Media B', 'media_b');
+  const stranger = await loginUser('medias@example.com', 'Media S', 'media_s');
+  await a.call('/api/chats/dm', { method: 'POST', body: { username: 'media_b' } });
+
+  const png1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const photo = await a.call('/api/status/media', {
+    method: 'POST',
+    body: { media: `data:image/png;base64,${png1x1}`, caption: 'Meri photo' },
+  });
+  assert.equal(photo.status, 200, JSON.stringify(photo.data));
+  assert.equal(photo.data.status.type, 'image');
+  assert.equal(photo.data.status.caption, 'Meri photo');
+  assert.match(photo.data.status.mediaUrl, /\/api\/statuses\/\d+\/media/);
+  const photoId = photo.data.status.id;
+
+  // Minimal MP4 header (ftyp) — server signature + size + duration check karta hai
+  const mp4 = Buffer.concat([
+    Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64, 1),
+  ]).toString('base64');
+  const video = await a.call('/api/status/media', {
+    method: 'POST',
+    body: { media: `data:video/mp4;base64,${mp4}`, caption: 'Mera video', durationSeconds: 12 },
+  });
+  assert.equal(video.status, 200, JSON.stringify(video.data));
+  assert.equal(video.data.status.type, 'video');
+  assert.equal(video.data.status.durationSeconds, 12);
+  const videoId = video.data.status.id;
+
+  const tooLong = await a.call('/api/status/media', {
+    method: 'POST',
+    body: { media: `data:video/mp4;base64,${mp4}`, durationSeconds: 45 },
+  });
+  assert.equal(tooLong.status, 400);
+  assert.match(tooLong.data.error, /30 second/);
+  const fake = await a.call('/api/status/media', {
+    method: 'POST',
+    body: { media: `data:image/png;base64,${Buffer.alloc(80, 7).toString('base64')}` },
+  });
+  assert.equal(fake.status, 400);
+
+  // Dost ko dono dikhe, seen pehle false
+  const listB = await b.call('/api/status');
+  const seenPhoto = listB.data.statuses.find((s) => s.id === photoId);
+  const seenVideo = listB.data.statuses.find((s) => s.id === videoId);
+  assert.ok(seenPhoto && seenVideo);
+  assert.equal(seenPhoto.seen, false);
+
+  // Media bytes dost ko mile, ajnabi ko nahi, bina login nahi
+  const mediaResp = await fetch(`${base}/api/statuses/${photoId}/media`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(mediaResp.status, 200);
+  assert.match(mediaResp.headers.get('content-type'), /image\/png/);
+  assert.ok((await mediaResp.arrayBuffer()).byteLength > 20);
+  const strangerList = await stranger.call('/api/status');
+  assert.equal(strangerList.data.statuses.some((s) => s.id === photoId), false);
+  const strangerMedia = await fetch(`${base}/api/statuses/${photoId}/media`, {
+    headers: { Cookie: stranger.cookie() },
+  });
+  assert.equal(strangerMedia.status, 404);
+  const anonMedia = await fetch(`${base}/api/statuses/${photoId}/media`);
+  assert.equal(anonMedia.status, 401);
+
+  // Seen mark -> list me seen true, owner ko viewCount
+  const viewed = await b.call(`/api/statuses/${photoId}/view`, { method: 'POST' });
+  assert.equal(viewed.status, 200);
+  assert.equal(viewed.data.viewCount, 1);
+  const listB2 = await b.call('/api/status');
+  assert.equal(listB2.data.statuses.find((s) => s.id === photoId).seen, true);
+  const listA = await a.call('/api/status');
+  assert.equal(listA.data.statuses.find((s) => s.id === photoId).viewCount, 1);
+
+  // Reply DM me jaye
+  const reply = await b.call(`/api/statuses/${videoId}/reply`, {
+    method: 'POST', body: { body: 'Video badhiya hai!' },
+  });
+  assert.equal(reply.status, 200, JSON.stringify(reply.data));
+  const hist = await a.call(`/api/chats/${reply.data.chatId}/messages`);
+  assert.ok(hist.data.messages.some((m) => /Status par reply/.test(m.body) && /Video badhiya/.test(m.body)));
+
+  // Expiry: expires_at peeche kar do, list/media se gayab
+  db.prepare('UPDATE statuses SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, videoId);
+  const listAfterExpiry = await b.call('/api/status');
+  assert.equal(listAfterExpiry.data.statuses.some((s) => s.id === videoId), false);
+  const expiredMedia = await fetch(`${base}/api/statuses/${videoId}/media`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(expiredMedia.status, 404);
+
+  // Block ke baad status bhi nahi dikhe
+  await b.call('/api/users/media_a/block', { method: 'POST' });
+  const listBlocked = await b.call('/api/status');
+  assert.equal(listBlocked.data.statuses.some((s) => s.id === photoId), false);
+  const blockedMedia = await fetch(`${base}/api/statuses/${photoId}/media`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(blockedMedia.status, 404);
+  const blockedView = await b.call(`/api/statuses/${photoId}/view`, { method: 'POST' });
+  assert.equal(blockedView.status, 404);
+
+  // Owner apna status hata sakta hai, dusra nahi
+  const delByOther = await stranger.call(`/api/statuses/${photoId}`, { method: 'DELETE' });
+  assert.equal(delByOther.status, 404);
+  const del = await a.call(`/api/statuses/${photoId}`, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+});
