@@ -46,7 +46,7 @@ const setSetting = (key, value) => db.prepare(
   `INSERT INTO app_settings (key, value) VALUES (?, ?)
    ON CONFLICT(key) DO UPDATE SET value=excluded.value`).run(key, value);
 
-test('Rao pause: Instagram bot + YouTube RSS rukte hain, purana data dikhta hai, resume ke baad dobara pause nahi', async () => {
+test('Rao order: Instagram bot delete + YouTube RSS pause, purana data dikhta hai', async () => {
   await loginAdmin();
 
   // Purana data: feed me 1 reel, queue me 1 reel, pool me 1 auto video.
@@ -101,8 +101,10 @@ test('Rao pause: Instagram bot + YouTube RSS rukte hain, purana data dikhta hai,
   const igAdmin = await call('/api/admin/instagram-embeds');
   assert.equal(igAdmin.data.bot.enabled, false);
   assert.equal(igAdmin.data.bot.paused, true);
-  assert.equal(igAdmin.data.bot.status, 'paused');
-  assert.match(igAdmin.data.bot.lastMessage, /Paused/);
+  assert.equal(igAdmin.data.bot.deleted, true);
+  assert.equal(igAdmin.data.bot.status, 'deleted');
+  assert.equal(igAdmin.data.bot.totalBots, 0, 'link bot ginati 0');
+  assert.match(igAdmin.data.bot.lastMessage, /delete/);
   const ytAdmin = await call('/api/admin/youtube-shorts');
   assert.equal(ytAdmin.data.autoEnabled, false);
   assert.equal(ytAdmin.data.autoPaused, true);
@@ -120,9 +122,9 @@ test('Rao pause: Instagram bot + YouTube RSS rukte hain, purana data dikhta hai,
     { method: 'POST', body: { discoverNow: true } });
   assert.equal(discover.data.discovery.paused, true);
   const post = await call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { postNow: true } });
-  assert.equal(post.data.run.paused, true);
-  assert.equal(post.data.run.activated, 0);
+    { method: 'POST', body: { runNow: true } });
+  assert.equal(post.data.run.deleted, true);
+  assert.equal(post.data.run.activated, 0, 'auto se queue nahi badhti');
   const refresh = await call('/api/admin/youtube-auto',
     { method: 'POST', body: { refresh: true } });
   assert.equal(refresh.data.refresh.paused, true);
@@ -137,11 +139,11 @@ test('Rao pause: Instagram bot + YouTube RSS rukte hain, purana data dikhta hai,
     "SELECT id FROM youtube_shorts WHERE video_id='pauseNewVid'").get(),
   'RSS se nayi video nahi judi');
 
-  // Admin resume kare.
+  // Instagram bot resume nahi hota — delete ho gaye hain.
   const igResume = await call('/api/admin/instagram-link-bot',
     { method: 'POST', body: { enabled: true } });
-  assert.equal(igResume.data.bot.enabled, true);
-  assert.equal(igResume.data.bot.paused, false);
+  assert.equal(igResume.data.bot.enabled, false, 'resume se bot wapas nahi');
+  assert.equal(igResume.data.bot.totalBots, 0);
   const ytResume = await call('/api/admin/youtube-auto',
     { method: 'POST', body: { enabled: true } });
   assert.equal(ytResume.data.autoEnabled, true);
@@ -150,13 +152,13 @@ test('Rao pause: Instagram bot + YouTube RSS rukte hain, purana data dikhta hai,
   // Dobara deploy/migration: resume ke baad auto-pause nahi lagna chahiye.
   const again = applyReelAutoPauseMigration();
   assert.deepEqual(again, { instagramPaused: false, youtubePaused: false });
-  assert.equal(setting('ig_link_bot_enabled'), '1', 'resume ke baad bot chalu raha');
+  assert.equal(setting('ig_link_bot_enabled'), '0', 'bot delete hi raha');
   assert.equal(setting('youtube_auto_enabled'), '1', 'resume ke baad auto feed chalu raha');
 
   // Resume ke baad kaam phir chalta hai: queue publish + RSS refresh.
   const postAfter = await call('/api/admin/instagram-link-bot',
     { method: 'POST', body: { postNow: true } });
-  assert.equal(postAfter.data.run.activated, 1, 'resume par queue reel lagi');
+  assert.equal(postAfter.data.run.activated, 1, 'admin ne haath se queue reel lagayi');
   const refreshAfter = await call('/api/admin/youtube-auto',
     { method: 'POST', body: { refresh: true } });
   assert.ok(fetchCalls > 0, 'resume par RSS fetch hua');

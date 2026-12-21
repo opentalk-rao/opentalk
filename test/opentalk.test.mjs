@@ -719,72 +719,25 @@ test('admin panel: non-admin 403, stats, blue tick, feedback, report, announceme
   });
   assert.equal(relogin2Verify.status, 200);
 
-  // Audit log me actions record hain
-  // Bulk control: pause/chalu, category, suspend, post-now, delete
+  // Saare bot delete ho gaye hain: ginati 0, naya bot banana band.
   assert.equal((await user.call('/api/admin/bots/bulk',
     { method: 'POST', body: { action: 'pause' } })).status, 403);
-  const bulkPause = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'pause', category: 'comedy' } });
-  assert.equal(bulkPause.status, 200, JSON.stringify(bulkPause.data));
-  assert.equal(bulkPause.data.done, 1);
-  let botsNow = (await admin.call('/api/admin/bots')).data.bots;
-  assert.equal(botsNow.find((b) => b.username === 'comedybot').enabled, false);
-  assert.equal(botsNow.find((b) => b.username === 'comedybot').health.status, 'pause');
-  assert.equal(botsNow.find((b) => b.username === 'lovebot').enabled, true,
-    'dusri category ke bot par asar nahi');
+  const botsList = await admin.call('/api/admin/bots');
+  assert.equal(botsList.data.bots.length, 0, 'admin me bot ginati 0');
+  assert.deepEqual(botsList.data.categories, []);
   const bulkResume = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'resume', category: 'comedy' } });
-  assert.equal(bulkResume.data.done, 1);
-  botsNow = (await admin.call('/api/admin/bots?category=comedy')).data.bots;
-  assert.equal(botsNow.length, 1, 'category filter');
-  assert.equal(botsNow[0].enabled, true);
-  assert.ok(botsNow[0].health.lastPostAt > 0, 'health me aakhri post');
-  const searched = await admin.call('/api/admin/bots?q=reel');
-  assert.ok(searched.data.bots.some((b) => b.username === 'reelbot'), 'bot search');
-  assert.ok(searched.data.categories.includes('comedy'), 'category list');
-  // Suspend bulk + unsuspend
-  await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'suspend', category: 'love' } });
-  botsNow = (await admin.call('/api/admin/bots')).data.bots;
-  assert.equal(botsNow.find((b) => b.username === 'lovebot').suspended, true);
-  assert.equal(botsNow.find((b) => b.username === 'lovebot').health.status, 'suspend');
-  await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'unsuspend', category: 'love' } });
-  botsNow = (await admin.call('/api/admin/bots')).data.bots;
-  assert.equal(botsNow.find((b) => b.username === 'lovebot').suspended, false);
-  // Sab abhi post karo: stagger ke saath line me
-  const postAll = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'post-now' } });
-  assert.equal(postAll.status, 200, JSON.stringify(postAll.data));
-  assert.ok(postAll.data.done >= 9);
-  botsNow = (await admin.call('/api/admin/bots')).data.bots;
-  const nextTimes = botsNow.filter((b) => b.enabled && !b.suspended)
-    .map((b) => b.nextPostAt).sort((a, b) => a - b);
-  assert.ok(nextTimes[1] - nextTimes[0] >= 2 * 60 * 1000, 'post stagger hai, sab ek saath nahi');
-  // Category delete: pehle confirm zaroori, phir sirf wahi category jaye
-  const throwaway = await admin.call('/api/admin/bots', {
+    { method: 'POST', body: { action: 'resume' } });
+  assert.equal(bulkResume.status, 200);
+  assert.equal(bulkResume.data.done, 0, 'resume se bot wapas nahi aata');
+  const createTry = await admin.call('/api/admin/bots', {
     method: 'POST',
     body: { name: 'Faltu Bot', username: 'faltubot', category: 'faltu', lines: 'Faltu line.' },
   });
-  assert.equal(throwaway.status, 200, JSON.stringify(throwaway.data));
-  assert.equal((await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'delete', category: 'faltu' } })).status, 400,
-    'bina confirm delete nahi');
-  const catDelete = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'delete', category: 'faltu', confirm: true } });
-  assert.equal(catDelete.data.done, 1);
+  assert.equal(createTry.status, 403, 'naya bot banana band');
+  assert.equal(createTry.data.code, 'bots_deleted');
   assert.equal((await user.call('/api/users/faltubot/profile')).status, 404);
-  assert.equal((await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'delete', category: 'nahi-hai', confirm: true } })).status, 404);
-  // Sab pause phir sab chalu
-  const pauseAll = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'pause' } });
-  assert.ok(pauseAll.data.done >= 9);
-  botsNow = (await admin.call('/api/admin/bots')).data.bots;
-  assert.ok(botsNow.every((b) => !b.enabled), 'sab bot pause');
-  await admin.call('/api/admin/bots/bulk', { method: 'POST', body: { action: 'resume' } });
-  botsNow = (await admin.call('/api/admin/bots')).data.bots;
-  assert.ok(botsNow.every((b) => b.enabled), 'sab bot wapas chalu');
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c, 0,
+    'DB me ek bhi bot nahi');
 
   const audit = await admin.call('/api/admin/audit');
   const actions = audit.data.audit.map((a) => a.action);
@@ -2070,322 +2023,39 @@ test('special effects: templates, owner assign/grant, user chunna, na-diya rok, 
   assert.ok(actions.includes('user.granted_effects'), 'audit me user.granted_effects');
 });
 
-test('original bots: seed, feed, no-login, admin full control', async () => {
-  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
+test('saare bot delete: seed/feed/admin me 0, banana band', async () => {
   const user = await loginUser('botfan@example.com', 'Bot Fan', 'bot_fan');
-
-  // Seed: 5 bot, har ek 3 post, feed me gradient card ke saath
-  const feed = await user.call('/api/feed?limit=50');
-  const botPosts = feed.data.posts.filter((p) => p.author.isBot);
-  assert.ok(botPosts.length >= 10, `bot posts feed me: ${botPosts.length}`);
-  assert.ok(botPosts.every((p) => p.cardStyle), 'bot post par gradient card style');
-  assert.ok(botPosts.every((p) => p.author.title === 'Bot'), 'bot title saaf dikhe');
-  const profile = await user.call('/api/users/comedybot/profile');
-  assert.equal(profile.status, 200);
-  assert.equal(profile.data.profile.isBot, true);
-  assert.match(profile.data.profile.about, /official bot/);
-  const statuses = await user.call('/api/status');
-  assert.ok(statuses.data.statuses.some((s) => s.isBot && s.cardStyle), 'bot status gradient ke saath');
-
-  // Bot login nahi kar sakta
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const feed = await user.call('/api/feed');
+  assert.ok(!feed.data.posts.some((x) => x.author.isBot), 'feed me bot post nahi');
+  assert.equal((await user.call('/api/users/comedybot/profile')).status, 404);
+  assert.equal((await user.call('/api/users/reelbot/profile')).status, 404);
   const botLogin = await client().call('/api/auth/request-otp', {
     method: 'POST', body: { email: 'comedybot@bots.opentalk.invalid' },
   });
   assert.equal(botLogin.status, 403);
   assert.equal(botLogin.data.code, 'bot_account');
-
-  // Non-admin ko bots page data nahi
   assert.equal((await user.call('/api/admin/bots')).status, 403);
-
   const list = await admin.call('/api/admin/bots');
-  assert.equal(list.status, 200);
-  assert.equal(list.data.bots.length, 10);
-  for (const b of list.data.bots) {
-    assert.ok(b.contentCount >= 20, `${b.username} content ${b.contentCount}`);
-    if (['newsbot', 'githubbot', 'viralbot', 'youtubebot'].includes(b.username)) {
-      assert.ok(b.postCount >= 1, `${b.username} seed post`);
-      assert.equal(b.title, 'Bot');
-      assert.equal(b.trend.sourceEnabled, true);
-      assert.ok(b.trend.sources.length >= 1);
-    } else if (b.username !== 'reelbot') {
-      assert.ok(b.postCount >= 3, `${b.username} seed posts`);
-    }
-    assert.equal(b.frequency, 'normal');
-    assert.equal(b.enabled, true);
-  }
-  // Dedicated Reel Bot: ab post+status, reel generation band, Bot title
-  const reelBot = list.data.bots.find((b) => b.username === 'reelbot');
-  assert.ok(reelBot, 'reelbot admin list me hai');
-  assert.equal(reelBot.name, 'Reel Bot');
-  assert.equal(reelBot.title, 'Bot');
-  assert.deepEqual(reelBot.contentTypes, ['text', 'status']);
-  assert.equal(reelBot.mediaCounts.reel, 0, 'reelbot nayi reel nahi banata');
-  assert.ok(reelBot.postCount >= 1, 'reelbot post dalta hai');
-  const reelProfile = await user.call('/api/users/reelbot/profile');
-  assert.equal(reelProfile.status, 200);
-  assert.equal(reelProfile.data.profile.isBot, true);
-  const comedy = list.data.bots.find((b) => b.username === 'comedybot');
-
-  // Har bot apni generated DP khud chunta hai (seed par hi lagi hui)
-  for (const b of list.data.bots) {
-    assert.match(b.avatar || '', /^\/api\/users\//, `${b.username} ki DP lagi hai`);
-    assert.equal(b.avatarSource, 'generated', `${b.username} DP generated`);
-    assert.ok(b.avatarVariant >= 1 && b.avatarNextChangeAt > Date.now(),
-      `${b.username} DP hafte me khud badlegi`);
-  }
-  const dpResp = await fetch(`${base}${comedy.avatar}`, { headers: { Cookie: user.cookie() } });
-  assert.equal(dpResp.status, 200);
-  assert.match(dpResp.headers.get('content-type') || '', /image\/svg\+xml/);
-  const dpSvg = await dpResp.text();
-  assert.match(dpSvg, /<svg/);
-  assert.match(dpSvg, /COMEDY/);
-  // Admin button: nayi DP (design badle)
-  const newDp = await admin.call(`/api/admin/bots/${comedy.id}/avatar/regenerate`,
-    { method: 'POST', body: {} });
-  assert.equal(newDp.status, 200, JSON.stringify(newDp.data));
-  assert.equal(newDp.data.bot.avatarVariant, comedy.avatarVariant + 1);
-  assert.equal((await user.call(`/api/admin/bots/${comedy.id}/avatar/regenerate`,
-    { method: 'POST', body: {} })).status, 403);
-  // Owner ki photo auto/sab-wale change se surakshit
-  const ownerPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGPgbnlGU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAPH91Ey4tC/bAAAAAElFTkSuQmCC';
-  const ownerPhoto = await admin.call(`/api/admin/bots/${comedy.id}`,
-    { method: 'PATCH', body: { avatar: ownerPng } });
-  assert.equal(ownerPhoto.data.bot.avatarSource, 'owner');
-  const ownerAvatarUrl = ownerPhoto.data.bot.avatar;
-  const allDp = await admin.call('/api/admin/bots/avatar/regenerate-all',
-    { method: 'POST', body: {} });
-  assert.equal(allDp.status, 200, JSON.stringify(allDp.data));
-  assert.equal(allDp.data.skippedOwner, 1, 'owner-photo wala bot chhoda gaya');
-  assert.ok(allDp.data.changed >= 9, 'baaki sab bot ki nayi DP');
-  const afterAll = await admin.call('/api/admin/bots');
-  assert.equal(afterAll.data.bots.find((b) => b.id === comedy.id).avatar, ownerAvatarUrl,
-    'owner ki photo nahi badli');
-  // Photo hatao to bot khud nayi generated DP laga le
-  const removedPhoto = await admin.call(`/api/admin/bots/${comedy.id}`,
-    { method: 'PATCH', body: { avatar: null } });
-  assert.equal(removedPhoto.data.bot.avatarSource, 'generated');
-  assert.match(removedPhoto.data.bot.avatar || '', /^\/api\/users\/comedybot\/avatar/);
-
-  // Abhi post + duplicate na ho (content alag)
-  const before = await admin.call(`/api/admin/bots/${comedy.id}/posts?limit=50`);
-  const posted = await admin.call(`/api/admin/bots/${comedy.id}/post-now`, {
-    method: 'POST', body: { kind: 'post' },
-  });
-  assert.equal(posted.status, 200, JSON.stringify(posted.data));
-  const after = await admin.call(`/api/admin/bots/${comedy.id}/posts?limit=50`);
-  assert.equal(after.data.posts.length, before.data.posts.length + 1);
-  const captions = after.data.posts.map((p) => p.caption);
-  assert.equal(new Set(captions).size, captions.length, 'bot post duplicate nahi');
-
-  // On/off + frequency
-  const off = await admin.call(`/api/admin/bots/${comedy.id}`, {
-    method: 'PATCH', body: { enabled: false, frequency: 'slow' },
-  });
-  assert.equal(off.data.bot.enabled, false);
-  assert.equal(off.data.bot.frequency, 'slow');
-  assert.equal(off.data.bot.nextPostAt, null);
-  const on = await admin.call(`/api/admin/bots/${comedy.id}`, {
-    method: 'PATCH', body: { enabled: true, frequency: 'normal' },
-  });
-  assert.equal(on.data.bot.enabled, true);
-  assert.ok(on.data.bot.nextPostAt > Date.now());
-
-  // Naya custom bot + content lines + edit + badge/effect
-  const created = await admin.call('/api/admin/bots', {
-    method: 'POST',
-    body: {
-      name: 'Cricket Bot', username: 'cricketbot', category: 'custom',
-      lines: 'Cricket ki pehli original line.\nCricket ki dusri original line.',
-    },
-  });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  const cricket = created.data.bot;
-  assert.equal(cricket.contentCount, 2);
-  const cricketPost = await admin.call(`/api/admin/bots/${cricket.id}/post-now`, {
-    method: 'POST', body: { kind: 'post' },
-  });
-  assert.equal(cricketPost.status, 200);
-  const cricketPosts = await admin.call(`/api/admin/bots/${cricket.id}/posts`);
-  assert.match(cricketPosts.data.posts[0].caption, /Cricket ki/);
-  const edited = await admin.call(`/api/admin/bots/${cricket.id}`, {
-    method: 'PATCH',
-    body: { name: 'Cricket Dost Bot', about: 'OpenTalk ka official bot — cricket ki original baatein.' },
-  });
-  assert.equal(edited.data.bot.name, 'Cricket Dost Bot');
-  const badged = await admin.call(`/api/admin/users/${cricket.id}`, {
-    method: 'PATCH',
-    body: { badge: 'golden', title: 'Bot', effects: { frame: 'flame', bg: 'sunset' } },
-  });
-  assert.equal(badged.status, 200, JSON.stringify(badged.data));
-  assert.equal(badged.data.user.badge, 'golden');
-  assert.equal(badged.data.user.effects.frame, 'flame');
-  const added = await admin.call(`/api/admin/bots/${cricket.id}/content`, {
-    method: 'POST', body: { lines: 'Teesri cricket line.' },
-  });
-  assert.equal(added.data.bot.contentCount, 3);
-  const content = await admin.call(`/api/admin/bots/${cricket.id}/content`);
-  const lineId = content.data.lines.find((l) => l.body.includes('Teesri')).id;
-  assert.equal((await admin.call(
-    `/api/admin/bots/${cricket.id}/content/${lineId}`, { method: 'DELETE' })).status, 200);
-
-  // Bot post delete, phir bot band post rakho
-  const postId = cricketPosts.data.posts[0].id;
-  assert.equal((await admin.call(`/api/admin/posts/${postId}`, { method: 'DELETE' })).status, 200);
-  await admin.call(`/api/admin/bots/${cricket.id}/post-now`, { method: 'POST', body: { kind: 'post' } });
-  const kept = await admin.call(`/api/admin/bots/${cricket.id}`, {
-    method: 'DELETE', body: { keepPosts: true },
-  });
-  assert.equal(kept.data.keptPosts, true);
-  assert.equal(kept.data.bot, undefined);
-  const feedAfterKeep = await user.call('/api/feed?limit=50');
-  assert.ok(feedAfterKeep.data.posts.some((p) => p.author.username === 'cricketbot'),
-    'band bot ki purani post feed me rahe');
-
-  // Bot + post delete
-  const temp = await admin.call('/api/admin/bots', {
-    method: 'POST',
-    body: { name: 'Temp Bot', username: 'tempbot', category: 'custom', lines: 'Temp line.' },
-  });
-  const tempId = temp.data.bot.id;
-  await admin.call(`/api/admin/bots/${tempId}/post-now`, { method: 'POST', body: { kind: 'post' } });
-  const deleted = await admin.call(`/api/admin/bots/${tempId}`, {
-    method: 'DELETE', body: { keepPosts: false },
-  });
-  assert.equal(deleted.status, 200);
-  assert.equal((await user.call('/api/users/tempbot/profile')).status, 404);
-  const feedAfterDelete = await user.call('/api/feed?limit=50');
-  assert.equal(feedAfterDelete.data.posts.some((p) => p.author.username === 'tempbot'), false);
-
-  const audit = await admin.call('/api/admin/audit');
-  const actions = audit.data.audit.map((a) => a.action);
-  for (const expected of ['bot.create', 'bot.post_now', 'bot.disable', 'bot.enable',
-    'bot.content_add', 'bot.delete_keep_posts', 'bot.delete',
-    'bot.bulk_pause', 'bot.bulk_resume', 'bot.bulk_suspend', 'bot.bulk_post_now',
-    'bot.bulk_delete']) {
-    assert.ok(actions.includes(expected), `audit me ${expected}`);
-  }
+  assert.equal(list.data.bots.length, 0, 'admin bot list khaali');
+  const factory = await admin.call('/api/admin/bots/factory');
+  assert.equal(factory.data.stats.totalBots, 0, 'factory ginati 0');
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c, 0);
 });
 
-test('AI bot factory: ek saath bot, image/video generation, reel band, traffic mode, delete', async () => {
-  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
-  const user = await loginUser('factoryfan@example.com', 'Factory Fan', 'factory_fan');
-  assert.equal((await user.call('/api/admin/bots/factory')).status, 403);
-
-  const meta = await admin.call('/api/admin/bots/factory');
-  assert.equal(meta.status, 200, JSON.stringify(meta.data));
-  assert.equal(meta.data.categories.length, 16);
-  assert.ok(meta.data.personas.length >= 5);
-  assert.ok(!meta.data.contentTypes.some((t) => t.id === 'reel'), 'factory me reel type nahi');
-  assert.ok(['slow', 'normal', 'fast'].includes(meta.data.trafficMode));
-
-  // Ek saath 3 study bot, alag persona/content type, stagger timing
+test('bot factory band: ek saath bot banana/traffic sab roka', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
   const made = await admin.call('/api/admin/bots/factory', {
-    method: 'POST',
-    body: {
-      category: 'study', count: 3, persona: 'teacher', frequency: 'fast',
-      contentTypes: ['text', 'image', 'status'],
-    },
+    method: 'POST', body: { category: 'comedy', count: 3 },
   });
-  assert.equal(made.status, 200, JSON.stringify(made.data));
-  assert.equal(made.data.bots.length, 3);
-  for (const b of made.data.bots) {
-    assert.equal(b.category, 'study');
-    assert.equal(b.persona, 'teacher');
-    assert.deepEqual(b.contentTypes, ['text', 'image', 'status']);
-    assert.ok(b.contentCount >= 20, `study library ${b.contentCount}`);
-    assert.ok(b.nextPostAt > Date.now(), 'stagger next post future me');
-  }
-  assert.equal(new Set(made.data.bots.map((b) => b.username)).size, 3, 'username alag');
-  const bot = made.data.bots[0];
-
-  // Galat category/count reject
-  assert.equal((await admin.call('/api/admin/bots/factory', {
-    method: 'POST', body: { category: 'galat', count: 1 },
-  })).status, 400);
-  assert.equal((await admin.call('/api/admin/bots/factory', {
-    method: 'POST', body: { category: 'study', count: 21 },
-  })).status, 400);
-
-  // Persona/contentTypes patch
-  const patched = await admin.call(`/api/admin/bots/${bot.id}`, {
-    method: 'PATCH', body: { persona: 'energetic', contentTypes: ['image', 'video'] },
-  });
-  assert.equal(patched.status, 200, JSON.stringify(patched.data));
-  assert.equal(patched.data.bot.persona, 'energetic');
-  assert.deepEqual(patched.data.bot.contentTypes, ['image', 'video']);
-
-  // Image generation queue -> done -> feed me image post media ke saath
-  const imgJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
-    method: 'POST', body: { kind: 'image' },
-  });
-  assert.equal(imgJob.status, 200, JSON.stringify(imgJob.data));
-  assert.equal(imgJob.data.queued, true);
-  assert.ok(imgJob.data.jobId);
-  const waitJob = async (jobId, timeoutMs = 90000) => {
-    const start = Date.now();
-    for (;;) {
-      const m = await admin.call('/api/admin/bots/factory');
-      const job = m.data.jobs.find((j) => j.id === jobId);
-      if (job && (job.status === 'done' || job.status === 'failed')) return job;
-      if (Date.now() - start > timeoutMs) throw new Error(`job ${jobId} timeout: ${JSON.stringify(job)}`);
-      await new Promise((r) => setTimeout(r, 700));
-    }
-  };
-  const imgDone = await waitJob(imgJob.data.jobId);
-  assert.equal(imgDone.status, 'done', JSON.stringify(imgDone));
-  assert.ok(imgDone.postId && imgDone.mediaUrl, 'image job se post + media');
-  const feed = await user.call('/api/feed?limit=50');
-  const imgPost = feed.data.posts.find((p) => p.id === imgDone.postId);
-  assert.ok(imgPost, 'generated image post feed me');
-  assert.equal(imgPost.type, 'image');
-  assert.ok(imgPost.mediaUrl);
-  const mediaResp = await fetch(`${base}${imgPost.mediaUrl}`, {
-    headers: { Cookie: user.cookie() },
-  });
-  assert.equal(mediaResp.status, 200);
-  assert.match(mediaResp.headers.get('content-type') || '', /image\/(png|svg)/);
-
-  // Video generation post banti hai, reel kabhi nahi (ffmpeg na ho to image fallback)
-  const videoJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
-    method: 'POST', body: { kind: 'video' },
-  });
-  assert.equal(videoJob.data.queued, true);
-  const videoDone = await waitJob(videoJob.data.jobId, 180000);
-  assert.equal(videoDone.status, 'done', JSON.stringify(videoDone));
-  assert.ok(videoDone.postId, 'video job se post bane');
-  assert.equal(videoDone.reelId, null, 'bot reel nahi banata');
-  if (!meta.data.ffmpegAvailable) assert.match(videoDone.error || '', /ffmpeg/);
-
-  // Traffic mode: sab chalu bot stagger + frequency badle, phir normal wapas
+  assert.equal(made.status, 403);
+  assert.equal(made.data.code, 'bots_deleted');
   const traffic = await admin.call('/api/admin/bots/traffic', {
     method: 'POST', body: { mode: 'fast' },
   });
-  assert.equal(traffic.status, 200, JSON.stringify(traffic.data));
-  assert.equal(traffic.data.trafficMode, 'fast');
-  assert.ok(traffic.data.affected >= 3);
-  const afterTraffic = await admin.call('/api/admin/bots');
-  const enabled = afterTraffic.data.bots.filter((b) => b.enabled && !b.suspended);
-  assert.ok(enabled.every((b) => b.frequency === 'fast'), 'sab bot tez mode me');
-  const nextTimes = enabled.map((b) => b.nextPostAt).filter(Boolean);
-  assert.ok(new Set(nextTimes).size >= Math.min(3, nextTimes.length),
-    'bot alag-alag samay par post karenge (stagger)');
-  assert.equal((await admin.call('/api/admin/bots/traffic', {
-    method: 'POST', body: { mode: 'galat' },
-  })).status, 400);
-  await admin.call('/api/admin/bots/traffic', { method: 'POST', body: { mode: 'normal' } });
-
-  // Factory bot delete (owner hata sakta hai) + audit
-  for (const b of made.data.bots) {
-    const del = await admin.call(`/api/admin/bots/${b.id}`, {
-      method: 'DELETE', body: { keepPosts: false },
-    });
-    assert.equal(del.status, 200, JSON.stringify(del.data));
-  }
-  const audit = await admin.call('/api/admin/audit');
-  const actions = audit.data.audit.map((a) => a.action);
-  for (const expected of ['bot.factory_create', 'bot.traffic_mode', 'bot.persona']) {
-    assert.ok(actions.includes(expected), `audit me ${expected}`);
-  }
+  assert.equal(traffic.status, 403);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c, 0,
+    'factory se bot nahi bana');
 });
 
 test('chat file sending: pdf/apk upload, download privacy, admin limit', async () => {
@@ -2476,552 +2146,62 @@ test('chat file sending: pdf/apk upload, download privacy, admin limit', async (
 });
 
 
-test('trend bots: RSS/GitHub headline+link, duplicate rok, source off, network fallback', async () => {
-  db.prepare("UPDATE otp_codes SET last_sent_at = 0 WHERE email = 'admin@example.com'").run();
-  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
+test('trend bot delete: khabar bot nahi, feed me bot post nahi', async () => {
   const user = await loginUser('trendfan@example.com', 'Trend Fan', 'trend_fan');
-  const list = await admin.call('/api/admin/bots');
-  const news = list.data.bots.find((b) => b.username === 'newsbot');
-  const github = list.data.bots.find((b) => b.username === 'githubbot');
-  assert.ok(news && github, 'trend bot seed hue');
-  assert.equal((await user.call(`/api/admin/bots/${news.id}`, {
-    method: 'PATCH', body: { trendSourceEnabled: false },
-  })).status, 403);
-
-  // Asal internet nahi: stub RSS/GitHub jawab
-  globalThis.__opentalkTrendFetch = async (url) => {
-    if (String(url).includes('api.github.com')) {
-      return new Response(JSON.stringify({ items: [{
-        full_name: 'example/naya-project', html_url: 'https://github.com/example/naya-project',
-        language: 'JavaScript', stargazers_count: 321, topics: ['ai', 'hindi'],
-      }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    return new Response(`<?xml version="1.0"?><rss><channel>
-      <item><title>Pehli test khabar - Test Source</title>
-        <link>https://example.com/khabar-1?utm_source=test</link><source>Test Source</source></item>
-      <item><title>Dusri test khabar - Test Source</title>
-        <link>https://example.com/khabar-2</link><source>Test Source</source></item>
-    </channel></rss>`, { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
-  };
-  try {
-    const first = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
-      method: 'POST', body: { kind: 'post' },
-    });
-    assert.equal(first.status, 200, JSON.stringify(first.data));
-    assert.equal(first.data.trend, true);
-    let posts = await admin.call(`/api/admin/bots/${news.id}/posts?limit=10`);
-    assert.match(posts.data.posts[0].caption, /Pehli test khabar/);
-    assert.match(posts.data.posts[0].caption, /https:\/\/example\.com\/khabar-1/);
-    assert.doesNotMatch(posts.data.posts[0].caption, /utm_source/);
-    assert.match(posts.data.posts[0].caption, /Source: Test Source/);
-    assert.equal(posts.data.posts[0].type, 'image');
-    assert.ok(posts.data.posts[0].mediaUrl, 'trend post ke saath AI image');
-    const img1 = await (await fetch(`${base}${posts.data.posts[0].mediaUrl}`, {
-      headers: { Cookie: admin.cookie() },
-    })).text();
-    assert.match(img1, /AI image/);
-    assert.match(img1, /Pehli test khabar/);
-
-    const second = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
-      method: 'POST', body: { kind: 'post' },
-    });
-    assert.equal(second.data.trend, true);
-    posts = await admin.call(`/api/admin/bots/${news.id}/posts?limit=10`);
-    assert.match(posts.data.posts[0].caption, /Dusri test khabar/);
-    const img2 = await (await fetch(`${base}${posts.data.posts[0].mediaUrl}`, {
-      headers: { Cookie: admin.cookie() },
-    })).text();
-    assert.match(img2, /AI image/);
-    assert.notEqual(img2, img1, 'har khabar ki image alag bane');
-    const captions = posts.data.posts.map((x) => x.caption);
-    assert.equal(captions.filter((x) => x.includes('Pehli test khabar')).length, 1,
-      'wahi khabar dobara nahi');
-
-    // Dono khabar ho gayi: teesri baar fake khabar nahi, original fallback
-    const third = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
-      method: 'POST', body: { kind: 'post' },
-    });
-    assert.equal(third.data.trendFallback, true);
-    posts = await admin.call(`/api/admin/bots/${news.id}/posts?limit=10`);
-    assert.doesNotMatch(posts.data.posts[0].caption, /test khabar/);
-
-    const gh = await admin.call(`/api/admin/bots/${github.id}/post-now`, {
-      method: 'POST', body: { kind: 'post' },
-    });
-    assert.equal(gh.data.trend, true, JSON.stringify(gh.data));
-    const ghPosts = await admin.call(`/api/admin/bots/${github.id}/posts?limit=5`);
-    assert.match(ghPosts.data.posts[0].caption, /example\/naya-project/);
-    assert.match(ghPosts.data.posts[0].caption, /321 stars/);
-    assert.match(ghPosts.data.posts[0].caption, /github\.com\/example\/naya-project/);
-
-    // Source band: network stub hote hue bhi original post
-    const off = await admin.call(`/api/admin/bots/${news.id}`, {
-      method: 'PATCH', body: { trendSourceEnabled: false },
-    });
-    assert.equal(off.data.bot.trend.sourceEnabled, false);
-    const offPost = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
-      method: 'POST', body: { kind: 'post' },
-    });
-    assert.notEqual(offPost.data.trend, true);
-    await admin.call(`/api/admin/bots/${news.id}`, {
-      method: 'PATCH', body: { trendSourceEnabled: true },
-    });
-
-    // Network fail: fake khabar nahi, original fallback + admin me error
-    globalThis.__opentalkTrendFetch = async () => { throw new Error('network band test'); };
-    const fail = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
-      method: 'POST', body: { kind: 'post' },
-    });
-    assert.equal(fail.status, 200, JSON.stringify(fail.data));
-    assert.equal(fail.data.trendFallback, true);
-    const after = await admin.call('/api/admin/bots');
-    const newsAfter = after.data.bots.find((b) => b.username === 'newsbot');
-    assert.match(newsAfter.trend.lastError, /network band/);
-    assert.ok(newsAfter.trend.seenCount >= 2);
-  } finally {
-    delete globalThis.__opentalkTrendFetch;
+  for (const name of ['newsbot', 'githubbot', 'viralbot', 'youtubebot']) {
+    assert.equal((await user.call(`/api/users/${name}/profile`)).status, 404, name);
   }
+  const feed = await user.call('/api/feed');
+  assert.ok(!feed.data.posts.some((x) => x.author.isBot));
 });
 
-test('LifeVerse: citizen profile, community, dost, diary, AI chat jawab, admin control', async () => {
-  const human = await loginUser('lifeverse@example.com', 'Life Dost', 'life_dost');
+test('LifeVerse khaali: citizen 0, community 0, banana band', async () => {
+  const user = await loginUser('lifefan@example.com', 'Life Fan', 'life_fan');
   const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
-
-  // Bina login LifeVerse nahi khulta
-  const anon = client();
-  assert.equal((await anon.call('/api/lifeverse')).status, 401);
-
-  const lv = await human.call('/api/lifeverse');
+  const lv = await user.call('/api/lifeverse');
   assert.equal(lv.status, 200, JSON.stringify(lv.data));
-  assert.equal(lv.data.tagline, 'Two Worlds. One Social Network.');
-  assert.ok(lv.data.citizens.length >= 10, 'seed citizen milein');
-  assert.ok(lv.data.communities.length >= 14, 'mohalle milein');
-  assert.ok(lv.data.stats.friendships > 0, 'AI dostiyan bani hon');
-  const comedyMohalla = lv.data.communities.find((c) => c.slug === 'comedy-mohalla');
-  assert.ok(comedyMohalla, 'Comedy Mohalla ho');
-  assert.ok(comedyMohalla.memberCount >= 1);
-  for (const citizen of lv.data.citizens) {
-    assert.equal(citizen.isCitizen, true);
-    assert.equal(citizen.citizenLabel, 'AI Citizen');
-    assert.equal(citizen.isBot, true, 'citizen par Bot nishan saaf');
-    assert.ok(citizen.personality, 'personality ho');
-    assert.ok(citizen.moodLabel && citizen.moodEmoji, 'mood ho');
-    assert.ok(citizen.city, 'sheher ho');
-    assert.ok(citizen.interests.length, 'pasand ho');
-  }
-
-  // Citizen detail: kahani, diary (memory), AI dost, post
-  const comedy = lv.data.citizens.find((c) => c.username === 'comedybot');
-  assert.ok(comedy);
-  const detail = await human.call('/api/lifeverse/citizens/comedybot');
-  assert.equal(detail.status, 200);
-  assert.match(detail.data.citizen.story, /AI Citizen/);
-  assert.match(detail.data.citizen.story, /insaan nahi/);
-  assert.ok(detail.data.citizen.diary.length >= 1, 'diary entry ho');
-  assert.ok(detail.data.citizen.friends.length >= 1, 'AI dost hon');
-  assert.ok(detail.data.citizen.friends.every((f) => f.isCitizen && f.isBot));
-  assert.ok(detail.data.citizen.posts.length >= 1, 'citizen ki post ho');
-  assert.ok(detail.data.citizen.communities.some((c) => c.slug === 'comedy-mohalla'));
-  // Asal insaan citizen nahi hai
-  assert.equal((await human.call('/api/lifeverse/citizens/life_dost')).status, 404);
-
-  // Community detail + insaan ki post mohalle me
-  const community = await human.call(`/api/lifeverse/communities/${comedyMohalla.id}`);
-  assert.equal(community.status, 200);
-  assert.ok(community.data.citizens.length >= 1);
-  assert.ok(community.data.posts.length >= 1, 'citizen ki mohalla post ho');
-  const humanPost = await human.call(`/api/lifeverse/communities/${comedyMohalla.id}/posts`, {
-    method: 'POST', body: { caption: 'Namaste Comedy Mohalla! Main asal insaan hu.' },
+  assert.equal(lv.data.stats.citizens, 0, 'citizen 0');
+  assert.equal(lv.data.citizens.length, 0);
+  assert.equal(lv.data.communities.length, 0, 'mohalla 0');
+  const made = await admin.call('/api/admin/lifeverse/citizens', {
+    method: 'POST', body: { category: 'comedy', count: 2 },
   });
-  assert.equal(humanPost.status, 200, JSON.stringify(humanPost.data));
-  assert.equal(humanPost.data.post.author.isBot, false);
-
-  // Chat-request: swagat AI likh kar, phir jawab bhi AI likh kar
-  const chatReq = await human.call('/api/lifeverse/citizens/comedybot/chat', { method: 'POST' });
-  assert.equal(chatReq.status, 200, JSON.stringify(chatReq.data));
-  const chatId = chatReq.data.chat.id;
-  let messages = await human.call(`/api/chats/${chatId}/messages`);
-  assert.ok(messages.data.messages.some((m) => m.body.startsWith('🤖 AI Citizen:')),
-    'swagat par AI Citizen saaf likha ho');
-  const sent = await human.call(`/api/chats/${chatId}/messages`, {
-    method: 'POST', body: { body: 'Namaste! Tum kaun ho?' },
-  });
-  assert.equal(sent.status, 200);
-  messages = await human.call(`/api/chats/${chatId}/messages`);
-  const replies = messages.data.messages.filter(
-    (m) => m.senderUsername === 'comedybot' && m.body.startsWith('🤖 AI Citizen:'));
-  assert.ok(replies.length >= 2, 'citizen jawab AI likh kar aaye');
-
-  // Admin: non-admin ko LifeVerse admin nahi milta
-  assert.equal((await human.call('/api/admin/lifeverse')).status, 403);
+  assert.equal(made.status, 403, 'citizen banana band');
   const adminLv = await admin.call('/api/admin/lifeverse');
-  assert.equal(adminLv.status, 200);
-  assert.ok(adminLv.data.citizens.length >= 10);
-  assert.ok(adminLv.data.moods.length >= 4);
-
-  // Factory se citizen banao
-  const created = await admin.call('/api/admin/lifeverse/citizens', {
-    method: 'POST', body: { category: 'sports', count: 2, persona: 'energetic' },
-  });
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  assert.equal(created.data.citizens.length, 2);
-  assert.ok(created.data.citizens.every((c) => c.isCitizen && c.personality && c.communities.length));
-  const newCitizen = created.data.citizens[0];
-
-  // Personality/mood badlo, pause karo (pause par jawab band), phir chalu
-  const patched = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
-    method: 'PATCH',
-    body: { personality: 'Maidan ka raja, doston ka dost.', mood: 'joshila', city: 'Khelgaon' },
-  });
-  assert.equal(patched.status, 200, JSON.stringify(patched.data));
-  assert.equal(patched.data.citizen.personality, 'Maidan ka raja, doston ka dost.');
-  assert.equal(patched.data.citizen.mood, 'joshila');
-  assert.equal(patched.data.citizen.city, 'Khelgaon');
-  const badMood = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
-    method: 'PATCH', body: { mood: 'nakli-mood' },
-  });
-  assert.equal(badMood.status, 400);
-
-  const paused = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
-    method: 'PATCH', body: { paused: true },
-  });
-  assert.equal(paused.data.citizen.paused, true);
-  const pausedChat = await human.call(
-    `/api/lifeverse/citizens/${newCitizen.username}/chat`, { method: 'POST' });
-  const pausedChatId = pausedChat.data.chat.id;
-  await human.call(`/api/chats/${pausedChatId}/messages`, {
-    method: 'POST', body: { body: 'Namaste dost' },
-  });
-  const pausedMessages = await human.call(`/api/chats/${pausedChatId}/messages`);
-  const pausedReplies = pausedMessages.data.messages.filter(
-    (m) => m.senderUsername === newCitizen.username
-      && m.body.includes('Tum kaise ho'));
-  assert.equal(pausedReplies.length, 0, 'pause citizen jawab na de');
-  await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
-    method: 'PATCH', body: { paused: false },
-  });
-
-  // Community banao + hatao
-  const newCommunity = await admin.call('/api/admin/lifeverse/communities', {
-    method: 'POST',
-    body: { name: 'Cricket Adda', emoji: '🏏', description: 'Cricket ki baatein', category: 'sports' },
-  });
-  assert.equal(newCommunity.status, 200, JSON.stringify(newCommunity.data));
-  assert.ok(newCommunity.data.community.memberCount >= 1, 'sports citizen judein');
-  const removedCommunity = await admin.call(
-    `/api/admin/lifeverse/communities/${newCommunity.data.community.id}`, { method: 'DELETE' });
-  assert.equal(removedCommunity.status, 200);
-
-  // Citizen delete
-  const deleted = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
-    method: 'DELETE', body: { keepPosts: false },
-  });
-  assert.equal(deleted.status, 200);
-  assert.equal(
-    (await human.call(`/api/lifeverse/citizens/${newCitizen.username}`)).status, 404);
-
-  // Audit me LifeVerse action record hon
-  const audit = await admin.call('/api/admin/audit');
-  assert.ok(audit.data.audit.some((e) => String(e.action).startsWith('lifeverse.')));
+  assert.equal(adminLv.data.stats.citizens, 0);
+  assert.equal(adminLv.data.engine.enabled, false, 'engine band');
 });
 
-test('Social Intelligence Engine: AI engagement alag, duplicate/spam rok, personality antar, engine band', async () => {
-  const human = await loginUser('engine@example.com', 'Engine Dost', 'engine_dost');
-  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
-
-  // Non-admin engine nahi chala sakta
-  assert.equal((await human.call('/api/admin/lifeverse/engine/run', { method: 'POST' })).status, 403);
-  assert.equal((await human.call('/api/admin/lifeverse/engine', {
-    method: 'POST', body: { enabled: true, speed: 'fast' },
-  })).status, 403);
-
-  // Engine tez karo aur purani line saaf karo
-  const settings = await admin.call('/api/admin/lifeverse/engine', {
-    method: 'POST', body: { enabled: true, speed: 'fast' },
-  });
-  assert.equal(settings.status, 200, JSON.stringify(settings.data));
-  assert.equal(settings.data.engine.enabled, true);
-  assert.equal(settings.data.engine.speed, 'fast');
-  // Test me apni post ko line me sabse aage rakho (purani test poston ka
-  // backlog citizen ki spam seema na khaye — asal me scheduler samay se chalata hai).
-  const prioritize = (type, id) => {
-    db.prepare("UPDATE citizen_engagement_jobs SET run_at = ? WHERE status = 'queued'")
-      .run(Date.now() + 3600000);
-    db.prepare(
-      "UPDATE citizen_engagement_jobs SET run_at = 0 WHERE target_type = ? AND target_id = ?")
-      .run(type, id);
-  };
-
-  // Insaan ki jashn wali post: citizen samajh kar faisla lein
-  const post = await human.call('/api/posts', {
-    method: 'POST',
-    body: { caption: 'Finally reached Conqueror in BGMI! 🏆 #bgmi #gaming' },
+test('citizen engine band: nayi post par AI reaction/comment nahi', async () => {
+  const user = await loginUser('enginefan@example.com', 'Engine Fan', 'engine_fan');
+  const post = await user.call('/api/posts', {
+    method: 'POST', body: { caption: 'Cricket match me jeet gaya doston #cricket' },
   });
   assert.equal(post.status, 200, JSON.stringify(post.data));
   const postId = post.data.post.id;
-  assert.equal(post.data.post.likeCount, 0);
-  assert.equal(post.data.post.aiReactionCount, 0, 'job chalne se pehle AI reaction nahi');
-
-  prioritize('post', postId);
-  const run = await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
-  assert.equal(run.status, 200, JSON.stringify(run.data));
-  assert.ok(run.data.ran >= 1, 'engine job chale');
-
-  const feed = await human.call('/api/feed?limit=50');
-  const seen = feed.data.posts.find((p) => p.id === postId);
-  assert.ok(seen, 'post feed me mile');
-  // AI engagement alag: insaan ke like/comment number zero hi rahein
-  assert.equal(seen.likeCount, 0, 'AI reaction insaan ke like me na mile');
-  assert.equal(seen.commentCount, 0, 'AI comment insaan ke comment me na mile');
-  assert.ok(seen.aiReactionCount + seen.aiCommentCount >= 1,
-    `kuch citizen react/comment karein (reactions=${seen.aiReactionCount}, comments=${seen.aiCommentCount})`);
-  // Spam seema: ek post par seemit citizen hi
-  assert.ok(seen.aiReactionCount <= 6, 'AI reaction seema me');
-  assert.ok(seen.aiCommentCount <= 3, 'AI comment seema me');
-  assert.ok(seen.aiShareCount <= 1, 'AI share seema me');
-
-  // AI comment nishan ke saath, vishay se jude, sab alag
-  const comments = await human.call(`/api/posts/${postId}/comments`);
-  assert.equal(comments.status, 200);
-  const aiComments = comments.data.comments.filter((c) => c.isAiCitizen);
-  assert.equal(aiComments.length, seen.aiCommentCount);
-  for (const c of aiComments) {
-    assert.equal(c.citizenLabel, 'AI Citizen');
-    assert.equal(c.author.isBot, true);
-    assert.match(c.body, /BGMI|party|Congratulations|badhai|jeet|grinding|jashn|pal/i,
-      `comment vishay se juda ho: ${c.body}`);
-  }
-  assert.equal(new Set(aiComments.map((c) => c.body)).size, aiComments.length,
-    'AI comment dohraaye na jayein');
-
-  // Personality antar: sab citizen ek jaisa faisla na lein —
-  // kuch react/comment/share, kuch ignore, aur sab bot shaamil na hon.
-  const decisions = db.prepare(
-    `SELECT kind, COUNT(*) AS c FROM citizen_ai_reactions
-     WHERE target_type = 'post' AND target_id = ? GROUP BY kind`).all(postId);
-  const totalBots = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c;
-  const actedCitizens = db.prepare(
-    `SELECT COUNT(DISTINCT citizen_id) AS c FROM citizen_ai_reactions
-     WHERE target_type = 'post' AND target_id = ?`).get(postId).c;
-  assert.ok(actedCitizens <= 6 && actedCitizens < totalBots,
-    `seemit citizen hi chune jayein (${actedCitizens}/${totalBots})`);
-  assert.ok(decisions.length >= 2 || aiComments.length >= 1,
-    'faisle alag-alag hon, sab ek jaise nahi');
-
-  // Duplicate rok: wahi citizen wahi post par dobara react/comment/share nahi
-  const one = db.prepare(
-    `SELECT * FROM citizen_ai_reactions WHERE target_type = 'post' AND target_id = ?
-     AND kind != 'ignore' LIMIT 1`).get(postId);
-  assert.ok(one, 'kam se kam ek AI action record ho');
-  assert.throws(() => db.prepare(
-    `INSERT INTO citizen_ai_reactions
-       (citizen_id, target_type, target_id, kind, created_at) VALUES (?, 'post', ?, ?, ?)`
-  ).run(one.citizen_id, postId, one.kind, Date.now()), /UNIQUE|constraint/i,
-  'duplicate AI action DB se ruke');
-  // Engine dobara chalane se wahi post dobara process na ho
-  const before = db.prepare(
-    `SELECT COUNT(*) AS c FROM citizen_ai_reactions
-     WHERE target_type = 'post' AND target_id = ?`).get(postId).c;
-  await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
-  const afterCount = db.prepare(
-    `SELECT COUNT(*) AS c FROM citizen_ai_reactions
-     WHERE target_type = 'post' AND target_id = ?`).get(postId).c;
-  assert.equal(afterCount, before, 'dobara run par duplicate action na bane');
-
-  // Memory: affinity record bane (pasandida creator/vishay)
-  const affinity = db.prepare(
-    'SELECT COUNT(*) AS c FROM citizen_affinity WHERE topic = ?').get('BGMI gaming').c;
-  assert.ok(affinity >= 1, 'citizen memory (affinity) bane');
-
-  // Sawal wali post par jawab jaisa comment aaye (kuch post try karo)
-  let sawalComment = null;
-  for (let i = 0; i < 4 && !sawalComment; i++) {
-    const q = await human.call('/api/posts', {
-      method: 'POST',
-      body: { caption: `Cricket match me century kaise marte hain? Koi batao, madad chahiye (${i})` },
-    });
-    prioritize('post', q.data.post.id);
-    await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
-    const qc = await human.call(`/api/posts/${q.data.post.id}/comments`);
-    sawalComment = qc.data.comments.find((c) => c.isAiCitizen) || null;
-    if (sawalComment) {
-      assert.match(sawalComment.body, /sawal|ray|dhairya|mehnat|soch|tajurba|mohalle/i,
-        `sawal par jawab jaisa comment: ${sawalComment.body}`);
-    }
-  }
-  assert.ok(sawalComment, 'sawal wali post par AI comment aaye');
-
-  // Engine band: nayi post par kuch na ho
-  const off = await admin.call('/api/admin/lifeverse/engine', {
-    method: 'POST', body: { enabled: false },
-  });
-  assert.equal(off.data.engine.enabled, false);
-  const quiet = await human.call('/api/posts', {
-    method: 'POST', body: { caption: 'Finally jeet gaya cricket match! 🏆' },
-  });
-  const quietRun = await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
-  assert.equal(quietRun.data.ran, 0, 'engine band par job na chale');
-  const quietComments = await human.call(`/api/posts/${quiet.data.post.id}/comments`);
-  assert.equal(quietComments.data.comments.filter((c) => c.isAiCitizen).length, 0);
-  assert.equal(quietComments.data.aiReactionCount, 0);
-
-  // Wapas chalu (normal) + audit record
-  await admin.call('/api/admin/lifeverse/engine', {
-    method: 'POST', body: { enabled: true, speed: 'normal' },
-  });
-  const adminLv = await admin.call('/api/admin/lifeverse');
-  assert.equal(adminLv.data.engine.enabled, true);
-  assert.ok(adminLv.data.engine.stats.doneJobs >= 1);
-  assert.ok(adminLv.data.engine.recentActions.length >= 1);
-  assert.ok(adminLv.data.engine.recentActions.every((a) => a.isAiCitizen));
-  const audit = await admin.call('/api/admin/audit');
-  assert.ok(audit.data.audit.some((e) => e.action === 'lifeverse.engine_settings'));
-  assert.ok(audit.data.audit.some((e) => e.action === 'lifeverse.engine_run'));
+  assert.equal(db.prepare(
+    'SELECT COUNT(*) AS c FROM citizen_engagement_jobs WHERE target_id = ?').get(postId).c, 0,
+    'engine job nahi bana');
+  assert.equal(db.prepare(
+    'SELECT COUNT(*) AS c FROM citizen_ai_reactions WHERE target_id = ?').get(postId).c, 0,
+    'AI reaction nahi');
+  const feed = await user.call('/api/feed');
+  const mine = feed.data.posts.find((x) => x.id === postId);
+  assert.ok(mine, 'asli post feed me hai');
+  assert.ok(!mine.aiReactions || !mine.aiReactions.total, 'AI ginati khaali');
 });
 
-test('bot hide: dusre user se chhupao to kahin na dikhe, admin ko dikhe, bulk hide/show, delete-all confirm', async () => {
+test('bot hide ki zaroorat nahi: bot hi nahi, bulk par saaf 0', async () => {
   const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
-  const user = await loginUser('chhupauser@example.com', 'Chhupa User', 'chhupa_user');
-
-  // Ek khaas bot banao, post + status + reel lagao
-  const made = await admin.call('/api/admin/bots', {
-    method: 'POST',
-    body: {
-      name: 'Chhupa Bot', username: 'chhupabot', category: 'chhupatest',
-      lines: 'Chhupa bot ki khaas line ek.\nChhupa bot ki khaas line do.',
-    },
-  });
-  assert.equal(made.status, 200, JSON.stringify(made.data));
-  const botId = made.data.bot.id;
-  assert.equal(made.data.bot.hiddenFromUsers, false);
-  const postNow = await admin.call(`/api/admin/bots/${botId}/post-now`,
-    { method: 'POST', body: { kind: 'post' } });
-  assert.equal(postNow.status, 200, JSON.stringify(postNow.data));
-  const botPostId = postNow.data.postId;
-  assert.ok(botPostId, 'bot post lagi');
-  const statusNow = await admin.call(`/api/admin/bots/${botId}/post-now`,
-    { method: 'POST', body: { kind: 'status' } });
-  assert.equal(statusNow.status, 200, JSON.stringify(statusNow.data));
-  const reelInfo = db.prepare(
-    "INSERT INTO reels (user_id, caption, created_at) VALUES (?, 'Chhupa bot reel', ?)"
-  ).run(botId, Date.now());
-  const botReelId = Number(reelInfo.lastInsertRowid);
-  // Insaan ki post par is bot ki AI pratikriya bhi rakho (chhupne par na dikhe)
-  const humanPost = await user.call('/api/posts', {
-    method: 'POST', body: { caption: 'Meri nayi post, sab dekho!' },
-  });
-  db.prepare(
-    `INSERT OR IGNORE INTO citizen_ai_reactions
-       (citizen_id, target_type, target_id, kind, body, created_at)
-     VALUES (?, 'post', ?, 'comment', 'Chhupe bot ka AI comment', ?)`
-  ).run(botId, humanPost.data.post.id, Date.now());
-  db.prepare(
-    `INSERT OR IGNORE INTO citizen_ai_reactions
-       (citizen_id, target_type, target_id, kind, created_at)
-     VALUES (?, 'post', ?, 'react', ?)`
-  ).run(botId, humanPost.data.post.id, Date.now());
-
-  // Chhupane se pehle user ko dikhta hai
-  assert.ok((await user.call('/api/users/search?q=chhupabot')).data.users
-    .some((u) => u.username === 'chhupabot'), 'pehle search me dikha');
-  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 200);
-
-  // Non-admin hide nahi kar sakta
-  assert.equal((await user.call(`/api/admin/bots/${botId}`,
-    { method: 'PATCH', body: { hiddenFromUsers: true } })).status, 403);
-  assert.equal((await user.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'hide' } })).status, 403);
-
-  // Admin chhupaye
-  const hid = await admin.call(`/api/admin/bots/${botId}`,
-    { method: 'PATCH', body: { hiddenFromUsers: true } });
-  assert.equal(hid.status, 200, JSON.stringify(hid.data));
-  assert.equal(hid.data.bot.hiddenFromUsers, true);
-
-  // Aam user ko kahin na dikhe: search, profile, feed, explore, post, status, reels, LifeVerse
-  assert.equal((await user.call('/api/users/search?q=chhupabot')).data.users.length, 0, 'search me nahi');
-  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 404, 'profile nahi');
-  assert.equal((await user.call('/api/users/chhupabot/followers')).status, 404);
-  assert.equal((await user.call(`/api/posts/${botPostId}`)).status, 404, 'post seedha nahi');
-  assert.equal((await user.call(`/api/reels/${botReelId}`)).status, 404, 'reel seedha nahi');
-  const feed = await user.call('/api/feed?limit=50');
-  assert.ok(!feed.data.posts.some((p) => p.author.username === 'chhupabot'), 'feed me nahi');
-  const explore = await user.call('/api/explore?q=chhupabot');
-  assert.ok(!explore.data.posts.some((p) => p.author.username === 'chhupabot'), 'explore post me nahi');
-  assert.ok(!explore.data.reels.some((r) => r.author.username === 'chhupabot'), 'explore reel me nahi');
-  const statuses = await user.call('/api/status');
-  assert.ok(!statuses.data.statuses.some((st) => st.username === 'chhupabot'), 'status me nahi');
-  const reels = await user.call('/api/reels?limit=50');
-  assert.ok(!reels.data.reels.some((r) => r.author.username === 'chhupabot'), 'reels me nahi');
-  const lv = await user.call('/api/lifeverse');
-  assert.ok(!lv.data.citizens.some((c) => c.username === 'chhupabot'), 'LifeVerse me nahi');
-  assert.equal((await user.call('/api/lifeverse/citizens/chhupabot')).status, 404);
-  assert.equal((await user.call('/api/lifeverse/citizens/chhupabot/chat',
-    { method: 'POST', body: {} })).status, 404);
-  assert.equal((await user.call('/api/chats/dm',
-    { method: 'POST', body: { username: 'chhupabot' } })).status, 404, 'DM nahi banta');
-  assert.equal((await user.call('/api/users/chhupabot/follow',
-    { method: 'POST' })).status, 404, 'follow nahi hota');
-  const sugg = await user.call('/api/suggestions?limit=50');
-  assert.ok(!sugg.data.users.some((u) => u.username === 'chhupabot'), 'suggestions me nahi');
-  // AI pratikriya bhi chhupi: comment aur ginti dono
-  const comments = await user.call(`/api/posts/${humanPost.data.post.id}/comments`);
-  assert.ok(!comments.data.comments.some((c) => /Chhupe bot ka AI comment/.test(c.body)),
-    'AI comment nahi dikha');
-  assert.equal(comments.data.aiCommentCount, 0, 'AI comment ginti me nahi');
-  assert.equal(comments.data.aiReactionCount, 0, 'AI reaction ginti me nahi');
-
-  // Admin ko sab dikhe
-  const adminBots = await admin.call('/api/admin/bots?q=chhupabot');
-  assert.equal(adminBots.data.bots.length, 1, 'admin bot list me dikha');
-  assert.equal(adminBots.data.bots[0].hiddenFromUsers, true);
-  assert.equal((await admin.call('/api/users/chhupabot/profile')).status, 200, 'admin ko profile dikhi');
-  assert.equal((await admin.call(`/api/posts/${botPostId}`)).status, 200, 'admin ko post dikhi');
-  assert.equal((await admin.call(`/api/reels/${botReelId}`)).status, 200, 'admin ko reel dikhi');
-  const adminFeed = await admin.call('/api/feed?limit=50');
-  assert.ok(adminFeed.data.posts.some((p) => p.id === botPostId), 'admin feed me post dikhi');
-  const adminLv = await admin.call('/api/lifeverse');
-  const adminCitizen = adminLv.data.citizens.find((c) => c.username === 'chhupabot');
-  assert.ok(adminCitizen, 'admin ko LifeVerse me citizen dikha');
-  assert.equal(adminCitizen.hiddenFromUsers, true);
-  const adminComments = await admin.call(`/api/posts/${humanPost.data.post.id}/comments`);
-  assert.ok(adminComments.data.comments.some((c) => /Chhupe bot ka AI comment/.test(c.body)),
-    'admin ko AI comment dikha');
-
-  // Chhupa bot post karta rahe (admin post-now chale, user ko phir bhi na dikhe)
-  const again = await admin.call(`/api/admin/bots/${botId}/post-now`,
-    { method: 'POST', body: { kind: 'post' } });
-  assert.equal(again.status, 200, 'chhupa bot post karta raha');
-  assert.equal((await user.call(`/api/posts/${again.data.postId}`)).status, 404);
-
-  // Bulk show (category) -> user ko phir dikhe; bulk hide (category) -> phir chhupe
-  const shown = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'show', category: 'chhupatest' } });
-  assert.equal(shown.status, 200, JSON.stringify(shown.data));
-  assert.equal(shown.data.done, 1);
-  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 200, 'dikhaane par profile wapas');
-  const hiddenAgain = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'hide', category: 'chhupatest' } });
-  assert.equal(hiddenAgain.data.done, 1);
-  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 404, 'bulk hide se phir chhupa');
-
-  // Delete-all: bina confirm 400, confirm ke saath category saaf
-  assert.equal((await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'delete', category: 'chhupatest' } })).status, 400,
-    'bina confirm delete-all nahi');
-  const delAll = await admin.call('/api/admin/bots/bulk',
-    { method: 'POST', body: { action: 'delete', category: 'chhupatest', confirm: true } });
-  assert.equal(delAll.status, 200, JSON.stringify(delAll.data));
-  assert.equal(delAll.data.done, 1);
-  assert.equal((await admin.call('/api/users/chhupabot/profile')).status, 404, 'bot delete ho gaya');
-  assert.equal((await admin.call('/api/admin/bots?q=chhupabot')).data.bots.length, 0);
-
-  // Audit me hide/show/bulk record
-  const audit = await admin.call('/api/admin/audit');
-  const actions = audit.data.audit.map((a) => a.action);
-  for (const expected of ['bot.hide', 'bot.bulk_show', 'bot.bulk_hide', 'bot.bulk_delete']) {
-    assert.ok(actions.includes(expected), `audit me ${expected}`);
+  for (const action of ['hide', 'show', 'pause', 'resume', 'delete']) {
+    const r = await admin.call('/api/admin/bots/bulk', {
+      method: 'POST', body: { action, confirm: true },
+    });
+    assert.equal(r.status, 200, action);
+    assert.equal(r.data.done, 0, `${action} par 0 bot`);
+    assert.match(r.data.message, /delete ho gaye/);
   }
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c, 0);
 });
 
 test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat link, CSP', async () => {
@@ -3138,13 +2318,19 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(igRemoved.status, 200);
   assert.ok(!igRemoved.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
 
-  // Instagram Link Bot: queue, pehla batch, discovery, auto-approve
+  // Instagram Link Bot delete ho gaye: ginati 0, discovery band, queue
+  // admin ke haath me (haath se lagana chalu, apne aap kuch nahi).
   const botState0 = (await admin.call('/api/admin/instagram-embeds')).data.bot;
-  assert.equal(botState0.enabled, true, 'bot default chalu');
-  assert.equal(botState0.autoApprove, true, 'auto-approve default ON (Rao ka order)');
-  assert.equal(botState0.perDay, 96, 'raftaar har ~15 minute 1 = din me ~96-100');
+  assert.equal(botState0.enabled, false, 'bot band/delete');
+  assert.equal(botState0.deleted, true);
+  assert.equal(botState0.status, 'deleted');
+  assert.equal(botState0.totalBots, 0, 'link bot ginati 0');
+  assert.equal(botState0.bots.length, 0);
+  assert.equal(botState0.enabledBots, 0);
   assert.equal((await user.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { postNow: true } })).status, 403, 'admin ke alawa bot control nahi');
+    { method: 'POST', body: { postNow: true } })).status, 403, 'admin ke alawa control nahi');
+  assert.equal((await admin.call('/api/admin/instagram-link-bot/bots/1')).status, 404,
+    'bot hisaab wala page nahi, bot hi nahi');
   // Ek saath kai link: queue me jayen, seedha feed me nahi; duplicate/galat saaf
   const bulkUrls = [];
   for (let i = 1; i <= 12; i++) bulkUrls.push(`https://www.instagram.com/reel/BotQueue${String(i).padStart(2, '0')}x/`);
@@ -3157,212 +2343,53 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(bulk.data.invalid, 1, 'galat link saaf');
   let igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
   assert.ok(!igPublic.some((x) => x.shortcode.startsWith('BotQueue')),
-    'queue wale link bina bot ke feed me nahi');
-  // Pehla batch: turant lagbhag 10
-  const firstBatch = await admin.call('/api/admin/instagram-link-bot',
+    'queue wale link apne aap feed me nahi');
+  // Auto run: bot nahi, kuch nahi lagega
+  const autoRun = await admin.call('/api/admin/instagram-link-bot',
     { method: 'POST', body: { runNow: true } });
-  assert.equal(firstBatch.data.run.activated, 10, 'pehla batch ~10 reel turant');
-  assert.equal(firstBatch.data.bot.queuedCount, 2);
-  igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
-  const botAdded = igPublic.filter((x) => x.shortcode.startsWith('BotQueue'));
-  assert.equal(botAdded.length, 10);
-  assert.ok(botAdded.every((x) => !('addedBy' in x) && !('botLabel' in x) && !('botId' in x)),
-    'aam user ko bot bilkul na dikhe, sirf reel dikhe');
-  // 100 bot, comedy sabse zyada, sirf admin hisaab me
-  assert.equal(botState0.totalBots, 100, '100 bot bane');
-  assert.equal(botState0.bots.length, 100);
-  assert.equal(botState0.bots.filter((b) => b.category === 'comedy').length, 38,
-    'comedy bot sabse zyada');
-  assert.ok(!JSON.stringify(igPublic).includes('Link Bot'),
-    'guest/user feed me bot ka naam nahi');
-  const adminEmbedsNow = (await admin.call('/api/admin/instagram-embeds')).data.embeds;
-  assert.ok(adminEmbedsNow.some((x) => x.addedBy === 'bot' && x.botLabel.includes('Bot')),
-    'admin ko bot label dikhe');
-  // Ek bot band: sirf wahi ruke
-  const oneOff = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { botId: 5, botEnabled: false } });
-  assert.equal(oneOff.data.bot.enabledBots, 99, 'ek bot band, baaki chalu');
-  assert.equal(oneOff.data.bot.bots.find((b) => b.id === 5).enabled, false);
-  const oneOn = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { botId: 5, botEnabled: true } });
-  assert.equal(oneOn.data.bot.enabledBots, 100);
-  // Tay antar se pehle dobara run: kuch nahi (har ghante 1 wali raftaar)
-  const waitRun = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { runNow: true } });
-  assert.equal(waitRun.data.run.activated, 0, 'antar poora hue bina nayi reel nahi');
-  // Bot band: post-now se bhi kuch nahi lagega
-  await admin.call('/api/admin/instagram-link-bot', { method: 'POST', body: { enabled: false } });
-  const offRun = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { postNow: true } });
-  assert.equal(offRun.data.run.activated, 0, 'bot off ho to link nahi lagta');
-  assert.equal(offRun.data.bot.queuedCount, 2);
-  const offDiscover = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { discoverNow: true } });
-  assert.equal(offDiscover.data.discovery.skipped, 'disabled', 'bot off ho to khoj bhi nahi');
-  await admin.call('/api/admin/instagram-link-bot', { method: 'POST', body: { enabled: true } });
-  // Discovery: public search ke nakli jawab se link; surakshit auto-approve
-  // queue me, ganda shabd wala + tv link manzoori me
-  const filler = ' comedy reel funny hindi '.repeat(30);
-  const ddgHtml = `<html><body>
-    <a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.instagram.com%2Freel%2FSafeReel001%2F">funny comedy reel</a>
-    ${filler}
-    <a href="https://www.instagram.com/reel/SafeReel002/">hansi mazak reel</a>
-    ${filler}
-    <a href="https://www.instagram.com/reel/SafeReel001/">duplicate wahi reel</a>
-    ${filler}
-    <a href="https://www.instagram.com/reel/UnsafeReel1/">sexy adult video</a>
-    ${filler}
-    <a href="https://www.instagram.com/tv/TvVideo0001/">lambi video</a>
-  </body></html>`;
-  // Fallback: pehla source (Bing) band ho to dusra (DuckDuckGo) chale
-  const discoveryUrls = [];
-  globalThis.__opentalkTrendFetch = async (url) => {
-    discoveryUrls.push(String(url));
-    assert.ok(!String(url).includes('instagram.com/reel'),
-      'khoj public search se, Instagram scrape nahi');
-    if (String(url).includes('bing.com')) {
-      return { ok: false, status: 503, text: async () => 'band hai' };
-    }
-    assert.match(String(url), /lite\.duckduckgo\.com/, 'dusra source DuckDuckGo');
-    return { ok: true, status: 200, text: async () => ddgHtml };
+  assert.equal(autoRun.data.run.activated, 0, 'auto se kuch nahi');
+  assert.equal(autoRun.data.run.deleted, true);
+  // Resume ki koshish: bot wapas nahi aayega
+  const resumeTry = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { enabled: true, allBotsEnabled: true } });
+  assert.equal(resumeTry.data.bot.totalBots, 0, 'resume se bot nahi bane');
+  assert.equal(resumeTry.data.bot.enabled, false);
+  // Discovery: band, koi bahari fetch nahi
+  let discoveryFetches = 0;
+  globalThis.__opentalkTrendFetch = async () => {
+    discoveryFetches += 1;
+    return { ok: true, status: 200, text: async () => 'https://www.instagram.com/reel/FoundReel01/' };
   };
-  try {
-    const discovered = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { discoverNow: true } });
-    assert.equal(discovered.data.discovery.autoApproved, 2,
-      `surakshit link auto-approve (${JSON.stringify(discovered.data.discovery)})`);
-    assert.equal(discovered.data.discovery.pending, 2, 'ganda/tv link manzoori me ruka');
-    assert.equal(discovered.data.discovery.duplicates, 0, 'page ke andar duplicate ek hi baar');
-    assert.equal(discovered.data.discovery.source, 'DuckDuckGo public search',
-      'Bing band tha, DuckDuckGo se link mile');
-    assert.ok(discoveryUrls.some((u) => u.includes('bing.com'))
-      && discoveryUrls.some((u) => u.includes('lite.duckduckgo.com')),
-      'pehle Bing, phir DuckDuckGo try hua');
-    igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
-    assert.ok(!igPublic.some((x) => ['SafeReel001', 'UnsafeReel1'].includes(x.shortcode)),
-      'dhundha link queue/manzoori se pehle feed me nahi');
-    // Manzoori: ek approve, ek reject
-    const pending = discovered.data.bot.pending;
-    const unsafeRow = pending.find((x) => x.shortcode === 'UnsafeReel1');
-    const tvRow = pending.find((x) => x.shortcode === 'TvVideo0001');
-    assert.ok(unsafeRow && tvRow, 'manzoori list me dono');
-    assert.equal(unsafeRow.source, 'DuckDuckGo public search', 'source admin me dikhe');
-    const approved = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { approveId: unsafeRow.id } });
-    assert.ok(approved.data.bot.queued.some((x) => x.shortcode === 'UnsafeReel1'),
-      'approve ke baad queue me');
-    const rejected = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { rejectId: tvRow.id } });
-    assert.equal(rejected.data.bot.pendingCount, 0);
-    // Auto-approve band: naya surakshit link bhi manzoori me jaye
-    await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { autoApprove: false } });
-    globalThis.__opentalkTrendFetch = async () => ({
-      ok: true, status: 200,
-      text: async () => '<a href="https://www.instagram.com/reel/SafeReel003/">comedy</a>',
-    });
-    const held = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { discoverNow: true } });
-    assert.equal(held.data.discovery.pending, 1, 'auto-approve band to manzoori zaroori');
-    assert.equal(held.data.discovery.autoApproved, 0);
-    const approveAll = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { approveAll: true, autoApprove: true } });
-    assert.equal(approveAll.data.bot.pendingCount, 0, 'sab approve');
-    // Popular pehle: SafeReel001 page me 2 jagah dikhi, isliye queue me
-    // seenCount 2 aur post-now par wahi pehle lagegi (lagegi ek hi baar)
-    const queueNow = (await admin.call('/api/admin/instagram-embeds')).data.bot.queued;
-    assert.equal(queueNow.find((x) => x.shortcode === 'SafeReel001').seenCount, 2,
-      'kai jagah dikhi reel popular nishan');
-    const posted = await admin.call('/api/admin/instagram-link-bot',
+  const discover = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { discoverNow: true } });
+  assert.equal(discover.data.discovery.found, 0);
+  assert.equal(discover.data.discovery.deleted, true);
+  assert.equal(discoveryFetches, 0, 'discovery me fetch nahi hua');
+  globalThis.__opentalkTrendFetch = async () => ({
+    ok: true, status: 200, text: async () => '<?xml version="1.0"?><feed></feed>',
+  });
+  // Admin haath se queue se lagaye: ek-ek karke
+  for (let i = 0; i < 10; i++) {
+    const r = await admin.call('/api/admin/instagram-link-bot',
       { method: 'POST', body: { postNow: true } });
-    assert.equal(posted.data.run.activated, 1, 'queue se ek link laga');
-    igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
-    assert.ok(igPublic.some((x) => x.shortcode === 'SafeReel001'),
-      'popular reel pehle lagi');
-    // Baaki queue bhi lagao, phir per-bot hisaab check karo
-    for (let i = 0; i < 10; i++) {
-      const r = await admin.call('/api/admin/instagram-link-bot',
-        { method: 'POST', body: { postNow: true } });
-      if (!r.data.run.activated) break;
-    }
-    const bot1 = await admin.call('/api/admin/instagram-link-bot/bots/1');
-    assert.equal(bot1.status, 200);
-    assert.ok(bot1.data.bot.reelsPosted >= 2,
-      `bot 1 ki ginti sahi (mili ${bot1.data.bot.reelsPosted})`);
-    assert.ok(bot1.data.reels.some((x) => x.shortcode === 'SafeReel001'),
-      'bot 1 ki reel list link ke saath');
-    assert.equal((await user.call('/api/admin/instagram-link-bot/bots/1')).status, 403,
-      'aam user ko bot hisaab nahi');
-    const finalBotState = (await admin.call('/api/admin/instagram-embeds')).data.bot;
-    assert.ok(finalBotState.postedTotal >= 2, 'kul bot reel ginti');
-    assert.ok(finalBotState.postedToday >= 2, 'aaj ki bot reel ginti');
-    // Same reel dobara nahi: do bot ek hi reel alag link roop me layen
-    // (?igsh= wala aur /username/reel/ wala) to sirf ek lage. Reject hui
-    // reel bhi dobara na aaye.
-    globalThis.__opentalkTrendFetch = async () => ({
-      ok: true, status: 200,
-      text: async () => '<a href="https://www.instagram.com/reel/DupReel0001/?igsh=abc123">hindi comedy</a>',
-    });
-    const dupFirst = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { discoverNow: true } });
-    assert.equal(dupFirst.data.discovery.found, 1, 'pehle bot ko reel mili');
-    globalThis.__opentalkTrendFetch = async () => ({
-      ok: true, status: 200,
-      text: async () => `<a href="https://www.instagram.com/someuser/reel/DupReel0001/">hindi comedy</a>
-        <a href="https://www.instagram.com/tv/TvVideo0001/?igsh=xyz">reject hui reel phir</a>`,
-    });
-    const dupSecond = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { discoverNow: true } });
-    assert.equal(dupSecond.data.discovery.found, 0,
-      'dusra bot wahi reel dobara na laye, reject hui bhi nahi');
-    assert.ok(dupSecond.data.discovery.duplicates >= 2, 'duplicate shortcode se pehchana');
-    for (let i = 0; i < 5; i++) {
-      const r = await admin.call('/api/admin/instagram-link-bot',
-        { method: 'POST', body: { postNow: true } });
-      if (!r.data.run.activated) break;
-    }
-    igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
-    assert.equal(igPublic.filter((x) => x.shortcode === 'DupReel0001').length, 1,
-      'same reel sirf ek baar lagi');
-    assert.ok(!igPublic.some((x) => x.shortcode === 'TvVideo0001'),
-      'reject hui reel kabhi nahi lagi');
-    // Bing ke ck/a redirect me chhupa asal reel link (base64) bhi nikle
-    const bingTarget = 'https://www.instagram.com/reel/BingReel001/';
-    const bingB64 = Buffer.from(bingTarget).toString('base64').replace(/=+$/, '');
-    globalThis.__opentalkTrendFetch = async (url) => {
-      if (String(url).includes('bing.com')) {
-        return { ok: true, status: 200, text: async () =>
-          `<ol><li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&&amp;p=abc&amp;u=a1${bingB64}&amp;ntb=1">hindi comedy reel</a></h2></li></ol>` };
-      }
-      return { ok: false, status: 503, text: async () => 'band' };
-    };
-    const bingFound = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { discoverNow: true } });
-    assert.equal(bingFound.data.discovery.found, 1, 'Bing ck/a se reel link mila');
-    assert.equal(bingFound.data.discovery.source, 'Bing public search');
-    assert.equal(bingFound.data.discovery.autoApproved, 1);
-    // Sab source band hon to imaandaar galti dikhe, jhootha found nahi
-    globalThis.__opentalkTrendFetch = async () => ({
-      ok: false, status: 503, text: async () => 'band hai',
-    });
-    const allDown = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { discoverNow: true } });
-    assert.equal(allDown.data.discovery.found, 0, 'sab band to kuch nahi mila');
-    assert.match(String(allDown.data.discovery.error), /Sab public source band/,
-      'admin ko imaandaar haalat dikhe');
-    assert.match(String(allDown.data.bot.lastError), /Sab public source band/);
-    // Feed har baar random kram me
-    const orders = new Set();
-    for (let i = 0; i < 6; i++) {
-      const list = (await user.call('/api/instagram-embeds')).data.embeds;
-      orders.add(list.map((x) => x.shortcode).join(','));
-    }
-    assert.ok(orders.size >= 2, 'feed har baar random kram me aaye');
-  } finally {
-    globalThis.__opentalkTrendFetch = async () => ({
-      ok: true, status: 200, text: async () => '<?xml version="1.0"?><feed></feed>',
-    });
+    assert.equal(r.data.run.activated, 1, 'admin ne queue se ek lagaya');
   }
+  const afterManual = (await admin.call('/api/admin/instagram-embeds')).data.bot;
+  assert.equal(afterManual.queuedCount, 2, 'baaki queue me');
+  assert.equal(afterManual.totalBots, 0);
+  igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
+  const manualAdded = igPublic.filter((x) => x.shortcode.startsWith('BotQueue'));
+  assert.equal(manualAdded.length, 10, 'haath se lagayi reel feed me');
+  assert.ok(manualAdded.every((x) => !('addedBy' in x) && !('botLabel' in x) && !('botId' in x)),
+    'aam user ko bot hisaab nahi dikhta, sirf reel');
+  assert.ok(!JSON.stringify(igPublic).includes('Link Bot'), 'feed me bot ka naam nahi');
+  // Feed har baar random kram me
+  const orders = new Set();
+  for (let i = 0; i < 6; i++) {
+    const list = (await user.call('/api/instagram-embeds')).data.embeds;
+    orders.add(list.map((x) => x.shortcode).join(','));
+  }
+  assert.ok(orders.size >= 2, 'feed har baar random kram me aaye');
 
   // CSP me official embed ki ijazat, app page me sirf do hisse
   const home = await fetch(`${base}/`);
