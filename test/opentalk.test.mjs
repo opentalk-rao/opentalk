@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { io as ioClient } from 'socket.io-client';
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
 
 // Test env server import se PEHLE set karo
 const tmpDb = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'opentalk-test-')), 'test.db');
@@ -344,16 +346,36 @@ test('profile photo upload, dusre ko dikhta hai, remove hota hai', async () => {
   assert.equal(removed.data.user.avatar, null);
 });
 
-test('profile QR PNG banta hai aur ?u= link app kholta hai', async () => {
+test('profile QR Google Lens/camera se decode hota hai aur ?u= link app kholta hai', async () => {
   const a = await loginUser('qra@example.com', 'QR A', 'qr_a');
   const qrResp = await fetch(`${base}/api/users/qr_a/qr.png`, {
-    headers: { Cookie: a.cookie() },
+    headers: { Cookie: a.cookie(), 'X-Forwarded-Proto': 'https' },
   });
   assert.equal(qrResp.status, 200);
   assert.match(qrResp.headers.get('content-type'), /image\/png/);
+  assert.match(qrResp.headers.get('content-disposition') || '', /opentalk-qr_a-qr\.png/);
   const qrBytes = Buffer.from(await qrResp.arrayBuffer());
   assert.deepEqual([...qrBytes.subarray(0, 4)], [137, 80, 78, 71]);
   assert.ok(qrBytes.length > 500);
+  // Bada size + asal decoder se padh kar poora https profile link verify karo
+  const png = PNG.sync.read(qrBytes);
+  assert.equal(png.width, 1024);
+  assert.equal(png.height, 1024);
+  // Safed kinara (quiet zone): chaaron kone aur kinare safed
+  for (const [x, y] of [[0, 0], [png.width - 1, 0], [0, png.height - 1], [png.width - 1, png.height - 1], [40, 40]]) {
+    const i = (y * png.width + x) * 4;
+    assert.deepEqual([...png.data.subarray(i, i + 3)], [255, 255, 255], `quiet zone ${x},${y}`);
+  }
+  // Sirf shudh kaala/safed pixel (tez contrast, koi rang nahi)
+  for (let i = 0; i < png.data.length; i += 4) {
+    const v = png.data[i];
+    assert.ok(v === 0 || v === 255, 'QR pixel kaala ya safed hona chahiye');
+    assert.equal(png.data[i + 1], v);
+    assert.equal(png.data[i + 2], v);
+  }
+  const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
+  assert.ok(decoded, 'QR decode hona chahiye');
+  assert.equal(decoded.data, `https://${new URL(base).host}/?u=qr_a`);
 
   const anonQr = await fetch(`${base}/api/users/qr_a/qr.png`);
   assert.equal(anonQr.status, 401);
