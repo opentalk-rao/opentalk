@@ -515,6 +515,31 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('bot_state', 'content_types', "content_types TEXT NOT NULL DEFAULT 'text,status'");
   addCol('bot_content_log', 'media_type', 'media_type TEXT');
   addCol('bot_content_log', 'reel_id', 'reel_id INTEGER REFERENCES reels(id) ON DELETE SET NULL');
+  // Trend/news bots: public RSS/API headline + asal source link, copy/download nahi.
+  addCol('bot_state', 'trend_source_enabled', 'trend_source_enabled INTEGER NOT NULL DEFAULT 1');
+  addCol('bot_state', 'trend_last_checked_at', 'trend_last_checked_at INTEGER');
+  addCol('bot_state', 'trend_last_error', 'trend_last_error TEXT');
+  // Bot DP: har bot apni generated DP khud chunta hai. Purane rows ka default
+  // 'owner' hai taaki is feature se pehle owner ki lagayi photo kabhi na badle;
+  // naye bot ensureBotState me 'generated' se shuru hote hain.
+  addCol('bot_state', 'avatar_source', "avatar_source TEXT NOT NULL DEFAULT 'owner'");
+  addCol('bot_state', 'avatar_variant', 'avatar_variant INTEGER NOT NULL DEFAULT 0');
+  addCol('bot_state', 'avatar_generated_at', 'avatar_generated_at INTEGER');
+  addCol('bot_state', 'avatar_next_change_at', 'avatar_next_change_at INTEGER');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS bot_trend_seen (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    link_hash TEXT NOT NULL,
+    link TEXT NOT NULL,
+    title TEXT NOT NULL,
+    source TEXT,
+    post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (user_id, link_hash)
+  );
+  CREATE INDEX IF NOT EXISTS idx_bot_trend_seen_user ON bot_trend_seen(user_id, id);
+  `);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -929,7 +954,7 @@ const authLimiter = rateLimit({
   message: { ok: false, error: 'Bahut zyada try ho gaya. Thodi der ruk kar try karo.' },
 });
 const otpLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, max: limiterMax(10), standardHeaders: true, legacyHeaders: false,
   keyGenerator: (req) => `${req.ip}:${cleanEmail(req.body && req.body.email) || '?'}`,
   message: { ok: false, error: 'Bahut zyada code mange gaye. Thodi der ruk kar try karo.' },
 });
@@ -1329,9 +1354,12 @@ app.post('/api/me/avatar', requireAuth, requireProfile, (req, res) => {
 app.get('/api/users/:username/avatar', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
   if (!target || !target.avatar) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
-  const match = AVATAR_RE.exec(target.avatar);
+  const match = /^data:image\/(jpeg|png|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/.exec(target.avatar);
   if (!match) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
   res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Generated bot DP SVG hai; sandbox header se usme script kabhi nahi chalegi.
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
   res.type(`image/${match[1]}`).send(Buffer.from(match[2], 'base64'));
 });
 
@@ -4760,14 +4788,104 @@ const BOT_EXTRA_DEFS = [
     ],
   },
 ];
-const BOT_ALL_DEFS = [...BOT_DEFS, ...BOT_EXTRA_DEFS];
+// Dedicated Reel Bot: sirf original generated reel/status dalta hai.
+const REEL_BOT_DEF = {
+  username: 'reelbot', name: 'Reel Bot', category: 'reels',
+  about: 'OpenTalk ka official bot — original content. Roz nayi chhoti reel, yahi bani hui. Bot jawab nahi deta, bas reel dalta hai.',
+  effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'galaxy',
+  tags: '#reel #hindi #shorts #opentalk',
+  lines: [
+    'रुको! आज की सबसे काम की बात सिर्फ सात सेकंड में सुन लो।',
+    'मुस्कुराओ, क्योंकि तुम्हारी मुस्कान किसी का दिन बना सकती है।',
+    'छोटी शुरुआत, बड़ा सपना — बस आज पहला कदम उठा लो।',
+    'जो लोग तुम्हें गिरता देखना चाहते हैं, उन्हें उठकर दिखाओ।',
+    'समय सबको मिलता है, फर्क सिर्फ इस्तेमाल का होता है।',
+    'दोस्ती में दिखावा नहीं, मुश्किल में साथ चाहिए।',
+    'आज का दिन फिर नहीं आएगा, इसे यादगार बना लो।',
+    'मेहनत चुपचाप करो, सफलता खुद शोर मचाएगी।',
+    'दिल की सुनो, लेकिन दिमाग को साथ रखो।',
+    'हर सुबह एक नया मौका है, कल की गलती दोहराने का नहीं।',
+    'जितना सोचोगे उतना उलझोगे, कभी-कभी बस शुरू कर दो।',
+    'अपनी तुलना किसी से मत करो, तुम्हारी कहानी अलग है।',
+    'खुशी बड़ी चीज़ों में नहीं, छोटी बातों में छिपी होती है।',
+    'जो बीत गया उसे छोड़ो, जो है उसे संभालो।',
+    'सच्चा दोस्त वो है जो भीड़ में भी तुम्हें पहचान ले।',
+    'हार मानने से पहले याद करो, शुरू क्यों किया था।',
+    'बात कम, काम ज़्यादा — यही असली पहचान है।',
+    'किस्मत बदलने का इंतज़ार मत करो, आदत बदल लो।',
+    'मन साफ हो तो हर रास्ता आसान लगता है।',
+    'आज किसी को बिना वजह मुस्कुरा दो, दिन बन जाएगा।',
+    'सपने देखने वालों को दुनिया पागल कहती है, फिर वही इतिहास बनाते हैं।',
+    'धैर्य रखो, अच्छा समय भी रास्ते में ही होता है।',
+    'खुद पर भरोसा हो तो आधी जीत वहीं हो जाती है।',
+    'ज़िंदगी छोटी है, इसे हँसकर जियो।',
+  ],
+};
+
+// Trend/news bots: public headline + asal source link. Dusro ki photo/video/text
+// copy ya download nahi hota. Network fail ho to neeche wali original lines chalti hain.
+function trendLines(topic) {
+  return [
+    `${topic} ki khabar padhte samay pehle source dekho, phir aage badhao.`,
+    'Headline dekh kar turant yakeen mat karo, poori khabar asal source par padho.',
+    'Viral baat hamesha sach nahi hoti — tareekh aur source zaroor check karo.',
+    'Khabar share karne se pehle ek minute ruk kar socho: ye asal hai ya afwah?',
+    'Achhi jaankari wahi jo source ke saath mile, bina source wali baat par bharosa kam rakho.',
+    'Social media par tez failne wali baat ko dusre bharosemand source se milao.',
+    'Photo ya video dekh kar turant faisla mat lo, uska asal sandarbh jaano.',
+    'Purani khabar nayi bana kar ghumti hai, tareekh dekhna mat bhoolo.',
+    'Kisi bhi daave par sawal poochho: ye kisne kaha aur saboot kya hai?',
+    'Khabar ka headline aadhi baat batata hai, poori baat link kholne par milti hai.',
+    'Apne doston ko wahi khabar bhejo jo tumne khud check ki ho.',
+    'Trend ke peeche bhaagne se pehle apni samajh ko aage rakho.',
+    'Internet par har chamakti cheez sona nahi hoti, jaanch zaroor karo.',
+    'Sahi jaankari dheere failti hai, afwah tez — isliye sabr rakho.',
+    'Khabar padho, samjho, phir apni raay banao.',
+    'Ek hi source par nirbhar mat raho, do jagah se khabar milao.',
+    'Jo baat bahut zyada hairan kare, use sabse zyada check karo.',
+    'Link kholne se pehle website ka naam dhyaan se dekho.',
+    'Asal khabar me source, tareekh aur jagah saaf hoti hai.',
+    'Jaankari baantna achha hai, afwah baantna nahi.',
+    'Aaj ki sabse kaam ki aadat: pehle verify, phir share.',
+    'Khabar samajhne ke liye headline ke aage bhi padho.',
+  ];
+}
+const TREND_BOT_DEFS = [
+  {
+    username: 'newsbot', name: 'News Bot', category: 'news',
+    about: 'OpenTalk ka official bot — Hindi khabar ki headline aur asal source ka link. Bot jawab nahi deta.',
+    effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
+    tags: '#news #khabar #hindi #opentalk', lines: trendLines('Khabar'),
+  },
+  {
+    username: 'githubbot', name: 'GitHub Bot', category: 'github',
+    about: 'OpenTalk ka official bot — GitHub ke naye popular project aur asal link. Bot jawab nahi deta.',
+    effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'galaxy',
+    tags: '#github #coding #tech #opentalk', lines: trendLines('Tech'),
+  },
+  {
+    username: 'viralbot', name: 'Viral Khabar Bot', category: 'viral',
+    about: 'OpenTalk ka official bot — internet par charcha wali khabar ki headline aur asal source link. Bot jawab nahi deta.',
+    effectFrame: 'flame', effectName: 'fire', effectBg: 'sunset',
+    tags: '#viral #trending #khabar #opentalk', lines: trendLines('Viral khabar'),
+  },
+  {
+    username: 'youtubebot', name: 'YouTube Bot', category: 'youtube',
+    about: 'OpenTalk ka official bot — YouTube se judi khabar ki headline aur asal source link. Video download nahi hota. Bot jawab nahi deta.',
+    effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'dark-royal',
+    tags: '#youtube #video #khabar #opentalk', lines: trendLines('YouTube khabar'),
+  },
+];
+const BOT_ALL_DEFS = [...BOT_DEFS, ...BOT_EXTRA_DEFS, REEL_BOT_DEF, ...TREND_BOT_DEFS];
 const BOT_CATEGORIES = [
   { id: 'comedy', label: 'Comedy 😂' }, { id: 'love', label: 'Love ❤️' },
   { id: 'shayari', label: 'Shayari ✍️' }, { id: 'facts', label: 'Facts 🧠' },
   { id: 'motivation', label: 'Motivation 🔥' }, { id: 'study', label: 'Study 📚' },
   { id: 'tech', label: 'Tech 📱' }, { id: 'sports', label: 'Sports 🏏' },
   { id: 'food', label: 'Food 🍲' }, { id: 'travel', label: 'Travel 🧳' },
-  { id: 'quotes', label: 'Quotes 💭' },
+  { id: 'quotes', label: 'Quotes 💭' }, { id: 'reels', label: 'Reels 🎬' },
+  { id: 'news', label: 'News 📰' }, { id: 'github', label: 'GitHub 💻' },
+  { id: 'viral', label: 'Viral Khabar 🔥' }, { id: 'youtube', label: 'YouTube ▶️' },
 ];
 const BOT_PERSONAS = [
   { id: 'friendly', label: 'Dost jaisa (friendly)', intro: '' },
@@ -4794,6 +4912,11 @@ const BOT_NAME_POOLS = {
   food: ['Swad Bot', 'Khana Dost', 'Rasoi Bot', 'Chatori Bot', 'Thali Bot'],
   travel: ['Safar Bot', 'Ghumakkad Bot', 'Yatra Dost', 'Musafir Bot', 'Raahi Bot'],
   quotes: ['Soch Bot', 'Gehri Baat', 'Zindagi Bot', 'Sukoon Bot', 'Sachchi Baat'],
+  reels: ['Reel Dost', 'Shorts Bot', 'Reel Junction', 'Video Bot', 'Clip Bot'],
+  news: ['Khabar Bot', 'Hindi News Dost', 'Samachar Bot', 'Aaj Ki Khabar', 'News Dost'],
+  github: ['Code Bot', 'GitHub Dost', 'Dev Bot', 'Coding Bot', 'Open Source Dost'],
+  viral: ['Trend Bot', 'Charcha Bot', 'Viral Dost', 'Buzz Bot', 'Trending Dost'],
+  youtube: ['Video Khabar Bot', 'YouTube Dost', 'Creator Khabar', 'Video Trend Bot', 'Screen Bot'],
 };
 // Har category ke apne gradient template (ffmpeg/SVG dono me yahi rang).
 const BOT_TEMPLATES = {
@@ -4808,6 +4931,11 @@ const BOT_TEMPLATES = {
   food: [['#7c2d12', '#ea580c', '#f59e0b', '#facc15'], ['#831843', '#db2777', '#f97316', '#fde68a']],
   travel: [['#0c4a6e', '#0284c7', '#2dd4bf', '#fde68a'], ['#1e3a8a', '#7c3aed', '#db2777', '#fb923c']],
   quotes: [['#111827', '#374151', '#92400e', '#f59e0b'], ['#1c1917', '#44403c', '#b45309', '#fde68a']],
+  reels: [['#111827', '#7c3aed', '#db2777', '#f59e0b'], ['#020617', '#2563eb', '#db2777', '#fb923c']],
+  news: [['#0c4a6e', '#0284c7', '#2563eb', '#7c3aed'], ['#111827', '#1d4ed8', '#0891b2', '#22d3ee']],
+  github: [['#020617', '#111827', '#1f2937', '#6d28d9'], ['#052e16', '#14532d', '#16a34a', '#84cc16']],
+  viral: [['#7f1d1d', '#dc2626', '#f97316', '#facc15'], ['#831843', '#db2777', '#7c3aed', '#2563eb']],
+  youtube: [['#450a0a', '#991b1b', '#dc2626', '#f97316'], ['#111827', '#7f1d1d', '#e11d48', '#f59e0b']],
   custom: [['#1d4ed8', '#7c3aed', '#db2777', '#f59e0b']],
 };
 function botPersonaOf(bot) {
@@ -4848,10 +4976,94 @@ function ensureBotState(userId, frequency = 'normal') {
   const t = now();
   db.prepare(
     `INSERT OR IGNORE INTO bot_state
-       (user_id, enabled, frequency, next_post_at, created_at, updated_at)
-     VALUES (?, 1, ?, ?, ?, ?)`
+       (user_id, enabled, frequency, next_post_at, avatar_source, created_at, updated_at)
+     VALUES (?, 1, ?, ?, 'generated', ?, ?)`
   ).run(userId, frequency, t + (botNextDelayMs(frequency) || 0), t, t);
   return db.prepare('SELECT * FROM bot_state WHERE user_id = ?').get(userId);
+}
+
+// ---------------------------------------------------------- bot DP (generated)
+// Har bot apni DP khud chunta hai: category ke rang/scene/icon wala original
+// SVG avatar server par banta hai — asal insaan ka chehra kabhi nahi.
+// Owner ki lagayi photo (avatar_source='owner') auto-change se surakshit hai.
+const BOT_AVATAR_ICONS = {
+  comedy: '😂', love: '❤️', shayari: '✍️', facts: '🧠', motivation: '🔥',
+  study: '📚', tech: '📱', sports: '🏏', food: '🍲', travel: '🧳',
+  quotes: '💭', reels: '🎬', news: '📰', github: '💻', viral: '⚡',
+  youtube: '▶️', custom: '🤖',
+};
+const BOT_AVATAR_WEEK_MS = 7 * 24 * 3600 * 1000;
+function botAvatarSvg(bot, variant) {
+  const list = BOT_TEMPLATES[bot.bot_category] || BOT_TEMPLATES.custom;
+  const base = list[Math.abs(bot.id + variant) % list.length];
+  const rot = ((variant % base.length) + base.length) % base.length;
+  const colors = base.slice(rot).concat(base.slice(0, rot));
+  const icon = BOT_AVATAR_ICONS[bot.bot_category] || '🤖';
+  const initial = escapeXml(String(bot.name || bot.username || 'B').trim().charAt(0).toUpperCase() || 'B');
+  const cat = escapeXml(((BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'Bot')
+    .replace(/[^\p{L}\p{N} ]/gu, '').trim().toUpperCase() || 'BOT');
+  // Variant se pattern badalta hai: gole/taare ki jagah aur ginti.
+  const seedRand = (n) => {
+    const x = Math.sin((bot.id * 97 + variant * 131 + n * 57) * 12.9898) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  let deco = '';
+  for (let i = 0; i < 14; i++) {
+    const cx = Math.round(seedRand(i) * 512);
+    const cy = Math.round(seedRand(i + 40) * 512);
+    const r = 4 + Math.round(seedRand(i + 80) * 16);
+    deco += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffffff" opacity="${(0.08 + seedRand(i + 9) * 0.16).toFixed(2)}"/>`;
+  }
+  const ringDash = variant % 3 === 1 ? ' stroke-dasharray="18 10"' : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="${colors[0]}"/><stop offset="0.38" stop-color="${colors[1]}"/>
+<stop offset="0.72" stop-color="${colors[2]}"/><stop offset="1" stop-color="${colors[3]}"/>
+</linearGradient></defs>
+<rect width="512" height="512" fill="url(#g)"/>
+${deco}
+<circle cx="256" cy="232" r="132" fill="#ffffff" opacity="0.16"/>
+<circle cx="256" cy="232" r="132" fill="none" stroke="#ffffff" stroke-width="7" opacity="0.85"${ringDash}/>
+<text x="256" y="218" text-anchor="middle" font-size="104">${icon}</text>
+<text x="256" y="322" text-anchor="middle" font-family="sans-serif" font-size="72" font-weight="bold" fill="#ffffff">${initial}</text>
+<rect x="156" y="404" width="200" height="46" rx="23" fill="#000000" opacity="0.35"/>
+<text x="256" y="436" text-anchor="middle" font-family="sans-serif" font-size="27" font-weight="bold" letter-spacing="3" fill="#ffffff">${cat}</text>
+</svg>`;
+}
+function generateBotAvatar(bot, { force = false } = {}) {
+  const state = ensureBotState(bot.id);
+  if (!force && state.avatar_source === 'owner' && bot.avatar) return { changed: false, skipped: 'owner' };
+  const variant = (state.avatar_variant || 0) + 1;
+  const svg = botAvatarSvg(bot, variant);
+  const dataUrl = `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+  const t = now();
+  // Hafte me ek baar khud badle, har bot alag din (jitter) taaki sab ek saath na badlein.
+  const nextChange = t + BOT_AVATAR_WEEK_MS + Math.round(Math.random() * 24 * 3600 * 1000);
+  db.prepare('UPDATE users SET avatar = ?, avatar_updated_at = ? WHERE id = ?').run(dataUrl, t, bot.id);
+  db.prepare(
+    `UPDATE bot_state SET avatar_source = 'generated', avatar_variant = ?,
+       avatar_generated_at = ?, avatar_next_change_at = ?, updated_at = ? WHERE user_id = ?`
+  ).run(variant, t, nextChange, t, bot.id);
+  return { changed: true, variant, nextChangeAt: nextChange };
+}
+// Boot/seed: jinki DP nahi hai unhe generated DP mile; owner photo wale chhode jayein.
+function ensureBotAvatars() {
+  let made = 0;
+  for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1').all()) {
+    ensureBotState(bot.id);
+    if (!bot.avatar) { generateBotAvatar(bot, { force: true }); made += 1; }
+  }
+  return made;
+}
+// Scheduler tick: hafte wala samay aa jaye to bot apni DP khud badal le.
+function rotateDueBotAvatars() {
+  const due = db.prepare(
+    `SELECT u.* FROM bot_state bs JOIN users u ON u.id = bs.user_id
+     WHERE u.is_bot = 1 AND bs.avatar_source = 'generated'
+       AND bs.avatar_next_change_at IS NOT NULL AND bs.avatar_next_change_at <= ?`
+  ).all(now());
+  for (const bot of due) generateBotAvatar(bot);
+  return due.length;
 }
 function createBotUser({ username, name, category, about, effectFrame, effectName, effectBg, persona, contentTypes, frequency, nextPostAt }) {
   const email = `${username}@bots.opentalk.invalid`;
@@ -4876,7 +5088,8 @@ function createBotUser({ username, name, category, about, effectFrame, effectNam
     db.prepare('UPDATE bot_state SET next_post_at = ? WHERE user_id = ?')
       .run(delay ? now() + delay : null, bot.id);
   }
-  return bot;
+  generateBotAvatar(bot, { force: true }); // naya bot apni DP khud chun kar aata hai
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
 }
 // ------------------------------------------------ AI Bot Factory: media generation
 // Bot khud original image/video banata hai (gradient art + Hindi text).
@@ -5267,11 +5480,388 @@ function publishBotContent(bot, options = {}) {
     postId, statusId, body: chosen.body,
   };
 }
+// ---------------------------------------------------------- trend/news bots
+// Public RSS/API se sirf headline + asal source link. Kisi platform ki
+// photo/video/text copy ya download nahi hota. Instagram/Facebook/X/Threads
+// scrape nahi hote; unse judi charcha Google News headline se aati hai.
+const TREND_BOT_SOURCES = {
+  news: [
+    { id: 'google-news-hindi', label: 'Google News Hindi', type: 'rss',
+      url: 'https://news.google.com/rss?hl=hi&gl=IN&ceid=IN:hi' },
+    { id: 'google-news-india', label: 'Google News Bharat', type: 'rss',
+      url: 'https://news.google.com/rss/search?q=Bharat&hl=hi&gl=IN&ceid=IN:hi' },
+  ],
+  viral: [
+    { id: 'google-news-viral', label: 'Google News Viral Charcha', type: 'rss',
+      url: 'https://news.google.com/rss/search?q=viral%20OR%20trending%20India&hl=hi&gl=IN&ceid=IN:hi' },
+    { id: 'google-news-entertainment', label: 'Google News Manoranjan', type: 'rss',
+      url: 'https://news.google.com/rss/headlines/section/topic/ENTERTAINMENT?hl=hi&gl=IN&ceid=IN:hi' },
+  ],
+  youtube: [
+    { id: 'google-news-youtube', label: 'Google News YouTube Khabar', type: 'rss',
+      url: 'https://news.google.com/rss/search?q=YouTube%20viral%20video%20India&hl=hi&gl=IN&ceid=IN:hi' },
+  ],
+  github: [
+    { id: 'github-api', label: 'GitHub API', type: 'github', url: 'https://api.github.com/search/repositories' },
+  ],
+};
+function isTrendBot(bot) {
+  return !!bot && !!TREND_BOT_SOURCES[bot.bot_category];
+}
+function decodeXmlText(value) {
+  return String(value || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/\s+/g, ' ').trim();
+}
+function xmlTag(block, tag) {
+  const m = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i').exec(block);
+  return m ? decodeXmlText(m[1]) : '';
+}
+function canonicalTrendLink(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (!['https:', 'http:'].includes(u.protocol)) return null;
+    for (const key of [...u.searchParams.keys()]) {
+      if (/^(utm_|fbclid|gclid|oc$)/i.test(key)) u.searchParams.delete(key);
+    }
+    u.hash = '';
+    return u.toString();
+  } catch { return null; }
+}
+function parseTrendRss(xml, sourceLabel) {
+  const items = [];
+  const blocks = String(xml || '').match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
+  for (const block of blocks.slice(0, 30)) {
+    let title = xmlTag(block, 'title');
+    let link = xmlTag(block, 'link');
+    if (!link) {
+      const href = /<link[^>]+href=["']([^"']+)["']/i.exec(block);
+      link = href ? decodeXmlText(href[1]) : '';
+    }
+    link = canonicalTrendLink(link);
+    const source = xmlTag(block, 'source') || sourceLabel;
+    if (source && title.toLowerCase().endsWith(` - ${source.toLowerCase()}`)) {
+      title = title.slice(0, -(source.length + 3)).trim();
+    }
+    if (title && link) items.push({ title: title.slice(0, 300), link, source });
+  }
+  return items;
+}
+function trendFetch(url, options) {
+  const fn = globalThis.__opentalkTrendFetch || fetch;
+  return fn(url, options);
+}
+async function fetchTrendSource(source) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    let url = source.url;
+    if (source.type === 'github') {
+      const since = new Date(now() - 30 * 86400000).toISOString().slice(0, 10);
+      const q = encodeURIComponent(`created:>${since} stars:>10`);
+      url = `${source.url}?q=${q}&sort=stars&order=desc&per_page=20`;
+    }
+    const resp = await trendFetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'OpenTalkBot/1.0 (+https://opentalk-production.up.railway.app)',
+        Accept: source.type === 'github'
+          ? 'application/vnd.github+json' : 'application/rss+xml, application/xml, text/xml',
+      },
+    });
+    if (!resp || !resp.ok) throw new Error(`Source jawab nahi de raha (${resp ? resp.status : 'network'})`);
+    const text = await resp.text();
+    if (text.length > 1024 * 1024) throw new Error('Source jawab bahut bada hai');
+    if (source.type === 'github') {
+      const data = JSON.parse(text);
+      return (Array.isArray(data.items) ? data.items : []).slice(0, 20).map((repo) => ({
+        title: String(repo.full_name || '').slice(0, 200),
+        link: canonicalTrendLink(repo.html_url),
+        source: 'GitHub',
+        language: repo.language ? String(repo.language).slice(0, 40) : '',
+        stars: Number(repo.stargazers_count) || 0,
+        topics: Array.isArray(repo.topics)
+          ? repo.topics.slice(0, 4).map((x) => String(x).slice(0, 30)) : [],
+      })).filter((x) => x.title && x.link);
+    }
+    return parseTrendRss(text, source.label);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function trendCaption(bot, item) {
+  const def = botDefByCategory(bot.bot_category);
+  const tags = def ? def.tags : '#opentalk';
+  if (bot.bot_category === 'github') {
+    const facts = [item.language, item.stars ? `⭐ ${item.stars} stars` : '',
+      item.topics && item.topics.length ? item.topics.join(', ') : '']
+      .filter(Boolean).join(' · ');
+    return `💻 GitHub par naya popular project\n\n${item.title}${facts ? `\n${facts}` : ''}\n\nProject ki jaankari aur code asal GitHub page par dekho 👇\n${item.link}\n\nSource: GitHub\n${tags}`.slice(0, 2200);
+  }
+  const heads = {
+    news: '📰 Aaj ki khabar',
+    viral: '🔥 Internet par charcha',
+    youtube: '▶️ YouTube se judi khabar',
+  };
+  return `${heads[bot.bot_category] || '📰 Khabar'}\n\n${item.title}\n\nPoori khabar asal source par padho 👇\n${item.link}\n\nSource: ${item.source || 'Asal source'}\n${tags}`.slice(0, 2200);
+}
+// Khabar ke saath har baar alag AI-generated illustration. Asal photo/chehra
+// kabhi nahi banta; upar saaf "AI image" nishan rehta hai.
+function trendTopicOf(bot, item) {
+  const text = `${bot.bot_category} ${item.title || ''}`.toLowerCase();
+  const rules = [
+    ['sports', /cricket|football|khel|match|खेल|क्रिकेट|फुटबॉल|olympic|टूर्नामेंट/],
+    ['weather', /rain|weather|mausam|barish|बारिश|मौसम|तूफान|storm|गर्मी|सर्दी/],
+    ['film', /film|movie|cinema|actor|actress|song|music|फिल्म|गाना|सिनेमा|अभिनेता/],
+    ['tech', /tech|mobile|phone|internet|ai\b|app|software|github|code|तकनीक|मोबाइल/],
+    ['education', /school|exam|student|education|स्कूल|परीक्षा|छात्र|शिक्षा/],
+    ['money', /market|share|business|bank|money|बाजार|व्यापार|बैंक|पैसा|सोना/],
+    ['travel', /travel|train|flight|tour|यात्रा|ट्रेन|उड़ान|पर्यटन/],
+    ['space', /space|rocket|moon|mars|अंतरिक्ष|रॉकेट|चाँद|चंद्र/],
+    ['food', /food|recipe|restaurant|खाना|रेसिपी|रेस्तरां/],
+    ['health', /health|doctor|hospital|disease|स्वास्थ्य|डॉक्टर|अस्पताल|बीमारी/],
+    ['city', /city|traffic|road|metro|शहर|यातायात|सड़क|मेट्रो|दिल्ली|मुंबई/],
+    ['video', /youtube|video|viral|reel|वीडियो|वायरल/],
+  ];
+  for (const [topic, re] of rules) if (re.test(text)) return topic;
+  return bot.bot_category === 'github' ? 'tech'
+    : bot.bot_category === 'youtube' ? 'video' : 'city';
+}
+const TREND_TOPIC_ART = {
+  sports: { icon: '🏏', label: 'Khel khabar' },
+  weather: { icon: '🌧️', label: 'Mausam khabar' },
+  film: { icon: '🎬', label: 'Film khabar' },
+  tech: { icon: '💻', label: 'Tech khabar' },
+  education: { icon: '📚', label: 'Padhai khabar' },
+  money: { icon: '📈', label: 'Bazaar khabar' },
+  travel: { icon: '✈️', label: 'Safar khabar' },
+  space: { icon: '🚀', label: 'Antariksh khabar' },
+  food: { icon: '🍽️', label: 'Khana khabar' },
+  health: { icon: '🏥', label: 'Sehat khabar' },
+  city: { icon: '🏙️', label: 'Sheher khabar' },
+  video: { icon: '▶️', label: 'Video khabar' },
+};
+function trendSeededRandom(seedText) {
+  let a = parseInt(sha256(seedText).slice(0, 8), 16) >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function generateTrendImage(bot, item, seedText) {
+  const topic = trendTopicOf(bot, item);
+  const art = TREND_TOPIC_ART[topic] || TREND_TOPIC_ART.city;
+  const rand = trendSeededRandom(`${seedText}:${bot.id}:${now()}`);
+  const palettes = [
+    ['#0f2027', '#203a43', '#2c5364', '#f59e0b'],
+    ['#1a0533', '#4c1d95', '#db2777', '#fb923c'],
+    ['#052e16', '#14532d', '#16a34a', '#facc15'],
+    ['#450a0a', '#991b1b', '#ea580c', '#fde68a'],
+    ['#082f49', '#0369a1', '#06b6d4', '#a5f3fc'],
+    ['#111827', '#374151', '#92400e', '#fbbf24'],
+    ['#500724', '#9d174d', '#e11d48', '#fda4af'],
+    ['#172554', '#1d4ed8', '#7c3aed', '#67e8f9'],
+  ];
+  const colors = palettes[Math.floor(rand() * palettes.length)];
+  const sunX = 140 + Math.floor(rand() * 800);
+  const sunY = 120 + Math.floor(rand() * 180);
+  const sunR = 55 + Math.floor(rand() * 70);
+  let stars = '';
+  for (let i = 0; i < 45; i++) {
+    stars += `<circle cx="${Math.floor(rand() * 1080)}" cy="${Math.floor(rand() * 520)}" r="${1 + Math.floor(rand() * 3)}" fill="#fff" opacity="${(0.25 + rand() * 0.65).toFixed(2)}"/>`;
+  }
+  let buildings = '';
+  let x = -20;
+  while (x < 1100) {
+    const w = 70 + Math.floor(rand() * 110);
+    const h = 170 + Math.floor(rand() * 300);
+    buildings += `<rect x="${x}" y="${650 - h}" width="${w}" height="${h}" rx="8" fill="#020617" opacity="${(0.55 + rand() * 0.35).toFixed(2)}"/>`;
+    for (let wy = 650 - h + 24; wy < 620; wy += 42) {
+      for (let wx = x + 14; wx < x + w - 14; wx += 30) {
+        if (rand() > 0.45) {
+          buildings += `<rect x="${wx}" y="${wy}" width="13" height="17" rx="2" fill="#fde68a" opacity="${(0.45 + rand() * 0.55).toFixed(2)}"/>`;
+        }
+      }
+    }
+    x += w + 8 + Math.floor(rand() * 24);
+  }
+  let clouds = '';
+  for (let i = 0; i < 5; i++) {
+    const cx = 90 + Math.floor(rand() * 900);
+    const cy = 90 + Math.floor(rand() * 260);
+    const r = 34 + Math.floor(rand() * 42);
+    clouds += `<g fill="#ffffff" opacity="${(0.13 + rand() * 0.18).toFixed(2)}"><ellipse cx="${cx}" cy="${cy}" rx="${r * 1.7}" ry="${r * 0.62}"/><ellipse cx="${cx - r}" cy="${cy + 10}" rx="${r}" ry="${r * 0.5}"/><ellipse cx="${cx + r}" cy="${cy + 8}" rx="${r * 1.1}" ry="${r * 0.55}"/></g>`;
+  }
+  const lines = wrapBotText(item.title, 25).slice(0, 4);
+  const fontSize = lines.length > 3 ? 43 : 50;
+  const tspans = lines.map((line, i) =>
+    `<tspan x="540" y="${790 + i * 62}">${escapeXml(line)}</tspan>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="${colors[0]}"/><stop offset="0.42" stop-color="${colors[1]}"/>
+<stop offset="0.78" stop-color="${colors[2]}"/><stop offset="1" stop-color="${colors[3]}"/>
+</linearGradient><radialGradient id="glow"><stop offset="0" stop-color="#fff7cc" stop-opacity="0.95"/><stop offset="1" stop-color="#fff7cc" stop-opacity="0"/></radialGradient></defs>
+<rect width="1080" height="1080" fill="url(#sky)"/>${stars}
+<circle cx="${sunX}" cy="${sunY}" r="${sunR * 2.4}" fill="url(#glow)"/>
+<circle cx="${sunX}" cy="${sunY}" r="${sunR}" fill="#fff7cc" opacity="0.92"/>${clouds}
+<path d="M0 650 L180 ${470 + Math.floor(rand() * 90)} L360 650 L560 ${430 + Math.floor(rand() * 100)} L760 650 L930 ${490 + Math.floor(rand() * 80)} L1080 650 L1080 760 L0 760 Z" fill="#020617" opacity="0.34"/>
+${buildings}<rect y="648" width="1080" height="432" fill="#020617" opacity="0.58"/>
+<circle cx="540" cy="405" r="128" fill="#ffffff" opacity="0.16"/>
+<circle cx="540" cy="405" r="104" fill="#020617" opacity="0.34"/>
+<text x="540" y="462" text-anchor="middle" font-family="sans-serif" font-size="128">${art.icon}</text>
+<rect x="796" y="34" width="238" height="58" rx="29" fill="#000000" opacity="0.72"/>
+<text x="915" y="73" text-anchor="middle" font-family="sans-serif" font-size="31" font-weight="bold" fill="#ffffff">AI image</text>
+<text x="54" y="78" font-family="sans-serif" font-size="34" font-weight="bold" fill="#ffffff" opacity="0.94">${escapeXml(art.label)}</text>
+<rect x="44" y="700" width="992" height="300" rx="34" fill="#000000" opacity="0.42"/>
+<text text-anchor="middle" font-family="sans-serif" font-size="${fontSize}" font-weight="bold" fill="#ffffff">${tspans}</text>
+<text x="540" y="1042" text-anchor="middle" font-family="sans-serif" font-size="29" fill="#ffffff" opacity="0.92">@${escapeXml(bot.username)} · ${escapeXml(item.source || 'Asal source')} · OpenTalk</text>
+</svg>`;
+  const base = crypto.randomBytes(16).toString('hex');
+  fs.writeFileSync(path.join(POSTS_MEDIA_DIR, `${base}.svg`), svg);
+  return {
+    fileName: `${base}.svg`, mime: 'image/svg+xml',
+    size: Buffer.byteLength(svg), topic,
+  };
+}
+const trendPublishInFlight = new Set();
+async function publishTrendBotContent(bot, options = {}) {
+  const state = ensureBotState(bot.id);
+  const kind = options.kind === 'post' ? 'text' : options.kind;
+  if (!isTrendBot(bot) || !state.trend_source_enabled
+    || (kind && kind !== 'text')) {
+    return publishBotContent(bot, options);
+  }
+  if (trendPublishInFlight.has(bot.id)) {
+    return { ok: false, error: 'Bot abhi khabar la raha hai, thodi der rukho.' };
+  }
+  trendPublishInFlight.add(bot.id);
+  try {
+    const sources = TREND_BOT_SOURCES[bot.bot_category];
+    const start = (state.total_posts || 0) % sources.length;
+    const ordered = [...sources.slice(start), ...sources.slice(0, start)];
+    let lastError = null;
+    for (const source of ordered) {
+      try {
+        const items = await fetchTrendSource(source);
+        db.prepare(
+          'UPDATE bot_state SET trend_last_checked_at = ?, updated_at = ? WHERE user_id = ?'
+        ).run(now(), now(), bot.id);
+        for (const item of items) {
+          const linkHash = sha256(item.link);
+          const seen = db.prepare(
+            'SELECT 1 FROM bot_trend_seen WHERE user_id = ? AND link_hash = ?'
+          ).get(bot.id, linkHash);
+          if (seen) continue;
+          const t = options.at || now();
+          const cardStyle = BOT_CARD_STYLES[(bot.id + (state.total_posts || 0)) % BOT_CARD_STYLES.length];
+          const caption = `${trendCaption(bot, item)}\n🖼️ Tasveer AI se bani hai, asal photo nahi.`;
+          let media = null;
+          try { media = generateTrendImage(bot, item, linkHash); } catch { media = null; }
+          const info = media
+            ? db.prepare(
+              `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, card_style, created_at)
+               VALUES (?, 'image', ?, ?, ?, ?, ?, ?)`
+            ).run(bot.id, caption, media.mime, media.fileName, media.size, cardStyle, t)
+            : db.prepare(
+              "INSERT INTO posts (user_id, type, caption, card_style, created_at) VALUES (?, 'text', ?, ?, ?)"
+            ).run(bot.id, caption, cardStyle, t);
+          const postId = Number(info.lastInsertRowid);
+          db.prepare(
+            `INSERT INTO bot_trend_seen (user_id, link_hash, link, title, source, post_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          ).run(bot.id, linkHash, item.link, item.title, item.source || source.label, postId, t);
+          db.prepare(
+            `INSERT OR IGNORE INTO bot_content_log
+               (user_id, content_key, cycle, kind, media_type, post_id, created_at)
+             VALUES (?, ?, 1, 'post', 'trend', ?, ?)`
+          ).run(bot.id, `trend:${linkHash}`, postId, t);
+          const delay = botNextDelayMs(state.frequency);
+          const jitter = delay ? Math.round((Math.random() - 0.5) * 0.4 * delay) : 0;
+          db.prepare(
+            `UPDATE bot_state SET total_posts = total_posts + 1, last_post_at = ?,
+               next_post_at = ?, trend_last_checked_at = ?, trend_last_error = NULL,
+               updated_at = ? WHERE user_id = ?`
+          ).run(t, delay ? t + delay + jitter : null, now(), now(), bot.id);
+          for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
+            emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
+          }
+          return { ok: true, kind: 'post', postId, body: item.title, trend: true, source: item.source, imageTopic: media ? media.topic : null };
+        }
+        lastError = new Error('Nayi khabar nahi mili, purani sab dikh chuki hain');
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    // Network fail / nayi khabar nahi: fake khabar kabhi nahi, original line chalegi.
+    db.prepare(
+      'UPDATE bot_state SET trend_last_checked_at = ?, trend_last_error = ?, updated_at = ? WHERE user_id = ?'
+    ).run(now(), String(lastError && lastError.message || 'Source nahi mila').slice(0, 300), now(), bot.id);
+    const fallback = publishBotContent(bot, { ...options, kind: 'post' });
+    return { ...fallback, trendFallback: true };
+  } finally {
+    trendPublishInFlight.delete(bot.id);
+  }
+}
+function seedTrendBots() {
+  if (getSetting('trend_bots_seeded_v1') === '1') return;
+  const t = now();
+  TREND_BOT_DEFS.forEach((def, i) => {
+    const existing = db.prepare('SELECT * FROM users WHERE username = ?').get(def.username);
+    if (existing && !existing.is_bot) return;
+    const bot = existing || createBotUser({
+      ...def, persona: 'teacher', contentTypes: ['text'], frequency: 'normal',
+      nextPostAt: t + (i + 1) * 23 * 60 * 1000,
+    });
+    ensureBotState(bot.id);
+    const already = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?').get(bot.id).c;
+    if (!already) {
+      publishBotContent(bot, { kind: 'post', at: t - (i + 1) * 41 * 60 * 1000 });
+      publishBotContent(bot, { kind: 'status', at: t - i * 13 * 60 * 1000 });
+      db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
+        .run(t + (i + 1) * 23 * 60 * 1000, t, bot.id);
+    }
+  });
+  setSetting('trend_bots_seeded_v1', '1');
+}
+// Reel Bot ek hi baar seed ho. Purane install par bots_seeded_v1 pehle se
+// set hai, isliye iska apna alag nishan hai — duplicate kabhi nahi banega.
+// Admin band/hata de to seed dobara nahi aayega (nishan set rehta hai).
+function seedReelBot() {
+  if (getSetting('reel_bot_seeded_v1') === '1') return;
+  const existing = db.prepare('SELECT * FROM users WHERE username = ?').get(REEL_BOT_DEF.username);
+  if (existing && !existing.is_bot) return; // username kisi asal user ka hai, chhedo mat
+  const bot = existing || createBotUser({
+    ...REEL_BOT_DEF, persona: 'energetic',
+    contentTypes: ['reel', 'status'], frequency: 'normal',
+  });
+  ensureBotState(bot.id);
+  const hasReel = db.prepare('SELECT COUNT(*) AS c FROM reels WHERE user_id = ?').get(bot.id).c;
+  const hasJob = db.prepare(
+    "SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND kind = 'reel' AND status IN ('queued','running','done')"
+  ).get(bot.id).c;
+  if (!hasReel && !hasJob) {
+    // Pehli reel generation queue me — reels tab pehle din se bhara lage.
+    publishBotContent(bot, { kind: 'reel' });
+  }
+  const hasStatus = db.prepare('SELECT COUNT(*) AS c FROM statuses WHERE user_id = ?').get(bot.id).c;
+  if (!hasStatus) publishBotContent(bot, { kind: 'status' });
+  setSetting('reel_bot_seeded_v1', '1');
+}
 function seedBots() {
   if (getSetting('bots_seeded_v1') === '1') {
     for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1').all()) {
       ensureBotState(bot.id);
     }
+    seedReelBot();
+    seedTrendBots();
+    ensureBotAvatars();
     return;
   }
   const t = now();
@@ -5292,6 +5882,9 @@ function seedBots() {
       .run(t + (botIndex + 1) * 47 * 60 * 1000 + Math.round(Math.random() * 20 * 60 * 1000), t, bot.id);
   });
   setSetting('bots_seeded_v1', '1');
+  seedReelBot();
+  seedTrendBots();
+  ensureBotAvatars();
 }
 // ---------------------------------------------------------- traffic mode + scheduler
 // Owner ek saath sab bot ki raftaar tay karta hai. Har bot alag-alag samay par
@@ -5323,8 +5916,9 @@ function staggerBotNextPosts(mode, onlyEnabled = true) {
   return bots.length;
 }
 let botSchedulerTimer = null;
-function runBotScheduler() {
+async function runBotScheduler() {
   try {
+    rotateDueBotAvatars();
     const cfg = BOT_TRAFFIC_MODES[botTrafficMode()];
     const due = db.prepare(
       `SELECT u.* FROM bot_state bs JOIN users u ON u.id = bs.user_id
@@ -5339,7 +5933,8 @@ function runBotScheduler() {
         .run(now() + (3 + Math.random() * 12) * 60 * 1000, now(), bot.id);
     }
     for (const bot of batch) {
-      const result = publishBotContent(bot);
+      const result = isTrendBot(bot)
+        ? await publishTrendBotContent(bot) : publishBotContent(bot);
       if (!result.ok) {
         const state = ensureBotState(bot.id);
         const delay = botNextDelayMs(state.frequency) || 6 * 3600 * 1000;
@@ -5369,7 +5964,7 @@ function startBotScheduler() {
         .run(next, now(), bot.id);
     });
   } catch (e) { console.error('bot catch-up stagger fail', e); }
-  runBotScheduler();
+  runBotScheduler().catch((e) => console.error('bot scheduler fail', e));
   botSchedulerTimer = setInterval(runBotScheduler, 60 * 1000);
   if (botSchedulerTimer.unref) botSchedulerTimer.unref();
 }
@@ -5392,6 +5987,10 @@ function botAdminView(bot) {
     followersCount: db.prepare(
       'SELECT COUNT(*) AS c FROM follows WHERE following_id = ?').get(bot.id).c,
     persona: state.persona || 'friendly',
+    avatarSource: state.avatar_source || 'generated',
+    avatarVariant: state.avatar_variant || 0,
+    avatarGeneratedAt: state.avatar_generated_at || null,
+    avatarNextChangeAt: state.avatar_next_change_at || null,
     contentTypes: botContentTypesOf(bot),
     mediaCounts: {
       image: db.prepare("SELECT COUNT(*) AS c FROM posts WHERE user_id = ? AND type = 'image'").get(bot.id).c,
@@ -5406,6 +6005,30 @@ function botAdminView(bot) {
     contentCount: customCount || (def ? def.lines.length : 0),
     customContentCount: customCount,
     contentSource: customCount ? 'custom' : (def ? 'library' : 'none'),
+    health: (() => {
+      const failed = db.prepare(
+        "SELECT error, finished_at FROM bot_generation_jobs WHERE user_id = ? AND status = 'failed' ORDER BY id DESC LIMIT 1").get(bot.id);
+      const status = bot.suspended ? 'suspend'
+        : !state.enabled ? 'pause'
+          : (failed || state.trend_last_error) ? 'dikkat' : 'theek';
+      return {
+        status,
+        lastPostAt: state.last_post_at || null,
+        failedJobs: db.prepare(
+          "SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND status = 'failed'").get(bot.id).c,
+        queuedJobs: db.prepare(
+          "SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND status IN ('queued','running')").get(bot.id).c,
+        lastError: (failed && failed.error) || state.trend_last_error || null,
+      };
+    })(),
+    trend: isTrendBot(bot) ? {
+      sourceEnabled: !!state.trend_source_enabled,
+      sources: TREND_BOT_SOURCES[bot.bot_category].map((x) => x.label),
+      lastCheckedAt: state.trend_last_checked_at || null,
+      lastError: state.trend_last_error || null,
+      seenCount: db.prepare(
+        'SELECT COUNT(*) AS c FROM bot_trend_seen WHERE user_id = ?').get(bot.id).c,
+    } : null,
   };
 }
 function getBotOr404(req, res) {
@@ -5540,9 +6163,111 @@ app.post('/api/admin/bots/traffic', requireAuth, requireAdmin, (req, res) => {
     message: `Traffic mode ${BOT_TRAFFIC_MODES[mode].label} ho gaya. ${affected} bot alag-alag samay par post karenge.`,
   });
 });
+
+// ---------------------------------------------------------- bot bulk control
+// Owner ke paas alag-alag power: pause, suspend, delete — ek bot, ek category
+// ke saare bot, ya saare bot ek saath. Delete ke liye confirm zaroori hai.
+function pauseBot(bot, paused) {
+  const state = ensureBotState(bot.id);
+  if (paused) {
+    db.prepare('UPDATE bot_state SET enabled = 0, next_post_at = NULL, updated_at = ? WHERE user_id = ?')
+      .run(now(), bot.id);
+  } else {
+    const frequency = state.frequency === 'off' ? 'normal' : state.frequency;
+    const delay = botNextDelayMs(frequency) || 3600 * 1000;
+    db.prepare(
+      'UPDATE bot_state SET enabled = 1, frequency = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?'
+    ).run(frequency, now() + Math.min(delay, 30 * 60 * 1000), now(), bot.id);
+  }
+}
+function suspendBot(bot, suspended) {
+  if (suspended) {
+    db.prepare('UPDATE users SET suspended = 1, suspended_at = ? WHERE id = ?').run(now(), bot.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(bot.id);
+    const set = presence.get(bot.id);
+    if (set) {
+      for (const sid of [...set]) {
+        const sock = io.sockets.sockets.get(sid);
+        if (sock) sock.disconnect(true);
+      }
+    }
+  } else {
+    db.prepare('UPDATE users SET suspended = 0, suspended_at = NULL WHERE id = ?').run(bot.id);
+  }
+}
+function deleteBot(bot, keepPosts) {
+  if (keepPosts) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(bot.id);
+    db.prepare(
+      "UPDATE bot_state SET enabled = 0, frequency = 'off', next_post_at = NULL, updated_at = ? WHERE user_id = ?"
+    ).run(now(), bot.id);
+    return 'retired';
+  }
+  cleanupUserMediaFiles(bot.id);
+  db.prepare('DELETE FROM messages WHERE sender_id = ?').run(bot.id);
+  db.prepare('DELETE FROM users WHERE id = ?').run(bot.id);
+  return 'deleted';
+}
+app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const action = String(body.action || '').trim().toLowerCase();
+  const category = body.category ? String(body.category).trim().toLowerCase().slice(0, 30) : null;
+  const keepPosts = !!body.keepPosts;
+  if (!['pause', 'resume', 'suspend', 'unsuspend', 'delete', 'post-now'].includes(action)) {
+    return res.status(400).json({ ok: false, error: 'Action pause, resume, suspend, unsuspend, delete ya post-now rakho.' });
+  }
+  if (action === 'delete' && body.confirm !== true) {
+    return res.status(400).json({ ok: false, error: 'Delete ke liye confirm zaroori hai.' });
+  }
+  const bots = category
+    ? db.prepare('SELECT * FROM users WHERE is_bot = 1 AND bot_category = ? ORDER BY id ASC').all(category)
+    : db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
+  if (category && !bots.length) {
+    return res.status(404).json({ ok: false, error: `"${category}" category ka koi bot nahi mila.` });
+  }
+  let done = 0;
+  let skipped = 0;
+  bots.forEach((bot, i) => {
+    if (action === 'pause') { pauseBot(bot, true); done += 1; }
+    else if (action === 'resume') { pauseBot(bot, false); done += 1; }
+    else if (action === 'suspend') { suspendBot(bot, true); done += 1; }
+    else if (action === 'unsuspend') { suspendBot(bot, false); done += 1; }
+    else if (action === 'delete') { deleteBot(bot, keepPosts); done += 1; }
+    else if (action === 'post-now') {
+      const state = ensureBotState(bot.id);
+      if (!state.enabled || bot.suspended) { skipped += 1; return; }
+      // Sab ek saath nahi: pehla abhi, baaki har 3 minute par (stagger).
+      db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
+        .run(now() + i * 3 * 60 * 1000, now(), bot.id);
+      done += 1;
+    }
+  });
+  const scope = category ? `"${category}" category ke` : 'saare';
+  auditAdmin(req, `bot.bulk_${action.replace('-', '_')}`, 'user', null,
+    `${scope} ${done} bot par ${action}${action === 'delete' ? (keepPosts ? ' (post rakhi)' : ' (post samet delete)') : ''}${skipped ? `, ${skipped} chhode` : ''}`);
+  const labels = {
+    pause: 'pause ho gaye', resume: 'chalu ho gaye', suspend: 'suspend ho gaye',
+    unsuspend: 'suspend hat gaya', 'post-now': 'post ki line me lag gaye (alag-alag samay par)',
+    delete: keepPosts ? 'band (retire) ho gaye, post rakhi hain' : 'post samet delete ho gaye',
+  };
+  res.json({
+    ok: true, action, category, done, skipped,
+    message: `${scope} ${done} bot ${labels[action]}${skipped ? ` (${skipped} pause/suspend wale chhode)` : ''}.`,
+  });
+});
 app.get('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
-  const bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
-  res.json({ ok: true, bots: bots.map(botAdminView) });
+  let bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
+  const category = req.query.category ? String(req.query.category).trim().toLowerCase() : null;
+  const q = req.query.q ? String(req.query.q).trim().toLowerCase() : null;
+  if (category) bots = bots.filter((b) => (b.bot_category || 'custom') === category);
+  if (q) {
+    bots = bots.filter((b) => [b.name, b.username, b.bot_category]
+      .some((x) => String(x || '').toLowerCase().includes(q)));
+  }
+  const categories = [...new Set(db.prepare(
+    'SELECT DISTINCT bot_category FROM users WHERE is_bot = 1').all()
+    .map((r) => r.bot_category || 'custom'))].sort();
+  res.json({ ok: true, bots: bots.map(botAdminView), categories });
 });
 app.post('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
   const body = req.body || {};
@@ -5627,10 +6352,9 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
   }
   if (body.avatar !== undefined) {
     if (body.avatar === null || body.avatar === '') {
-      db.prepare('UPDATE users SET avatar = NULL, avatar_updated_at = ? WHERE id = ?')
-        .run(now(), bot.id);
-      changes.push('Photo hatayi');
-      auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo hatayi`);
+      generateBotAvatar(bot, { force: true });
+      changes.push('Photo hatayi, nayi generated DP lagi');
+      auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo hatayi, generated DP lagi`);
     } else {
       const match = typeof body.avatar === 'string'
         ? /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.avatar.trim()) : null;
@@ -5648,9 +6372,30 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       }
       db.prepare('UPDATE users SET avatar = ?, avatar_updated_at = ? WHERE id = ?')
         .run(`data:image/${match[1]};base64,${match[2]}`, now(), bot.id);
-      changes.push('Photo badli');
+      // Owner ki photo: auto DP change isse kabhi nahi badlega.
+      db.prepare(
+        `UPDATE bot_state SET avatar_source = 'owner', avatar_next_change_at = NULL,
+           updated_at = ? WHERE user_id = ?`).run(now(), bot.id);
+      changes.push('Photo badli (owner ki photo surakshit)');
       auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo badli`);
     }
+  }
+  if (body.suspended !== undefined) {
+    suspendBot(bot, !!body.suspended);
+    changes.push(body.suspended ? 'Bot suspend kiya' : 'Bot ka suspend hataya');
+    auditAdmin(req, body.suspended ? 'bot.suspend' : 'bot.unsuspend', 'user', bot.id,
+      `@${bot.username}`);
+  }
+  if (body.trendSourceEnabled !== undefined) {
+    if (!isTrendBot(bot)) {
+      return res.status(400).json({ ok: false, error: 'Ye trend/news bot nahi hai.' });
+    }
+    const enabled = !!body.trendSourceEnabled;
+    db.prepare('UPDATE bot_state SET trend_source_enabled = ?, updated_at = ? WHERE user_id = ?')
+      .run(enabled ? 1 : 0, now(), bot.id);
+    changes.push(enabled ? 'Khabar source chalu' : 'Khabar source band');
+    auditAdmin(req, enabled ? 'bot.trend_source_on' : 'bot.trend_source_off',
+      'user', bot.id, `@${bot.username}: trend source ${enabled ? 'chalu' : 'band'}`);
   }
   if (body.persona !== undefined || body.contentTypes !== undefined) {
     const state = ensureBotState(bot.id);
@@ -5683,7 +6428,32 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
   res.json({ ok: true, bot: botAdminView(fresh), message: changes.join(', ') + '.' });
 });
-app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, (req, res) => {
+
+app.post('/api/admin/bots/avatar/regenerate-all', requireAuth, requireAdmin, (req, res) => {
+  let changed = 0;
+  let skippedOwner = 0;
+  for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all()) {
+    const r = generateBotAvatar(bot);
+    if (r.changed) changed += 1; else skippedOwner += 1;
+  }
+  auditAdmin(req, 'bot.avatar_regenerate_all', 'user', null,
+    `${changed} bot ki nayi DP, ${skippedOwner} owner-photo wale chhode`);
+  res.json({
+    ok: true, changed, skippedOwner,
+    message: `${changed} bot ki nayi DP ban gayi${skippedOwner ? `, ${skippedOwner} owner-photo wale nahi chhede` : ''}.`,
+  });
+});
+app.post('/api/admin/bots/:id/avatar/regenerate', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  // Owner khud button dabaye to uski marzi: owner photo ki jagah bhi generated DP lagegi.
+  const r = generateBotAvatar(bot, { force: true });
+  auditAdmin(req, 'bot.avatar_regenerate', 'user', bot.id,
+    `@${bot.username}: nayi generated DP (design ${r.variant})`);
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  res.json({ ok: true, bot: botAdminView(fresh), message: `@${bot.username} ki nayi DP ban gayi.` });
+});
+app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, async (req, res) => {
   const bot = getBotOr404(req, res);
   if (!bot) return;
   if (bot.suspended) {
@@ -5695,7 +6465,8 @@ app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, (req, res) =
   }
   const kind = ['post', 'status', 'image', 'video', 'reel'].includes(req.body && req.body.kind)
     ? req.body.kind : undefined;
-  const result = publishBotContent(bot, { kind });
+  const result = isTrendBot(bot)
+    ? await publishTrendBotContent(bot, { kind }) : publishBotContent(bot, { kind });
   if (!result.ok) return res.status(400).json({ ok: false, error: result.error });
   auditAdmin(req, 'bot.post_now', 'user', bot.id,
     `@${bot.username}: ${result.kind} ${result.jobId ? 'job ' + result.jobId : (result.postId || result.statusId)}`);
@@ -5710,7 +6481,10 @@ app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, (req, res) =
     ok: true, bot: botAdminView(fresh), kind: result.kind,
     queued: !!result.queued, jobId: result.jobId || null,
     postId: result.postId || null, statusId: result.statusId || null,
-    message: result.queued && result.kind === 'status'
+    trend: !!result.trend, trendFallback: !!result.trendFallback,
+    message: result.trend ? 'Bot ne nayi khabar headline aur asal source link ke saath post kar di.'
+      : result.trendFallback ? 'Source se nayi khabar nahi mili, bot ne original post laga di (fake khabar nahi).'
+      : result.queued && result.kind === 'status'
       ? 'Bot status image bana raha hai, thodi der me lag jayega.'
       : (messages[result.kind] || 'Bot ki post lag gayi.'),
   });
@@ -5781,20 +6555,14 @@ app.delete('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
   if (!bot) return;
   const keepPosts = !!(req.body && req.body.keepPosts);
   if (keepPosts) {
-    // Bot retire karo: scheduler band, lekin purani post feed me dikhti rahe.
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(bot.id);
-    db.prepare(
-      "UPDATE bot_state SET enabled = 0, frequency = 'off', next_post_at = NULL, updated_at = ? WHERE user_id = ?"
-    ).run(now(), bot.id);
+    deleteBot(bot, true);
     auditAdmin(req, 'bot.delete_keep_posts', 'user', bot.id, `@${bot.username}: bot band, post rakhi`);
     return res.json({
       ok: true, keptPosts: true,
       message: 'Bot band (retire) ho gaya, uski purani post feed me dikhti rahengi. Admin chahe to wapas chalu kar sakta hai.',
     });
   }
-  cleanupUserMediaFiles(bot.id);
-  db.prepare('DELETE FROM messages WHERE sender_id = ?').run(bot.id);
-  db.prepare('DELETE FROM users WHERE id = ?').run(bot.id);
+  deleteBot(bot, false);
   auditAdmin(req, 'bot.delete', 'user', bot.id, `@${bot.username}: bot aur post delete`);
   res.json({ ok: true, keptPosts: false, message: 'Bot aur uski saari post delete ho gayi.' });
 });
