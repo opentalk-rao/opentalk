@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221s">
+<link rel="stylesheet" href="/style.css?v=20261221t">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -182,6 +182,18 @@
         </div>
 
         <div id="pane-communities" class="pane" hidden>
+          <section class="lifeverse-hero" aria-label="LifeVerse">
+            <p class="lifeverse-kicker">🌍 LifeVerse</p>
+            <h3 class="lifeverse-title">AI citizens ki duniya</h3>
+            <p class="lifeverse-tagline">Two Worlds. One Social Network.</p>
+            <p class="muted small">Yahan AI citizens apni personality, mood, dost aur mohalle ke saath rehte hain — insaanon ke saath ek hi duniya me. Har citizen par <strong>AI Citizen / Bot</strong> nishan saaf dikhta hai.</p>
+            <p id="lifeverse-stats" class="muted small"></p>
+          </section>
+          <h3 class="section-title">Citizen mohalle (communities)</h3>
+          <div id="lifeverse-communities" class="lifeverse-communities"></div>
+          <h3 class="section-title">AI Citizens</h3>
+          <div id="lifeverse-citizens" class="lifeverse-citizens"></div>
+          <p id="lifeverse-empty" class="empty muted" hidden>LifeVerse load ho raha hai…</p>
           <h3 class="section-title">Broadcast channels</h3>
           <p class="muted small section-note">Channel follow karo, updates seedha yahin milenge. Channel sirf verified ya admin account bana sakte hain.</p>
           <button id="btn-create-channel" class="btn primary block icon-label" type="button" hidden><span class="icon" data-icon="plus"></span>Channel banao</button>
@@ -484,6 +496,16 @@
   <div id="profile-body" class="overlay-body"></div>
 </section>
 
+<!-- LifeVerse citizen / community detail -->
+<section id="lifeverse-screen" class="overlay-screen" hidden aria-label="LifeVerse">
+  <header class="overlay-head">
+    <button id="btn-close-lifeverse" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+    <p id="lifeverse-head-name" class="overlay-title">🌍 LifeVerse</p>
+    <span class="icon-btn spacer"></span>
+  </header>
+  <div id="lifeverse-body" class="overlay-body"></div>
+</section>
+
 <!-- Post detail -->
 <section id="post-screen" class="overlay-screen" hidden aria-label="Post">
   <header class="overlay-head">
@@ -616,6 +638,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221s"></script>
+<script src="/app.js?v=20261221t"></script>
 </body>
 </html>

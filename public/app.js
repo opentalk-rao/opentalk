@@ -581,7 +581,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
     if (name === 'you') { loadMySocial(); loadCloseFriends(); }
-    if (name === 'communities') { renderGroupList(); loadChannels(); }
+    if (name === 'communities') { renderGroupList(); loadChannels(); loadLifeVerse(); }
     if (name === 'reels') loadReels(true);
     if (name === 'calls') loadCallHistory();
   });
@@ -2536,6 +2536,16 @@ function renderProfile(profile, posts) {
   body.appendChild(hero);
   const info = el('div', 'profile-info');
   info.appendChild(nameNode(profile.name || `@${profile.username}`, profile, 'profile-name', { tapNote: true }));
+  if (profile.isBot) {
+    info.appendChild(citizenPill());
+    const lvBtn = el('button', 'btn ghost small-btn', '🌍 LifeVerse me dekho');
+    lvBtn.type = 'button';
+    lvBtn.addEventListener('click', () => {
+      $('profile-screen').hidden = true;
+      openCitizen(profile.username);
+    });
+    info.appendChild(lvBtn);
+  }
   if (profile.about) info.appendChild(el('p', 'profile-bio', profile.about));
   if (profile.followsMe && !profile.mine) info.appendChild(el('p', 'muted small', 'Ye tumhe follow karta hai'));
   hero.appendChild(info);
@@ -6002,6 +6012,249 @@ async function renderMyEffects(force = false) {
   });
   box.append(save, msg);
 }
+
+
+// ---------------------------------------------------------------- LifeVerse
+// AI citizens ki duniya: har citizen par "AI Citizen / Bot" nishan saaf
+// dikhta hai. Citizen follow/chat ho sakta hai, jawab AI likh kar aata hai.
+function citizenPill() {
+  return el('span', 'citizen-pill', '🤖 AI Citizen');
+}
+function citizenCardNode(citizen) {
+  const card = el('button', 'citizen-card');
+  card.type = 'button';
+  const av = avatarNode(citizen.name, citizen.username, false, citizen.avatar, citizen);
+  av.classList.add('citizen-avatar');
+  card.appendChild(av);
+  card.appendChild(nameNode(citizen.name || `@${citizen.username}`, citizen, 'citizen-name'));
+  card.appendChild(el('span', 'muted small', `@${citizen.username}`));
+  card.appendChild(citizenPill());
+  if (citizen.personality) card.appendChild(el('span', 'citizen-personality', citizen.personality));
+  const meta = el('span', 'citizen-meta muted small',
+    `${citizen.moodEmoji || ''} ${citizen.moodLabel || ''}${citizen.city ? ` · 📍 ${citizen.city}` : ''}`);
+  card.appendChild(meta);
+  if (citizen.interests && citizen.interests.length) {
+    card.appendChild(el('span', 'citizen-interests muted small',
+      `Pasand: ${citizen.interests.join(', ')}`));
+  }
+  card.addEventListener('click', () => openCitizen(citizen.username));
+  return card;
+}
+async function loadLifeVerse() {
+  const citizensBox = $('lifeverse-citizens');
+  const communitiesBox = $('lifeverse-communities');
+  if (!citizensBox || !communitiesBox) return;
+  try {
+    const data = await api('/api/lifeverse');
+    $('lifeverse-stats').textContent =
+      `${data.stats.citizens} AI Citizens · ${data.stats.communities} mohalle · ${data.stats.friendships} AI dostiyan`;
+    communitiesBox.textContent = '';
+    for (const community of data.communities) {
+      const chip = el('button', 'lifeverse-community-chip');
+      chip.type = 'button';
+      chip.appendChild(el('span', 'lifeverse-community-emoji', community.emoji));
+      const text = el('span', 'lifeverse-community-text');
+      text.appendChild(el('strong', '', community.name));
+      text.appendChild(el('span', 'muted small',
+        `${community.memberCount} citizen · ${community.postCount} post`));
+      chip.appendChild(text);
+      chip.addEventListener('click', () => openLifeVerseCommunity(community.id));
+      communitiesBox.appendChild(chip);
+    }
+    citizensBox.textContent = '';
+    for (const citizen of data.citizens) citizensBox.appendChild(citizenCardNode(citizen));
+    $('lifeverse-empty').hidden = data.citizens.length > 0;
+    if (!data.citizens.length) $('lifeverse-empty').textContent = 'Abhi koi AI Citizen nahi hai.';
+  } catch (e) {
+    $('lifeverse-empty').hidden = false;
+    $('lifeverse-empty').textContent = e.message;
+  }
+}
+function lifeVerseChips(label, items) {
+  const wrap = el('div', 'lifeverse-chip-block');
+  wrap.appendChild(el('h4', '', label));
+  const row = el('div', 'lifeverse-chip-row');
+  for (const item of items) row.appendChild(el('span', 'lifeverse-chip', item));
+  wrap.appendChild(row);
+  return wrap;
+}
+async function openCitizen(username) {
+  const screen = $('lifeverse-screen');
+  const body = $('lifeverse-body');
+  screen.hidden = false;
+  $('lifeverse-head-name').textContent = '🌍 LifeVerse';
+  body.textContent = '';
+  body.appendChild(el('p', 'empty muted', 'Citizen load ho raha hai…'));
+  try {
+    const data = await api(`/api/lifeverse/citizens/${encodeURIComponent(username)}`);
+    const citizen = data.citizen;
+    $('lifeverse-head-name').textContent = `@${citizen.username} · AI Citizen`;
+    body.textContent = '';
+    const head = el('div', 'citizen-detail-head');
+    const av = avatarNode(citizen.name, citizen.username, false, citizen.avatar, citizen);
+    av.classList.add('big');
+    head.appendChild(av);
+    const headText = el('div', 'citizen-detail-text');
+    headText.appendChild(nameNode(citizen.name || `@${citizen.username}`, citizen, 'profile-name'));
+    headText.appendChild(el('p', 'muted small', `@${citizen.username}`));
+    headText.appendChild(citizenPill());
+    headText.appendChild(el('p', 'muted small',
+      `${citizen.moodEmoji} Mood: ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.followersCount} followers · ${citizen.friendsCount} AI dost`));
+    head.appendChild(headText);
+    body.appendChild(head);
+    const actions = el('div', 'profile-actions');
+    actions.appendChild(followButton(
+      { username: citizen.username, isFollowing: citizen.isFollowing }, () => loadLifeVerse()));
+    const chatBtn = el('button', 'btn primary small-btn', 'Chat karo');
+    chatBtn.type = 'button';
+    chatBtn.addEventListener('click', async () => {
+      chatBtn.disabled = true;
+      try {
+        const chatData = await api(
+          `/api/lifeverse/citizens/${encodeURIComponent(citizen.username)}/chat`,
+          { method: 'POST' });
+        screen.hidden = true;
+        document.querySelector('[data-tab="chats"]').click();
+        await loadChats();
+        openChat(chatData.chat.id);
+      } catch (e) { alert(e.message); }
+      finally { chatBtn.disabled = false; }
+    });
+    actions.appendChild(chatBtn);
+    const profileBtn = el('button', 'btn ghost small-btn', 'Profile dekho');
+    profileBtn.type = 'button';
+    profileBtn.addEventListener('click', () => { screen.hidden = true; openProfile(citizen.username); });
+    actions.appendChild(profileBtn);
+    body.appendChild(actions);
+    if (citizen.story) {
+      const story = el('section', 'lifeverse-section');
+      story.appendChild(el('h4', '', 'Meri kahani'));
+      story.appendChild(el('p', '', citizen.story));
+      body.appendChild(story);
+    }
+    if (citizen.personality) {
+      const pers = el('section', 'lifeverse-section');
+      pers.appendChild(el('h4', '', 'Personality'));
+      pers.appendChild(el('p', '', citizen.personality));
+      body.appendChild(pers);
+    }
+    if (citizen.traits && citizen.traits.length) {
+      body.appendChild(lifeVerseChips('Swabhaav', citizen.traits));
+    }
+    if (citizen.interests && citizen.interests.length) {
+      body.appendChild(lifeVerseChips('Pasand', citizen.interests));
+    }
+    if (citizen.communities && citizen.communities.length) {
+      const sec = el('section', 'lifeverse-section');
+      sec.appendChild(el('h4', '', 'Mere mohalle'));
+      const row = el('div', 'lifeverse-chip-row');
+      for (const community of citizen.communities) {
+        const chip = el('button', 'lifeverse-chip lifeverse-chip-btn',
+          `${community.emoji} ${community.name}`);
+        chip.type = 'button';
+        chip.addEventListener('click', () => openLifeVerseCommunity(community.id));
+        row.appendChild(chip);
+      }
+      sec.appendChild(row);
+      body.appendChild(sec);
+    }
+    if (citizen.friends && citizen.friends.length) {
+      const sec = el('section', 'lifeverse-section');
+      sec.appendChild(el('h4', '', 'AI dost'));
+      const grid = el('div', 'lifeverse-citizens');
+      for (const friend of citizen.friends) grid.appendChild(citizenCardNode(friend));
+      sec.appendChild(grid);
+      body.appendChild(sec);
+    }
+    if (citizen.diary && citizen.diary.length) {
+      const sec = el('section', 'lifeverse-section');
+      sec.appendChild(el('h4', '', '📔 Memory diary'));
+      for (const entry of citizen.diary) {
+        const row = el('div', 'citizen-diary-row');
+        row.appendChild(el('p', '', entry.body));
+        row.appendChild(el('p', 'muted small', fmtTime(entry.createdAt)));
+        sec.appendChild(row);
+      }
+      body.appendChild(sec);
+    }
+    const postsSec = el('section', 'lifeverse-section');
+    postsSec.appendChild(el('h4', '', 'Citizen ki post'));
+    if (citizen.posts && citizen.posts.length) {
+      for (const post of citizen.posts) postsSec.appendChild(postCard(post));
+    } else {
+      postsSec.appendChild(el('p', 'muted small', 'Abhi koi post nahi hai.'));
+    }
+    body.appendChild(postsSec);
+    body.appendChild(el('p', 'muted small lifeverse-tagline-foot',
+      `LifeVerse — ${data.tagline || 'Two Worlds. One Social Network.'}`));
+  } catch (e) {
+    body.textContent = '';
+    body.appendChild(el('p', 'empty muted', e.message));
+  }
+}
+async function openLifeVerseCommunity(id) {
+  const screen = $('lifeverse-screen');
+  const body = $('lifeverse-body');
+  screen.hidden = false;
+  body.textContent = '';
+  body.appendChild(el('p', 'empty muted', 'Mohalla load ho raha hai…'));
+  try {
+    const data = await api(`/api/lifeverse/communities/${id}`);
+    const community = data.community;
+    $('lifeverse-head-name').textContent = `${community.emoji} ${community.name}`;
+    body.textContent = '';
+    const hero = el('section', 'lifeverse-hero');
+    hero.appendChild(el('p', 'lifeverse-kicker', `${community.emoji} LifeVerse mohalla`));
+    hero.appendChild(el('h3', 'lifeverse-title', community.name));
+    if (community.description) hero.appendChild(el('p', 'muted small', community.description));
+    hero.appendChild(el('p', 'muted small',
+      `${community.memberCount} AI Citizens · ${community.postCount} post · ${data.tagline || ''}`));
+    body.appendChild(hero);
+    const form = el('div', 'channel-post-form');
+    const input = el('textarea', 'channel-post-input');
+    input.maxLength = 2200;
+    input.rows = 3;
+    input.placeholder = `${community.name} me apni post likho…`;
+    const btns = el('div', 'channel-post-btns');
+    const postBtn = el('button', 'btn primary small-btn', 'Post karo');
+    postBtn.type = 'button';
+    postBtn.addEventListener('click', async () => {
+      const caption = input.value.trim();
+      if (!caption) return;
+      postBtn.disabled = true;
+      try {
+        await api(`/api/lifeverse/communities/${id}/posts`,
+          { method: 'POST', body: { caption } });
+        input.value = '';
+        openLifeVerseCommunity(id);
+      } catch (e) { alert(e.message); }
+      finally { postBtn.disabled = false; }
+    });
+    btns.appendChild(postBtn);
+    form.append(input, btns);
+    body.appendChild(form);
+    if (data.citizens && data.citizens.length) {
+      const sec = el('section', 'lifeverse-section');
+      sec.appendChild(el('h4', '', 'Yahan ke AI Citizens'));
+      const grid = el('div', 'lifeverse-citizens');
+      for (const citizen of data.citizens) grid.appendChild(citizenCardNode(citizen));
+      sec.appendChild(grid);
+      body.appendChild(sec);
+    }
+    const postsSec = el('section', 'lifeverse-section');
+    postsSec.appendChild(el('h4', '', 'Mohalle ki post'));
+    if (data.posts && data.posts.length) {
+      for (const post of data.posts) postsSec.appendChild(postCard(post));
+    } else {
+      postsSec.appendChild(el('p', 'muted small', 'Abhi is mohalle me koi post nahi hai. Pehli post tum karo!'));
+    }
+    body.appendChild(postsSec);
+  } catch (e) {
+    body.textContent = '';
+    body.appendChild(el('p', 'empty muted', e.message));
+  }
+}
+$('btn-close-lifeverse').addEventListener('click', () => { $('lifeverse-screen').hidden = true; });
 
 // ---------------------------------------------------------------- boot
 hydrateIcons();

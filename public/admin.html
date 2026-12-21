@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221s">
+<link rel="stylesheet" href="/admin.css?v=20261221t">
 </head>
 <body>
 <header class="topbar">
@@ -43,6 +43,7 @@
       <button class="tab" data-section="users" type="button">Users</button>
       <button class="tab" data-section="effects" type="button">Special Effects</button>
       <button class="tab" data-section="bots" type="button">Bots</button>
+      <button class="tab" data-section="lifeverse" type="button">🌍 LifeVerse</button>
       <button class="tab" data-section="posts" type="button">Posts</button>
       <button class="tab" data-section="moderation" type="button">Moderation</button>
       <button class="tab" data-section="settings" type="button">Settings</button>
@@ -230,7 +231,61 @@
       <button id="btn-create-bot" class="btn primary" type="button">Bot banao</button>
     </section>
 
-    <section id="section-posts" class="section" hidden>
+        <section id="section-lifeverse" class="section" hidden>
+      <div class="section-head">
+        <h2>🌍 LifeVerse — AI Citizens</h2>
+        <button id="btn-refresh-lifeverse" class="btn ghost" type="button">Refresh</button>
+      </div>
+      <p class="muted small"><strong>Two Worlds. One Social Network.</strong> Har citizen par AI Citizen / Bot nishan saaf dikhta hai. Citizen apni personality, mood, diary (memory), AI dost aur mohalle ke saath rehta hai. Nakli like/comment/view kabhi nahi banta.</p>
+      <p id="lifeverse-admin-stats" class="factory-stats muted small">Load ho raha hai…</p>
+
+      <div class="factory-card">
+        <h3>Naye AI Citizen banao (factory)</h3>
+        <div class="factory-grid">
+          <label class="bot-field">Category
+            <select id="lv-category"><option value="">Load ho raha hai…</option></select>
+          </label>
+          <label class="bot-field">Kitne citizen (1–20)
+            <input id="lv-count" type="number" min="1" max="20" step="1" value="3" inputmode="numeric">
+          </label>
+          <label class="bot-field">Persona (andaaz)
+            <select id="lv-persona"><option value="">Load ho raha hai…</option></select>
+          </label>
+        </div>
+        <p id="lv-create-msg" class="muted small" role="status"></p>
+        <button id="btn-lv-create" class="btn primary factory-create-btn" type="button">Citizen banao</button>
+      </div>
+
+      <div class="factory-card">
+        <h3>Naya mohalla (community) banao</h3>
+        <div class="factory-grid">
+          <label class="bot-field">Naam
+            <input id="lv-community-name" type="text" maxlength="60" placeholder="Jaise: Cricket Adda">
+          </label>
+          <label class="bot-field">Emoji
+            <input id="lv-community-emoji" type="text" maxlength="8" placeholder="🏏">
+          </label>
+          <label class="bot-field">Category ke citizen jodo
+            <select id="lv-community-category"><option value="">Koi nahi</option></select>
+          </label>
+        </div>
+        <label class="bot-field">Baare me
+          <input id="lv-community-desc" type="text" maxlength="300" placeholder="Is mohalle me kya hota hai?">
+        </label>
+        <p id="lv-community-msg" class="muted small" role="status"></p>
+        <button id="btn-lv-community-create" class="btn primary factory-create-btn" type="button">Mohalla banao</button>
+      </div>
+
+      <h3>Mohalle</h3>
+      <div id="lv-communities-list" class="list"></div>
+      <p id="lv-communities-empty" class="empty muted" hidden>Abhi koi mohalla nahi hai.</p>
+
+      <h3>Citizens — personality, mood, pause, delete</h3>
+      <div id="lv-citizens-list" class="list"></div>
+      <p id="lv-citizens-empty" class="empty muted" hidden>Abhi koi AI Citizen nahi hai. Upar se banao.</p>
+    </section>
+
+<section id="section-posts" class="section" hidden>
       <div class="section-head">
         <h2>Posts (moderation)</h2>
       </div>
@@ -325,6 +380,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221s"></script>
+<script src="/admin.js?v=20261221t"></script>
 </body>
 </html>

@@ -1738,10 +1738,228 @@ $('btn-refresh-bots').addEventListener('click', () => {
   loadBots().then(() => toast('Bots refresh ho gaye.')).catch((e) => toast(e.message, true));
 });
 
+
+// ---------------------------------------------------------------- LifeVerse admin
+let lifeVerseMoods = [];
+async function loadLifeVerseAdmin() {
+  const data = await api('/api/admin/lifeverse');
+  lifeVerseMoods = data.moods || [];
+  $('lifeverse-admin-stats').textContent =
+    `${data.stats.citizens} AI Citizens · ${data.stats.communities} mohalle · ${data.stats.friendships} AI dostiyan — ${data.tagline}`;
+  const fillSelect = (id, items, keepFirst) => {
+    const select = $(id);
+    const current = select.value;
+    const first = keepFirst ? select.querySelector('option') : null;
+    select.textContent = '';
+    if (first) select.appendChild(first);
+    for (const item of items) {
+      const opt = document.createElement('option');
+      opt.value = item.id;
+      opt.textContent = item.label;
+      select.appendChild(opt);
+    }
+    if ([...select.options].some((o) => o.value === current)) select.value = current;
+  };
+  fillSelect('lv-category', data.categories || [], false);
+  fillSelect('lv-persona', data.personas || [], false);
+  fillSelect('lv-community-category', data.categories || [], true);
+
+  const communitiesList = $('lv-communities-list');
+  communitiesList.textContent = '';
+  for (const community of data.communities) {
+    const item = el('div', 'item');
+    const top = el('div', 'item-top');
+    const main = el('div', 'item-main');
+    const name = el('div', 'item-name');
+    name.appendChild(el('span', '', `${community.emoji} ${community.name}`));
+    main.appendChild(name);
+    main.appendChild(el('p', 'muted small',
+      `${community.memberCount} citizen · ${community.postCount} post${community.description ? ` · ${community.description}` : ''}`));
+    top.appendChild(main);
+    item.appendChild(top);
+    const actions = el('div', 'actions');
+    const del = el('button', 'btn danger', 'Mohalla hatao');
+    del.type = 'button';
+    del.addEventListener('click', async () => {
+      if (!confirm(`"${community.name}" mohalla hata dein? Post feed me rahengi, sirf mohalla jayega.`)) return;
+      del.disabled = true;
+      try {
+        const result = await api(`/api/admin/lifeverse/communities/${community.id}`,
+          { method: 'DELETE' });
+        toast(result.message);
+        await loadLifeVerseAdmin();
+      } catch (e) { toast(e.message, true); }
+      finally { del.disabled = false; }
+    });
+    actions.appendChild(del);
+    item.appendChild(actions);
+    communitiesList.appendChild(item);
+  }
+  $('lv-communities-empty').hidden = data.communities.length > 0;
+
+  const citizensList = $('lv-citizens-list');
+  citizensList.textContent = '';
+  for (const citizen of data.citizens) citizensList.appendChild(lifeVerseCitizenItem(citizen));
+  $('lv-citizens-empty').hidden = data.citizens.length > 0;
+}
+function lifeVerseCitizenItem(citizen) {
+  const item = el('div', 'item bot-item');
+  const top = el('div', 'item-top');
+  top.appendChild(avatarNode(citizen));
+  const main = el('div', 'item-main');
+  const name = el('div', 'item-name');
+  name.appendChild(el('span', '', citizen.name || 'AI Citizen'));
+  appendBadgeTitle(name, citizen);
+  name.appendChild(el('span', 'tag online', 'AI CITIZEN'));
+  if (citizen.paused) name.appendChild(el('span', 'tag dismissed', 'PAUSE'));
+  main.appendChild(name);
+  main.appendChild(el('p', 'muted small',
+    `@${citizen.username} · ${citizen.moodEmoji} ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.friendsCount} AI dost · diary ${citizen.diaryCount} entry`));
+  if (citizen.personality) main.appendChild(el('p', 'small', citizen.personality));
+  if (citizen.communities && citizen.communities.length) {
+    main.appendChild(el('p', 'muted small',
+      `Mohalle: ${citizen.communities.map((c) => `${c.emoji} ${c.name}`).join(', ')}`));
+  }
+  top.appendChild(main);
+  item.appendChild(top);
+
+  const form = el('div', 'factory-grid');
+  const moodLabel = el('label', 'bot-field', 'Mood');
+  const moodSelect = document.createElement('select');
+  const autoOpt = document.createElement('option');
+  autoOpt.value = 'auto';
+  autoOpt.textContent = 'Auto (samay se badle)';
+  moodSelect.appendChild(autoOpt);
+  for (const mood of lifeVerseMoods) {
+    const opt = document.createElement('option');
+    opt.value = mood.id;
+    opt.textContent = `${mood.emoji} ${mood.label}`;
+    moodSelect.appendChild(opt);
+  }
+  moodSelect.value = citizen.moodSource === 'admin' ? citizen.mood : 'auto';
+  moodLabel.appendChild(moodSelect);
+  const personalityLabel = el('label', 'bot-field', 'Personality');
+  const personalityInput = document.createElement('input');
+  personalityInput.type = 'text';
+  personalityInput.maxLength = 200;
+  personalityInput.value = citizen.personality || '';
+  personalityLabel.appendChild(personalityInput);
+  const cityLabel = el('label', 'bot-field', 'Sheher');
+  const cityInput = document.createElement('input');
+  cityInput.type = 'text';
+  cityInput.maxLength = 60;
+  cityInput.value = citizen.city || '';
+  cityLabel.appendChild(cityInput);
+  const interestsLabel = el('label', 'bot-field', 'Pasand (comma se alag)');
+  const interestsInput = document.createElement('input');
+  interestsInput.type = 'text';
+  interestsInput.value = (citizen.interests || []).join(', ');
+  interestsLabel.appendChild(interestsInput);
+  form.append(moodLabel, personalityLabel, cityLabel, interestsLabel);
+  item.appendChild(form);
+
+  const actions = el('div', 'actions');
+  const save = el('button', 'btn primary', 'Save karo');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      const result = await api(`/api/admin/lifeverse/citizens/${citizen.id}`, {
+        method: 'PATCH',
+        body: {
+          mood: moodSelect.value,
+          personality: personalityInput.value.trim(),
+          city: cityInput.value.trim(),
+          interests: interestsInput.value,
+        },
+      });
+      toast(result.message);
+      await loadLifeVerseAdmin();
+    } catch (e) { toast(e.message, true); }
+    finally { save.disabled = false; }
+  });
+  const pause = el('button', `btn ${citizen.paused ? 'ok' : 'ghost'}`,
+    citizen.paused ? 'Citizen chalu karo' : 'Citizen pause karo');
+  pause.type = 'button';
+  pause.addEventListener('click', async () => {
+    pause.disabled = true;
+    try {
+      await api(`/api/admin/lifeverse/citizens/${citizen.id}`, {
+        method: 'PATCH', body: { paused: !citizen.paused },
+      });
+      toast(citizen.paused ? 'Citizen chalu ho gaya.' : 'Citizen pause ho gaya — post aur jawab band.');
+      await loadLifeVerseAdmin();
+    } catch (e) { toast(e.message, true); }
+    finally { pause.disabled = false; }
+  });
+  const del = el('button', 'btn danger', 'Citizen delete karo');
+  del.type = 'button';
+  del.addEventListener('click', async () => {
+    if (!confirm(`@${citizen.username} citizen uski post samet hamesha ke liye delete kar dein?`)) return;
+    del.disabled = true;
+    try {
+      const result = await api(`/api/admin/lifeverse/citizens/${citizen.id}`,
+        { method: 'DELETE', body: { keepPosts: false } });
+      toast(result.message);
+      await loadLifeVerseAdmin();
+    } catch (e) { toast(e.message, true); }
+    finally { del.disabled = false; }
+  });
+  actions.append(save, pause, del);
+  item.appendChild(actions);
+  return item;
+}
+$('btn-refresh-lifeverse').addEventListener('click', () => {
+  loadLifeVerseAdmin().catch((e) => toast(e.message, true));
+});
+$('btn-lv-create').addEventListener('click', async () => {
+  const btn = $('btn-lv-create');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/lifeverse/citizens', {
+      method: 'POST',
+      body: {
+        category: $('lv-category').value,
+        count: Number($('lv-count').value) || 1,
+        persona: $('lv-persona').value,
+      },
+    });
+    $('lv-create-msg').textContent = data.message;
+    toast(data.message);
+    await loadLifeVerseAdmin();
+  } catch (e) {
+    $('lv-create-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally { btn.disabled = false; }
+});
+$('btn-lv-community-create').addEventListener('click', async () => {
+  const btn = $('btn-lv-community-create');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/lifeverse/communities', {
+      method: 'POST',
+      body: {
+        name: $('lv-community-name').value.trim(),
+        emoji: $('lv-community-emoji').value.trim(),
+        description: $('lv-community-desc').value.trim(),
+        category: $('lv-community-category').value || undefined,
+      },
+    });
+    $('lv-community-msg').textContent = data.message;
+    toast(data.message);
+    $('lv-community-name').value = '';
+    $('lv-community-desc').value = '';
+    await loadLifeVerseAdmin();
+  } catch (e) {
+    $('lv-community-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally { btn.disabled = false; }
+});
+
 // ---------------------------------------------------------------- tabs + boot
 const LOADERS = {
   dashboard: async () => { await loadStats(); loadAnalytics(); },
-  users: loadUsers, effects: loadEffectsAdmin, bots: loadBots, posts: loadPosts, moderation: () => loadModeration(),
+  users: loadUsers, effects: loadEffectsAdmin, bots: loadBots, lifeverse: loadLifeVerseAdmin, posts: loadPosts, moderation: () => loadModeration(),
   settings: loadSettings, reports: loadReports,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };
