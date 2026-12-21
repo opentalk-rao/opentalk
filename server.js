@@ -24,6 +24,7 @@ const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
 const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || '';
 const OTP_FROM = process.env.OTP_FROM || 'OpenTalk <onboarding@resend.dev>';
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@example.com';
+const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'museai.indian@gmail.com').trim().toLowerCase();
 const SESSION_SECRET = process.env.SESSION_SECRET || 'dev-only-change-me';
 const MAILER = process.env.MAILER || 'resend'; // 'stub' sirf tests ke liye
 const SESSION_DAYS = 30;
@@ -57,6 +58,9 @@ CREATE TABLE IF NOT EXISTS users (
   show_last_seen INTEGER NOT NULL DEFAULT 1,
   read_receipts INTEGER NOT NULL DEFAULT 1,
   last_seen_at INTEGER,
+  verified INTEGER NOT NULL DEFAULT 0,
+  suspended INTEGER NOT NULL DEFAULT 0,
+  suspended_at INTEGER,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS otp_codes (
@@ -136,6 +140,37 @@ CREATE TABLE IF NOT EXISTS reports (
   reporter_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reported_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','resolved','dismissed')),
+  resolved_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category TEXT NOT NULL DEFAULT 'other',
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','read','resolved')),
+  admin_reply TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS announcements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  admin_email TEXT,
+  action TEXT NOT NULL,
+  target_type TEXT,
+  target_id INTEGER,
+  detail TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS calls (
@@ -168,6 +203,28 @@ CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_id, id);
   if (!msgCols.includes('call_status')) db.exec('ALTER TABLE messages ADD COLUMN call_status TEXT');
   if (!msgCols.includes('call_duration')) db.exec('ALTER TABLE messages ADD COLUMN call_duration INTEGER NOT NULL DEFAULT 0');
   if (!msgCols.includes('actor_id')) db.exec('ALTER TABLE messages ADD COLUMN actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  if (!userCols.includes('verified')) db.exec('ALTER TABLE users ADD COLUMN verified INTEGER NOT NULL DEFAULT 0');
+  if (!userCols.includes('suspended')) db.exec('ALTER TABLE users ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0');
+  if (!userCols.includes('suspended_at')) db.exec('ALTER TABLE users ADD COLUMN suspended_at INTEGER');
+  const reportCols = db.prepare('PRAGMA table_info(reports)').all().map((c) => c.name);
+  if (!reportCols.includes('status')) db.exec("ALTER TABLE reports ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'");
+  if (!reportCols.includes('resolved_at')) db.exec('ALTER TABLE reports ADD COLUMN resolved_at INTEGER');
+  db.exec(`CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL DEFAULT 'other', message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new', admin_reply TEXT,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL, expires_at INTEGER)`);
+  db.exec(`CREATE TABLE IF NOT EXISTS admin_audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_id INTEGER REFERENCES users(id) ON DELETE SET NULL, admin_email TEXT,
+    action TEXT NOT NULL, target_type TEXT, target_id INTEGER, detail TEXT,
+    created_at INTEGER NOT NULL)`);
   const statusCols = db.prepare('PRAGMA table_info(statuses)').all().map((c) => c.name);
   if (!statusCols.includes('type')) db.exec("ALTER TABLE statuses ADD COLUMN type TEXT NOT NULL DEFAULT 'text'");
   if (!statusCols.includes('media_mime')) db.exec('ALTER TABLE statuses ADD COLUMN media_mime TEXT');
@@ -216,17 +273,18 @@ function avatarUrl(u) {
   if (!u || !u.avatar || !u.username) return null;
   return `/api/users/${encodeURIComponent(u.username)}/avatar?v=${u.avatar_updated_at || 1}`;
 }
+function isAdminUser(u) { return !!u && String(u.email || '').toLowerCase() === ADMIN_EMAIL; }
 function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, name: u.name, username: u.username, about: u.about || '',
-    avatar: avatarUrl(u),
+    avatar: avatarUrl(u), verified: !!u.verified,
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
     lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
   };
 }
 function meUser(u) {
-  return { ...publicUser(u), email: u.email, profileComplete: !!(u.name && u.username) };
+  return { ...publicUser(u), email: u.email, isAdmin: isAdminUser(u), profileComplete: !!(u.name && u.username) };
 }
 function parseCookies(req) {
   const out = {};
@@ -399,8 +457,25 @@ function emitPresence(userId) {
 function requireAuth(req, res, next) {
   const user = userFromRequest(req);
   if (!user) return res.status(401).json({ ok: false, error: 'Pehle login karo.' });
+  if (user.suspended && !isAdminUser(user)) {
+    return res.status(403).json({ ok: false, code: 'suspended', error: 'Tumhara account admin ne band (suspend) kar diya hai. Galti lagti hai to support se sampark karo.' });
+  }
   req.user = user;
   next();
+}
+function requireAdmin(req, res, next) {
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ ok: false, code: 'not_admin', error: 'Admin access nahi hai. Ye panel sirf app owner ke liye hai.' });
+  }
+  next();
+}
+function auditAdmin(req, action, targetType, targetId, detail) {
+  try {
+    db.prepare(
+      'INSERT INTO admin_audit (admin_id, admin_email, action, target_type, target_id, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).run(req.user.id, req.user.email, action, targetType || null, targetId || null,
+      detail ? String(detail).slice(0, 500) : null, now());
+  } catch (e) { console.error('audit fail', e); }
 }
 function requireProfile(req, res, next) {
   if (!req.user.name || !req.user.username) {
@@ -614,6 +689,9 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
   }
   db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
   let user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (user && user.suspended && email !== ADMIN_EMAIL) {
+    return res.status(403).json({ ok: false, code: 'suspended', error: 'Tumhara account admin ne band (suspend) kar diya hai. Galti lagti hai to support se sampark karo.' });
+  }
   if (!user) {
     const info = db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?)').run(email, t);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
@@ -625,7 +703,7 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
   res.json({ ok: true, user: meUser(user) });
 });
 
-app.post('/api/auth/logout', requireAuth, (req, res) => {
+app.post('/api/auth/logout', (req, res) => {
   const token = parseCookies(req).ot_session;
   if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
   res.setHeader('Set-Cookie', 'ot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (IS_PROD ? '; Secure' : ''));
@@ -865,6 +943,7 @@ app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.body && req.body.username);
   if (!target) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
   if (target.id === req.user.id) return res.status(400).json({ ok: false, error: 'Khud se chat nahi ho sakti.' });
+  if (target.suspended) return res.status(403).json({ ok: false, error: 'Ye user abhi band (suspend) hai.' });
   if (isBlockedEither(req.user.id, target.id)) {
     return res.status(403).json({ ok: false, error: 'Is user se chat nahi ho sakti.' });
   }
@@ -918,13 +997,14 @@ function messageView(m, userId) {
     else if (m.delivered_at) status = 'delivered';
   }
   const sender = m.sender_id
-    ? db.prepare('SELECT name, username, avatar, avatar_updated_at FROM users WHERE id = ?').get(m.sender_id)
+    ? db.prepare('SELECT name, username, avatar, avatar_updated_at, verified FROM users WHERE id = ?').get(m.sender_id)
     : null;
   return {
     id: m.id, chatId: m.chat_id, senderId: m.sender_id, actorId: m.actor_id || m.sender_id,
     senderName: sender ? sender.name : 'Deleted user',
     senderUsername: sender ? sender.username : null,
     senderAvatar: sender ? avatarUrl(sender) : null,
+    senderVerified: !!(sender && sender.verified),
     type: m.type || 'text',
     callKind: m.call_kind || null,
     callStatus: m.call_status || null,
@@ -1028,11 +1108,19 @@ function validateBody(body) {
   return b;
 }
 function canSend(chatId, userId) {
+  const sender = db.prepare('SELECT suspended, email FROM users WHERE id = ?').get(userId);
+  if (sender && sender.suspended && sender.email !== ADMIN_EMAIL) {
+    return { ok: false, error: 'Tumhara account band (suspend) hai, message nahi ja sakta.' };
+  }
   const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
   if (!chat || !isMember(chatId, userId)) return { ok: false, error: 'Chat nahi mili.' };
   if (chat.type === 'dm') {
     const other = chatMembers(chatId).find(uid => uid !== userId);
     if (other && isBlockedEither(userId, other)) return { ok: false, error: 'Is user ko message nahi ja sakta.' };
+    if (other) {
+      const o = db.prepare('SELECT suspended FROM users WHERE id = ?').get(other);
+      if (o && o.suspended) return { ok: false, error: 'Ye user abhi band (suspend) hai, message nahi ja sakta.' };
+    }
   }
   return { ok: true, chat };
 }
@@ -1100,7 +1188,7 @@ function statusVisibleTo(status, userId) {
 }
 function statusView(s, userId) {
   return {
-    id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s),
+    id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s), verified: !!s.verified,
     type: s.type || 'text', body: s.body || '', caption: s.body || '',
     mediaUrl: s.media_path ? `/api/statuses/${s.id}/media` : null,
     mediaMime: s.media_mime || null,
@@ -1113,7 +1201,7 @@ function statusView(s, userId) {
 }
 function getStatusRow(id) {
   return db.prepare(
-    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.verified
      FROM statuses s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
   ).get(id);
 }
@@ -1301,6 +1389,302 @@ app.get('/api/calls', requireAuth, requireProfile, (req, res) => {
   });
 });
 
+
+// ---------------------------------------------------------------- feedback + announcements (user)
+const feedbackLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Bahut zyada feedback bhej diya. Ek ghante baad try karo.' },
+});
+const FEEDBACK_CATEGORIES = ['bug', 'feature', 'account', 'other'];
+app.post('/api/feedback', requireAuth, requireProfile, feedbackLimiter, (req, res) => {
+  const category = FEEDBACK_CATEGORIES.includes(req.body && req.body.category) ? req.body.category : 'other';
+  const message = String((req.body && req.body.message) || '').trim();
+  if (message.length < 3 || message.length > 1000) {
+    return res.status(400).json({ ok: false, error: 'Feedback 3 se 1000 akshar me likho.' });
+  }
+  const t = now();
+  const info = db.prepare(
+    "INSERT INTO feedback (user_id, category, message, status, created_at, updated_at) VALUES (?, ?, ?, 'new', ?, ?)"
+  ).run(req.user.id, category, message, t, t);
+  res.json({ ok: true, id: Number(info.lastInsertRowid), message: 'Feedback mil gaya, dhanyavaad! Admin jald dekhega.' });
+});
+app.get('/api/announcements', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT id, title, body, created_at, expires_at FROM announcements
+     WHERE active = 1 AND (expires_at IS NULL OR expires_at > ?)
+     ORDER BY id DESC LIMIT 5`
+  ).all(now());
+  res.json({
+    ok: true,
+    announcements: rows.map((a) => ({
+      id: a.id, title: a.title, body: a.body, createdAt: a.created_at, expiresAt: a.expires_at,
+    })),
+  });
+});
+
+// ---------------------------------------------------------------- admin panel
+// Sirf ADMIN_EMAIL wala account. Har endpoint server par check hota hai;
+// non-admin ko koi data nahi milta. Upar wale /api/admin/setup* routes
+// one-time key setup ke hain, unse koi takraav nahi hai.
+function adminUserView(u) {
+  return {
+    id: u.id, name: u.name, username: u.username, email: u.email,
+    avatar: avatarUrl(u), verified: !!u.verified, suspended: !!u.suspended,
+    suspendedAt: u.suspended_at, isAdmin: isAdminUser(u),
+    profileComplete: !!(u.name && u.username),
+    createdAt: u.created_at, lastSeenAt: u.last_seen_at,
+    online: presence.has(u.id) && presence.get(u.id).size > 0,
+  };
+}
+function istDayStart(t) {
+  const IST = 5.5 * 3600 * 1000;
+  return Math.floor((t + IST) / 86400000) * 86400000 - IST;
+}
+app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
+  const t = now();
+  const dayStart = istDayStart(t);
+  const count = (sql, ...args) => db.prepare(sql).get(...args).c;
+  const recent = db.prepare('SELECT * FROM users ORDER BY created_at DESC, id DESC LIMIT 10').all();
+  res.json({
+    ok: true,
+    admin: { name: req.user.name, username: req.user.username, email: req.user.email },
+    stats: {
+      totalUsers: count('SELECT COUNT(*) AS c FROM users'),
+      newToday: count('SELECT COUNT(*) AS c FROM users WHERE created_at >= ?', dayStart),
+      new7d: count('SELECT COUNT(*) AS c FROM users WHERE created_at >= ?', t - 7 * 86400000),
+      totalChats: count('SELECT COUNT(*) AS c FROM chats'),
+      groups: count("SELECT COUNT(*) AS c FROM chats WHERE type = 'group'"),
+      messagesToday: count("SELECT COUNT(*) AS c FROM messages WHERE created_at >= ? AND type = 'text'", dayStart),
+      statusesActive: count('SELECT COUNT(*) AS c FROM statuses WHERE expires_at > ?', t),
+      callsToday: count('SELECT COUNT(*) AS c FROM calls WHERE started_at >= ?', dayStart),
+      reportsPending: count("SELECT COUNT(*) AS c FROM reports WHERE status = 'pending'"),
+      feedbackNew: count("SELECT COUNT(*) AS c FROM feedback WHERE status = 'new'"),
+      suspendedUsers: count('SELECT COUNT(*) AS c FROM users WHERE suspended = 1'),
+      verifiedUsers: count('SELECT COUNT(*) AS c FROM users WHERE verified = 1'),
+      onlineNow: [...presence.values()].filter((set) => set.size > 0).length,
+    },
+    recentSignups: recent.map(adminUserView),
+  });
+});
+app.get('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = q
+    ? db.prepare(
+      `SELECT * FROM users WHERE lower(COALESCE(name,'')) LIKE ? ESCAPE '\\'
+         OR lower(COALESCE(username,'')) LIKE ? ESCAPE '\\'
+         OR lower(email) LIKE ? ESCAPE '\\'
+       ORDER BY created_at DESC LIMIT ?`).all(like, like, like, limit)
+    : db.prepare('SELECT * FROM users ORDER BY created_at DESC LIMIT ?').all(limit);
+  res.json({ ok: true, users: rows.map(adminUserView) });
+});
+app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
+  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  const body = req.body || {};
+  const changes = [];
+  if (body.verified !== undefined) {
+    db.prepare('UPDATE users SET verified = ? WHERE id = ?').run(body.verified ? 1 : 0, target.id);
+    changes.push(body.verified ? 'Blue tick diya' : 'Blue tick hataya');
+    auditAdmin(req, body.verified ? 'user.verify' : 'user.unverify', 'user', target.id,
+      `@${target.username || target.email}`);
+  }
+  if (body.suspended !== undefined) {
+    if (isAdminUser(target)) {
+      return res.status(400).json({ ok: false, error: 'Admin account suspend nahi ho sakta.' });
+    }
+    if (body.suspended) {
+      db.prepare('UPDATE users SET suspended = 1, suspended_at = ? WHERE id = ?').run(now(), target.id);
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+      const set = presence.get(target.id);
+      if (set) {
+        for (const sid of [...set]) {
+          const sock = io.sockets.sockets.get(sid);
+          if (sock) sock.disconnect(true);
+        }
+      }
+      changes.push('Account suspend kiya');
+      auditAdmin(req, 'user.suspend', 'user', target.id, `@${target.username || target.email}`);
+    } else {
+      db.prepare('UPDATE users SET suspended = 0, suspended_at = NULL WHERE id = ?').run(target.id);
+      changes.push('Suspend hataya');
+      auditAdmin(req, 'user.unsuspend', 'user', target.id, `@${target.username || target.email}`);
+    }
+  }
+  if (!changes.length) return res.status(400).json({ ok: false, error: 'Koi badlav nahi bheja gaya.' });
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id);
+  res.json({ ok: true, user: adminUserView(fresh), message: changes.join(', ') + '.' });
+});
+app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
+  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (isAdminUser(target)) {
+    return res.status(400).json({ ok: false, error: 'Admin account delete nahi ho sakta.' });
+  }
+  for (const row of db.prepare('SELECT media_path FROM statuses WHERE user_id = ? AND media_path IS NOT NULL').all(target.id)) {
+    try { fs.unlinkSync(path.join(STATUS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* gayab */ }
+  }
+  const set = presence.get(target.id);
+  if (set) {
+    for (const sid of [...set]) {
+      const sock = io.sockets.sockets.get(sid);
+      if (sock) sock.disconnect(true);
+    }
+  }
+  db.prepare('DELETE FROM messages WHERE sender_id = ?').run(target.id);
+  db.prepare('DELETE FROM users WHERE id = ?').run(target.id);
+  auditAdmin(req, 'user.delete', 'user', target.id, `@${target.username || target.email} (${target.email})`);
+  res.json({ ok: true, message: 'User aur uska data delete ho gaya.' });
+});
+app.get('/api/admin/reports', requireAuth, requireAdmin, (req, res) => {
+  const status = ['pending', 'resolved', 'dismissed'].includes(req.query.status) ? req.query.status : null;
+  const rows = db.prepare(
+    `SELECT r.*,
+       ru.name AS reporter_name, ru.username AS reporter_username,
+       tu.name AS reported_name, tu.username AS reported_username,
+       tu.email AS reported_email, tu.verified AS reported_verified,
+       tu.suspended AS reported_suspended
+     FROM reports r
+     JOIN users ru ON ru.id = r.reporter_id
+     JOIN users tu ON tu.id = r.reported_id
+     ${status ? 'WHERE r.status = ?' : ''}
+     ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 100`
+  ).all(...(status ? [status] : []));
+  res.json({
+    ok: true,
+    reports: rows.map((r) => ({
+      id: r.id, reason: r.reason, status: r.status, createdAt: r.created_at,
+      resolvedAt: r.resolved_at,
+      reporter: { id: r.reporter_id, name: r.reporter_name, username: r.reporter_username },
+      reported: {
+        id: r.reported_id, name: r.reported_name, username: r.reported_username,
+        email: r.reported_email, verified: !!r.reported_verified, suspended: !!r.reported_suspended,
+      },
+    })),
+  });
+});
+app.patch('/api/admin/reports/:id', requireAuth, requireAdmin, (req, res) => {
+  const status = req.body && req.body.status;
+  if (!['pending', 'resolved', 'dismissed'].includes(status)) {
+    return res.status(400).json({ ok: false, error: 'Sahi status bhejo.' });
+  }
+  const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ ok: false, error: 'Report nahi mili.' });
+  db.prepare('UPDATE reports SET status = ?, resolved_at = ? WHERE id = ?')
+    .run(status, status === 'pending' ? null : now(), row.id);
+  auditAdmin(req, `report.${status}`, 'report', row.id, `reported user #${row.reported_id}`);
+  res.json({ ok: true, message: status === 'resolved' ? 'Report resolve ho gayi.' : status === 'dismissed' ? 'Report dismiss ho gayi.' : 'Report pending me aa gayi.' });
+});
+app.get('/api/admin/feedback', requireAuth, requireAdmin, (req, res) => {
+  const status = ['new', 'read', 'resolved'].includes(req.query.status) ? req.query.status : null;
+  const rows = db.prepare(
+    `SELECT f.*, u.name, u.username, u.email, u.verified
+     FROM feedback f JOIN users u ON u.id = f.user_id
+     ${status ? 'WHERE f.status = ?' : ''}
+     ORDER BY (f.status = 'new') DESC, f.id DESC LIMIT 100`
+  ).all(...(status ? [status] : []));
+  res.json({
+    ok: true,
+    feedback: rows.map((f) => ({
+      id: f.id, category: f.category, message: f.message, status: f.status,
+      adminReply: f.admin_reply, createdAt: f.created_at, updatedAt: f.updated_at,
+      user: { id: f.user_id, name: f.name, username: f.username, email: f.email, verified: !!f.verified },
+    })),
+  });
+});
+app.patch('/api/admin/feedback/:id', requireAuth, requireAdmin, (req, res) => {
+  const row = db.prepare('SELECT * FROM feedback WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ ok: false, error: 'Feedback nahi mila.' });
+  const body = req.body || {};
+  let status = row.status;
+  if (body.status !== undefined) {
+    if (!['new', 'read', 'resolved'].includes(body.status)) {
+      return res.status(400).json({ ok: false, error: 'Sahi status bhejo.' });
+    }
+    status = body.status;
+  }
+  const reply = body.reply !== undefined ? String(body.reply).trim() : '';
+  if (reply.length > 1000) return res.status(400).json({ ok: false, error: 'Reply 1000 akshar se chhota rakho.' });
+  if (reply) {
+    if (!req.user.name || !req.user.username) {
+      return res.status(403).json({ ok: false, error: 'Reply bhejne ke liye pehle app me apna naam aur @username banao.' });
+    }
+    if (row.user_id === req.user.id) {
+      return res.status(400).json({ ok: false, error: 'Apne hi feedback par reply ki zaroorat nahi.' });
+    }
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
+    if (!target || target.suspended) {
+      return res.status(400).json({ ok: false, error: 'Ye user ab reply nahi le sakta (band/delete).' });
+    }
+    const chat = findOrCreateDm(req.user.id, row.user_id);
+    const m = insertMessage(chat.id, req.user.id, `OpenTalk Team: ${reply}`);
+    broadcastMessage(m);
+    for (const uid of [req.user.id, row.user_id]) {
+      emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
+    }
+    if (status === 'new') status = 'read';
+  }
+  db.prepare('UPDATE feedback SET status = ?, admin_reply = COALESCE(?, admin_reply), updated_at = ? WHERE id = ?')
+    .run(status, reply || null, now(), row.id);
+  auditAdmin(req, reply ? 'feedback.reply' : `feedback.${status}`, 'feedback', row.id,
+    reply ? reply.slice(0, 120) : '');
+  res.json({ ok: true, message: reply ? 'Reply user ki chat me bhej diya.' : 'Feedback update ho gaya.' });
+});
+app.get('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
+  const rows = db.prepare('SELECT * FROM announcements ORDER BY id DESC LIMIT 50').all();
+  res.json({
+    ok: true,
+    announcements: rows.map((a) => ({
+      id: a.id, title: a.title, body: a.body, active: !!a.active,
+      createdAt: a.created_at, expiresAt: a.expires_at,
+    })),
+  });
+});
+app.post('/api/admin/announcements', requireAuth, requireAdmin, (req, res) => {
+  const title = String((req.body && req.body.title) || '').trim();
+  const body = String((req.body && req.body.body) || '').trim();
+  if (title.length < 1 || title.length > 80) return res.status(400).json({ ok: false, error: 'Title 1-80 akshar ka rakho.' });
+  if (body.length < 1 || body.length > 500) return res.status(400).json({ ok: false, error: 'Announcement 1-500 akshar ka rakho.' });
+  let expiresAt = null;
+  const days = Number(req.body && req.body.expiresInDays);
+  if (Number.isFinite(days) && days > 0) expiresAt = now() + Math.min(days, 365) * 86400000;
+  const info = db.prepare(
+    'INSERT INTO announcements (title, body, active, created_by, created_at, expires_at) VALUES (?, ?, 1, ?, ?, ?)'
+  ).run(title, body, req.user.id, now(), expiresAt);
+  auditAdmin(req, 'announcement.create', 'announcement', Number(info.lastInsertRowid), title);
+  io.emit('announcement:new', { id: Number(info.lastInsertRowid) });
+  res.json({ ok: true, id: Number(info.lastInsertRowid), message: 'Announcement sabko dikhne lagega.' });
+});
+app.patch('/api/admin/announcements/:id', requireAuth, requireAdmin, (req, res) => {
+  const row = db.prepare('SELECT * FROM announcements WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ ok: false, error: 'Announcement nahi mila.' });
+  const active = req.body && req.body.active ? 1 : 0;
+  db.prepare('UPDATE announcements SET active = ? WHERE id = ?').run(active, row.id);
+  auditAdmin(req, active ? 'announcement.on' : 'announcement.off', 'announcement', row.id, row.title);
+  io.emit('announcement:new', { id: row.id });
+  res.json({ ok: true, message: active ? 'Announcement chalu ho gaya.' : 'Announcement band ho gaya.' });
+});
+app.delete('/api/admin/announcements/:id', requireAuth, requireAdmin, (req, res) => {
+  const row = db.prepare('SELECT * FROM announcements WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ ok: false, error: 'Announcement nahi mila.' });
+  db.prepare('DELETE FROM announcements WHERE id = ?').run(row.id);
+  auditAdmin(req, 'announcement.delete', 'announcement', row.id, row.title);
+  io.emit('announcement:new', { id: row.id });
+  res.json({ ok: true, message: 'Announcement delete ho gaya.' });
+});
+app.get('/api/admin/audit', requireAuth, requireAdmin, (req, res) => {
+  const rows = db.prepare('SELECT * FROM admin_audit ORDER BY id DESC LIMIT 100').all();
+  res.json({
+    ok: true,
+    audit: rows.map((a) => ({
+      id: a.id, adminEmail: a.admin_email, action: a.action,
+      targetType: a.target_type, targetId: a.target_id, detail: a.detail,
+      createdAt: a.created_at,
+    })),
+  });
+});
+
 // ---------------------------------------------------------------- pages
 function servePage(file) {
   return (req, res) => {
@@ -1310,6 +1694,7 @@ function servePage(file) {
   };
 }
 app.get('/setup', servePage('setup.html'));
+app.get('/admin', servePage('admin.html'));
 app.get('/privacy', servePage('privacy.html'));
 app.get('/terms', servePage('terms.html'));
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -1334,6 +1719,7 @@ app.use((err, req, res, next) => {
 io.use((socket, next) => {
   const user = userFromRequest(socket.request);
   if (!user || !user.name || !user.username) return next(new Error('unauthorized'));
+  if (user.suspended && !isAdminUser(user)) return next(new Error('suspended'));
   socket.data.user = user;
   next();
 });
@@ -1454,6 +1840,10 @@ io.on('connection', (socket) => {
     const target = db.prepare('SELECT * FROM users WHERE id = ?').get(toUserId);
     if (!target || !target.username) {
       return ackReply(ack, { ok: false, error: 'Ye user nahi mila.' });
+    }
+    const freshCaller = db.prepare('SELECT suspended FROM users WHERE id = ?').get(user.id);
+    if ((freshCaller && freshCaller.suspended && !isAdminUser(user)) || target.suspended) {
+      return ackReply(ack, { ok: false, error: 'Ye account band (suspend) hai, call nahi ja sakti.' });
     }
     if (isBlockedEither(user.id, toUserId)) {
       return ackReply(ack, { ok: false, error: 'Is user ko call nahi ja sakti.' });

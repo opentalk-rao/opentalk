@@ -76,3 +76,9 @@ Sabke email par bhejne ke liye:
 - Block/report, privacy setting (last seen, read receipts), asal account deletion.
 - Helmet headers, rate limit, input validation, XSS-safe rendering.
 - Koi secret code me nahi hai. Key sirf env var se aati hai.
+
+## Admin Panel
+
+- Alag page: `/admin` — sirf `ADMIN_EMAIL` (default `museai.indian@gmail.com`) wale account ko khulta hai. Pehle app me usi email se OTP login karo, phir `/admin` kholo. You tab me bhi admin ko "Admin Panel kholo" button dikhta hai.
+- Dashboard (users, chats, messages, calls, reports, feedback), Users (blue tick do/hatao, suspend, delete), Reports (resolve/dismiss), Feedback (padho, chat me reply, resolve), Announcement (sabko banner), Audit log.
+- Suspend user ka login/chat/call/status band ho jata hai. Har admin action audit log me record hota hai.
