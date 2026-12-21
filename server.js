@@ -653,6 +653,7 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     published_at INTEGER NOT NULL DEFAULT 0,
     category TEXT NOT NULL DEFAULT 'mix',
     creator_size TEXT NOT NULL DEFAULT 'medium',
+    video_kind TEXT NOT NULL DEFAULT 'short',
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_youtube_shorts_order
@@ -4153,6 +4154,31 @@ function normalizeCreatorSize(v, fallback='medium') {
   const c = String(v || '').trim().toLowerCase();
   return YT_CREATOR_SIZES.includes(c) ? c : fallback;
 }
+// Video kind: Shorts hi dikhe, lambi video feed me sirf ~4%.
+// RSS duration nahi deta, isliye link/title/description ke nishan se
+// pehchante hain: /shorts/ link ya #shorts => short; watch/youtu.be
+// link bina shorts nishan ke => long. Admin tag badal sakta hai.
+const YT_VIDEO_KINDS = ['short', 'long'];
+const YT_VIDEO_KIND_LABELS = { short: '📱 Short', long: '🎬 Lambi video' };
+function normalizeVideoKind(v, fallback='short') {
+  const c = String(v || '').trim().toLowerCase();
+  return YT_VIDEO_KINDS.includes(c) ? c : fallback;
+}
+function detectVideoKind({ url = '', title = '', description = '' } = {}) {
+  const text = `${title} ${description}`.toLowerCase();
+  if (/#shorts?\b/.test(text)) return 'short';
+  const raw = String(url || '');
+  if (/\/shorts\//i.test(raw)) return 'short';
+  if (/youtube\.com\/watch|youtu\.be\//i.test(raw)) return 'long';
+  // Link hi nahi (RSS entry bina link): shorts nishan nahi to lambi mano,
+  // taaki lambi video Shorts feed me ghus na jaye.
+  return 'long';
+}
+const YT_FRESH_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+function isFreshShort(row, at = now()) {
+  const pub = Number(row.published_at) || 0;
+  return pub > 0 && pub >= at - YT_FRESH_WINDOW_MS;
+}
 function parseYouTubeVideoId(input) {
   const raw = String(input || '').trim();
   if (YT_VIDEO_ID_RE.test(raw)) return raw;
@@ -4182,7 +4208,9 @@ function youtubeShortView(row) {
     source: row.source || 'manual',
     category: normalizeYtCategory(row.category),
     creatorSize: normalizeCreatorSize(row.creator_size),
+    videoKind: normalizeVideoKind(row.video_kind),
     publishedAt: row.published_at || 0,
+    isFresh: isFreshShort(row),
     embedUrl: `https://www.youtube-nocookie.com/embed/${row.video_id}`,
     watchUrl: `https://youtube.com/shorts/${row.video_id}`,
     thumbnailUrl: `https://i.ytimg.com/vi/${row.video_id}/hqdefault.jpg`,
@@ -4227,6 +4255,12 @@ function ensureYouTubeColumns() {
     db.exec("ALTER TABLE youtube_auto_channels ADD COLUMN category TEXT NOT NULL DEFAULT 'mix'");
   }
   if (!cols.includes('creator_size')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN creator_size TEXT NOT NULL DEFAULT 'medium'");
+  if (!cols.includes('video_kind')) {
+    db.exec("ALTER TABLE youtube_shorts ADD COLUMN video_kind TEXT NOT NULL DEFAULT 'short'");
+    // Purani auto video: title me #shorts nishan nahi to lambi mano.
+    // Haath se jodi video 'short' hi rehti hai (owner ne Short samajh kar jodi thi).
+    db.exec("UPDATE youtube_shorts SET video_kind='long' WHERE source='auto' AND lower(title) NOT LIKE '%#short%'");
+  }
   if (chCols.length && !chCols.includes('creator_size')) {
     db.exec("ALTER TABLE youtube_auto_channels ADD COLUMN creator_size TEXT NOT NULL DEFAULT 'medium'");
   }
@@ -4306,7 +4340,11 @@ function parseYouTubeRss(xml) {
     const published = Date.parse(xmlTag(block, 'published')) || 0;
     const authorBlock = /<author>([\s\S]*?)<\/author>/i.exec(block);
     const author = authorBlock ? xmlTag(authorBlock[1], 'name').slice(0, 80) : '';
-    items.push({ videoId, title, published, author });
+    const linkMatch = /<link[^>]*href="([^"]+)"/i.exec(block);
+    const link = linkMatch ? linkMatch[1] : '';
+    const description = xmlTag(block, 'media:description').slice(0, 500);
+    items.push({ videoId, title, published, author, link, description,
+      videoKind: detectVideoKind({ url: link, title, description }) });
   }
   return items;
 }
@@ -4338,16 +4376,24 @@ async function refreshYouTubeAutoFeed(force = false) {
         const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM youtube_shorts').get();
         let order = maxRow.m;
         const insert = db.prepare(
-          `INSERT OR IGNORE INTO youtube_shorts
-             (video_id, title, channel_name, channel_handle, sort_order, source, channel_id, published_at, category, creator_size, created_at)
-           VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?)`
+          `INSERT INTO youtube_shorts
+             (video_id, title, channel_name, channel_handle, sort_order, source, channel_id, published_at, category, creator_size, video_kind, created_at)
+           VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(video_id) DO UPDATE SET published_at=excluded.published_at
+             WHERE youtube_shorts.published_at=0 AND excluded.published_at>0`
         );
         for (const item of items) {
           order += 1;
           const info = insert.run(item.videoId, item.title,
             item.author || ch.name, ch.handle, order, ch.channel_id,
-            item.published, normalizeYtCategory(ch.category), normalizeCreatorSize(ch.creator_size), now());
-          if (info.changes) added += 1;
+            item.published, normalizeYtCategory(ch.category), normalizeCreatorSize(ch.creator_size),
+            normalizeVideoKind(item.videoKind), now());
+          if (info.changes && info.lastInsertRowid) {
+            // Conflict-update par bhi changes=1 aata hai; nayi row tabhi
+            // gino jab video pehle list me na ho.
+            const row = db.prepare('SELECT sort_order FROM youtube_shorts WHERE video_id=?').get(item.videoId);
+            if (row && row.sort_order === order) added += 1;
+          }
         }
         db.prepare('UPDATE youtube_auto_channels SET last_fetched_at=?, last_error=? WHERE id=?')
           .run(now(), '', ch.id);
@@ -4374,6 +4420,8 @@ function ytCreatorKey(row) {
 }
 // Feed niyam (Rao):
 // - Bade creator sirf ~5%, medium sabse zyada (~70%), chhote ~25%.
+// - Sirf Shorts dikhe; lambi video ka chance kewal ~4%.
+// - Nayi Shorts (1 mahine ke andar upload) ~60%, purani ~40%.
 // - Mix me comedy 40% salamat (har 10 me 4, jab comedy uplabdh ho).
 // - Ek creator ek baar aa jaye to dobara aane ka chance 70% kam:
 //   uski har agli video ka weight 0.3 guna ho jata hai (0.3, 0.09, ...),
@@ -4407,6 +4455,38 @@ function shuffledYouTubeShorts(category = 'mix') {
     const add = Math.min(deficit, avail[size] - target[size]);
     target[size] += add;
     deficit -= add;
+  }
+
+  // Lambi video ~4% aur nayi (1 mahine ke andar) ~60% — dono quota
+  // pehli 60 par, uplabdhata se bandhe hue. Slot pattern se phailaye
+  // jate hain taaki lambi/nayi ek jagah ikatthi na ho jayein.
+  const at = now();
+  const longAvail = rows.filter((r) => normalizeVideoKind(r.video_kind) === 'long').length;
+  const freshAvail = rows.filter((r) => isFreshShort(r, at)).length;
+  const oldAvail = rows.length - freshAvail;
+  const spreadSlots = (count, total) => {
+    const set = new Set();
+    for (let i = 0; i < count; i++) set.add(Math.floor(((i + 0.5) * total) / count));
+    return set;
+  };
+  // Lambi ~4% target hai, sirf khaali jagah bharna nahi: Shorts bahut
+  // hon tab bhi 4% lambi aayegi, kam hon to uplabdhata se bandhi rahegi.
+  const longCount = Math.min(Math.round(quotaLen * 0.04), longAvail);
+  const longSlots = longCount > 0 ? spreadSlots(longCount, quotaLen) : new Set();
+  // Nayi 60%: purani kam ho to nayi zyada aana majboori hai (feed bharna hai).
+  const freshCount = Math.max(
+    Math.min(Math.round(quotaLen * 0.60), freshAvail),
+    Math.min(freshAvail, quotaLen - Math.min(oldAvail, quotaLen)));
+  const freshSlots = new Set();
+  if (freshCount > 0) {
+    // Har 5 me 3 nayi wala pattern (60%), kul freshCount se bandha.
+    const pattern = [1, 1, 0, 1, 0];
+    for (let i = 0; i < quotaLen && freshSlots.size < freshCount; i++) {
+      if (pattern[i % pattern.length] === 1) freshSlots.add(i);
+    }
+    for (let i = quotaLen - 1; i >= 0 && freshSlots.size < freshCount; i--) {
+      freshSlots.add(i);
+    }
   }
 
   // Mix me comedy slot 40% (uplabdhata se bandha hua).
@@ -4451,19 +4531,30 @@ function shuffledYouTubeShorts(category = 'mix') {
         (normalizeYtCategory(r.category) === 'comedy') === wantComedy);
       if (byCat.length) candidates = byCat;
     }
-    let sized = wantSize
-      ? candidates.filter((r) => normalizeCreatorSize(r.creator_size) === wantSize)
-      : candidates;
-    if (!sized.length) {
-      // Chaha gaya size is category me nahi: bacha hua quota sabse zyada
-      // jis size ka hai, wahi lo (bada aakhir me).
-      const order = ['medium', 'chhota', 'bada']
-        .sort((a, b) => (target[b] - assigned[b]) - (target[a] - assigned[a]));
-      for (const size of order) {
-        sized = candidates.filter((r) => normalizeCreatorSize(r.creator_size) === size);
-        if (sized.length) break;
-      }
-      if (!sized.length) sized = candidates;
+    // Saare quota ek saath nibhao: har candidate ko is slot ki chahat
+    // (size / lambi-Short / nayi-purani) se kitna mel hai, us par number
+    // do; sabse kam galti wale hisse me se repeat-penalty se chuno.
+    // Bada/lambi cap todna sabse badi galti hai; nayi 60% naram target
+    // hai, kyunki nayi video aksar bade channel se hi aati hai — dono
+    // ek saath sambhav na hon to cap pehle bachega.
+    let sized = candidates;
+    if (slot < quotaLen) {
+      const wantLong = longSlots.has(slot);
+      const wantFresh = freshSlots.has(slot);
+      const penalty = (r) => {
+        let pen = 0;
+        const size = normalizeCreatorSize(r.creator_size);
+        if (wantSize && size !== wantSize) {
+          pen += size === 'bada' ? 10 : wantSize === 'bada' ? 2 : 3;
+        }
+        const isLong = normalizeVideoKind(r.video_kind) === 'long';
+        if (isLong !== wantLong) pen += isLong ? 10 : 6;
+        if (isFreshShort(r, at) !== wantFresh) pen += 4;
+        return pen;
+      };
+      let best = Infinity;
+      for (const r of candidates) best = Math.min(best, penalty(r));
+      sized = candidates.filter((r) => penalty(r) === best);
     }
     // Repeat penalty: creator jitni baar aa chuka, weight utna 0.3 guna.
     let totalWeight = 0;
@@ -4643,11 +4734,18 @@ app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   const channelName = String(body.channelName || '').trim().slice(0, 80);
   const channelHandle = String(body.channelHandle || '').trim().slice(0, 40);
   const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM youtube_shorts').get();
+  const videoKind = body.videoKind !== undefined
+    ? normalizeVideoKind(body.videoKind)
+    : detectVideoKind({ url: body.url || '', title });
+  const publishedAt = Number.isFinite(Number(body.publishedAt)) && Number(body.publishedAt) > 0
+    ? Math.floor(Number(body.publishedAt))
+    : (Date.parse(body.publishedAt || '') || 0);
   const info = db.prepare(
-    `INSERT INTO youtube_shorts (video_id, title, channel_name, channel_handle, sort_order, category, creator_size, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO youtube_shorts (video_id, title, channel_name, channel_handle, sort_order, category, creator_size, video_kind, published_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(videoId, title, channelName, channelHandle, maxRow.m + 1,
-    normalizeYtCategory(body.category), normalizeCreatorSize(body.creatorSize), now());
+    normalizeYtCategory(body.category), normalizeCreatorSize(body.creatorSize),
+    videoKind, publishedAt, now());
   auditAdmin(req, 'youtube_shorts.add', 'youtube_short', Number(info.lastInsertRowid), videoId);
   const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(Number(info.lastInsertRowid));
   res.status(201).json({ ok: true, short: youtubeShortView(row), shorts: listYouTubeShorts(), message: 'Short list me jud gaya.' });
@@ -4682,9 +4780,15 @@ app.patch('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res)
     ? normalizeYtCategory(body.category) : normalizeYtCategory(row.category);
   const creatorSize = body.creatorSize !== undefined
     ? normalizeCreatorSize(body.creatorSize) : normalizeCreatorSize(row.creator_size);
+  const videoKind = body.videoKind !== undefined
+    ? normalizeVideoKind(body.videoKind) : normalizeVideoKind(row.video_kind);
+  const publishedAt = body.publishedAt !== undefined
+    ? (Number.isFinite(Number(body.publishedAt)) && Number(body.publishedAt) > 0
+      ? Math.floor(Number(body.publishedAt)) : (Date.parse(body.publishedAt || '') || 0))
+    : (row.published_at || 0);
   db.prepare(
-    'UPDATE youtube_shorts SET title = ?, channel_name = ?, channel_handle = ?, sort_order = ?, category = ?, creator_size = ? WHERE id = ?'
-  ).run(title, channelName, channelHandle, sortOrder, category, creatorSize, id);
+    'UPDATE youtube_shorts SET title = ?, channel_name = ?, channel_handle = ?, sort_order = ?, category = ?, creator_size = ?, video_kind = ?, published_at = ? WHERE id = ?'
+  ).run(title, channelName, channelHandle, sortOrder, category, creatorSize, videoKind, publishedAt, id);
   auditAdmin(req, 'youtube_shorts.edit', 'youtube_short', id, row.video_id);
   const updated = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
   res.json({ ok: true, short: youtubeShortView(updated), shorts: listYouTubeShorts(), message: 'Short update ho gaya.' });
