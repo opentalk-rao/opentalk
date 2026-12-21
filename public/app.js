@@ -4955,6 +4955,7 @@ function setReelsMode(mode) {
   }
   document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
   $('reel-feed').hidden = true;
+  $('google-login-banner').hidden = state.reelsMode !== 'youtube';
   $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube';
   $('ig-feed').hidden = state.reelsMode !== 'instagram';
   if (state.reelsMode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
@@ -4966,11 +4967,8 @@ $('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagra
 
 async function loadYtShorts() {
   const feed = $('yt-shorts-feed');
-  if (state.ytShorts.length && Date.now() - state.ytShortsLoadedAt < 20000
-      && feed.querySelector('.yt-short-item')) {
-    observeYtShorts();
-    return;
-  }
+  // Har baar khulne par nayi list + alag kram (shuffle), taaki wahi
+  // video baar-baar na aaye aur scroll par nayi-nayi milti rahein.
   feed.textContent = '';
   feed.appendChild(skeletonFeed());
   $('yt-shorts-empty').hidden = true;
@@ -5408,6 +5406,7 @@ async function openReelById(id) {
     btn.classList.remove('active');
     btn.setAttribute('aria-selected', 'false');
   }
+  $('google-login-banner').hidden = true;
   $('yt-shorts-feed').hidden = true;
   $('yt-shorts-empty').hidden = true;
   $('ig-feed').hidden = true;

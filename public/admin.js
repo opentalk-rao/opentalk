@@ -2077,6 +2077,52 @@ async function addEmbedLinks({ textareaId, msgId, path, extra, render, listKey, 
 async function loadYouTubeShorts() {
   const data = await api('/api/admin/youtube-shorts');
   renderYouTubeShorts(data.shorts || []);
+  renderYouTubeAuto(data);
+}
+function renderYouTubeAuto(data) {
+  const toggle = $('yt-auto-enabled');
+  if (toggle) toggle.checked = data.autoEnabled !== false;
+  const list = $('yt-channels-list');
+  if (!list) return;
+  list.textContent = '';
+  for (const ch of data.channels || []) {
+    const row = document.createElement('div');
+    row.className = 'yt-admin-row';
+    const info = document.createElement('div');
+    info.className = 'yt-admin-info';
+    const title = document.createElement('p');
+    const strong = document.createElement('strong');
+    strong.textContent = `🤖 ${ch.name || ch.channelId} ${ch.handle || ''}`;
+    title.appendChild(strong);
+    const meta = document.createElement('p');
+    meta.className = 'muted small';
+    meta.textContent = `${ch.videoCount} auto video` +
+      (ch.lastFetchedAt ? ` · aakhri check ${new Date(ch.lastFetchedAt).toLocaleString('hi-IN')}` : ' · abhi check nahi hua') +
+      (ch.lastError ? ` · dikkat: ${ch.lastError}` : '');
+    info.append(title, meta);
+    const actions = document.createElement('div');
+    actions.className = 'yt-admin-actions';
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'btn small-btn danger'; del.textContent = 'Channel hatao';
+    del.addEventListener('click', async () => {
+      if (!confirm(`"${ch.name || ch.channelId}" aur uski auto video hat jayengi. Pakka?`)) return;
+      try {
+        const d = await api(`/api/admin/youtube-auto/channels/${ch.id}`, { method: 'DELETE' });
+        renderYouTubeShorts(d.shorts || []); renderYouTubeAuto(d);
+        toast(d.message || 'Channel hat gaya.');
+      } catch (e) { toast(e.message, true); }
+    });
+    actions.appendChild(del);
+    row.append(info, actions);
+    list.appendChild(row);
+  }
+}
+async function youtubeAutoAction(body, msg) {
+  const data = await api('/api/admin/youtube-auto', { method: 'POST', body });
+  renderYouTubeShorts(data.shorts || []);
+  renderYouTubeAuto(data);
+  $('yt-auto-msg').textContent = msg || data.message || '';
+  return data;
 }
 function renderYouTubeShorts(shorts) {
   const list = $('youtube-list');
@@ -2143,6 +2189,31 @@ function renderYouTubeShorts(shorts) {
 }
 $('btn-refresh-youtube').addEventListener('click', () => {
   loadYouTubeShorts().catch((e) => toast(e.message, true));
+});
+$('yt-auto-enabled').addEventListener('change', async (e) => {
+  try {
+    await youtubeAutoAction({ enabled: e.target.checked },
+      e.target.checked ? 'Auto feed chalu ho gaya.' : 'Auto feed band ho gaya.');
+  } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
+});
+$('btn-yt-auto-refresh').addEventListener('click', async () => {
+  try {
+    const d = await youtubeAutoAction({ refresh: true });
+    $('yt-auto-msg').textContent = `Taaza check ho gaya — ${d.refresh && d.refresh.added ? d.refresh.added + ' nayi video judi.' : 'koi nayi video nahi mili.'}`;
+  } catch (err) { toast(err.message, true); }
+});
+$('btn-add-yt-channel').addEventListener('click', async () => {
+  const url = $('yt-channel-url').value.trim();
+  if (!url) { toast('Channel link ya ID dalo.', true); return; }
+  try {
+    const data = await api('/api/admin/youtube-auto/channels', {
+      method: 'POST', body: { url, name: $('yt-channel-name').value.trim() },
+    });
+    renderYouTubeShorts(data.shorts || []); renderYouTubeAuto(data);
+    $('yt-channel-url').value = ''; $('yt-channel-name').value = '';
+    $('yt-auto-msg').textContent = data.message || 'Channel jud gaya.';
+    toast(data.message || 'Channel jud gaya.');
+  } catch (err) { $('yt-auto-msg').textContent = err.message; toast(err.message, true); }
 });
 $('btn-add-youtube').addEventListener('click', async () => {
   const btn = $('btn-add-youtube');

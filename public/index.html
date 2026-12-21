@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222c">
+<link rel="stylesheet" href="/style.css?v=20261222e">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -175,16 +175,20 @@
               <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
             </div>
           </div>
+          <div id="google-login-banner" class="google-login-banner">
+            <a id="btn-google-login" class="google-login-btn" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F" target="_blank" rel="noopener noreferrer">Google se login karo</a>
+            <p>Login Google par hoga. OpenTalk tumhara password nahi dekhta.</p>
+          </div>
           <div id="reel-feed" class="reel-feed" hidden></div>
           <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed"></div>
           <div id="yt-shorts-empty" class="reels-empty" hidden>
             <p><strong>Abhi koi YouTube Short nahi hai</strong></p>
-            <p class="muted">Owner admin panel se Shorts jodega, phir yahan official YouTube player me chalenge.</p>
+            <p class="muted">Taaza Shorts khud aate rahenge, yahan official YouTube player me chalenge.</p>
           </div>
           <div id="ig-feed" class="reel-feed ig-feed" hidden></div>
           <div id="ig-empty" class="reels-empty" hidden>
             <p><strong>Abhi koi Instagram reel nahi hai</strong></p>
-            <p class="muted">Owner admin panel se Instagram reel/post jodega, phir yahan official Instagram embed me dikhenge.</p>
+            <p class="muted">Instagram reel automatic nahi aati; owner admin panel se jodega, phir yahan official Instagram embed me dikhengi.</p>
           </div>
         </div>
 
@@ -648,6 +652,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222c"></script>
+<script src="/app.js?v=20261222e"></script>
 </body>
 </html>

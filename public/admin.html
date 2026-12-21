@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222c">
+<link rel="stylesheet" href="/admin.css?v=20261222e">
 </head>
 <body>
 <header class="topbar">
@@ -334,7 +334,20 @@
       <div class="section-head"><h2>YouTube Shorts</h2>
         <button id="btn-refresh-youtube" class="btn ghost" type="button">Refresh</button>
       </div>
-      <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai. <strong>Apne ya dusre kisi ke bhi</strong> public Short ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
+      <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai.</p>
+      <h3>🤖 Automatic feed</h3>
+      <p class="muted small">Neeche wale channel ki taaza video <strong>khud-ba-khud</strong> aati rahengi, har video ka link dalna nahi padega. Feed har baar alag kram (shuffle) me dikhegi.</p>
+      <label class="switch-row"><span><strong>Auto feed chalu</strong><small>Band karne par sirf haath se jode Short chalenge</small></span><input id="yt-auto-enabled" type="checkbox"></label>
+      <p><button id="btn-yt-auto-refresh" class="btn ghost" type="button">Abhi taaza video lao</button></p>
+      <div id="yt-channels-list" class="list"></div>
+      <label for="yt-channel-url">Naya channel jodo (youtube.com/channel/UC… link ya channel ID)</label>
+      <input id="yt-channel-url" type="text" placeholder="https://youtube.com/channel/UC…">
+      <label for="yt-channel-name">Channel naam (khaali chhod sakte ho)</label>
+      <input id="yt-channel-name" type="text" maxlength="80" placeholder="Jaise: Aaj Tak">
+      <p><button id="btn-add-yt-channel" class="btn primary" type="button">Channel jodo — video khud aayengi</button></p>
+      <p id="yt-auto-msg" class="muted small" role="status"></p>
+      <h3>Haath se Short jodo</h3>
+      <p class="muted small"><strong>Apne ya dusre kisi ke bhi</strong> public Short ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
       <label for="yt-url">YouTube Short / video link (ek ya kai, har line me ek)</label>
       <textarea id="yt-url" rows="4" placeholder="https://youtube.com/shorts/…&#10;https://youtube.com/shorts/…"></textarea>
       <label for="yt-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
@@ -356,6 +369,7 @@
         <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
       </div>
       <p class="muted small">Ye app ke Reels hisse me Instagram ke <strong>official embed</strong> me dikhte hain — video download nahi hoti, view asal account ko jata hai. <strong>Kisi ke bhi</strong> public reel/post ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
+      <p class="muted small">⚠️ Instagram ki reel <strong>automatic nahi</strong> aa sakti — Instagram bina login/API ke aisa official tareeka nahi deta, aur scraping/login wala jugaad surakshit nahi hai. Isliye yahan link dalna padega.</p>
       <label for="ig-url">Instagram reel / post link (ek ya kai, har line me ek)</label>
       <textarea id="ig-url" rows="4" placeholder="https://www.instagram.com/reel/…&#10;https://www.instagram.com/reel/…"></textarea>
       <label for="ig-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
@@ -457,6 +471,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222c"></script>
+<script src="/admin.js?v=20261222e"></script>
 </body>
 </html>
