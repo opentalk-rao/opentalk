@@ -3214,8 +3214,16 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     ${filler}
     <a href="https://www.instagram.com/tv/TvVideo0001/">lambi video</a>
   </body></html>`;
+  // Fallback: pehla source (Bing) band ho to dusra (DuckDuckGo) chale
+  const discoveryUrls = [];
   globalThis.__opentalkTrendFetch = async (url) => {
-    assert.match(String(url), /lite\.duckduckgo\.com/, 'khoj public search se, Instagram scrape nahi');
+    discoveryUrls.push(String(url));
+    assert.ok(!String(url).includes('instagram.com/reel'),
+      'khoj public search se, Instagram scrape nahi');
+    if (String(url).includes('bing.com')) {
+      return { ok: false, status: 503, text: async () => 'band hai' };
+    }
+    assert.match(String(url), /lite\.duckduckgo\.com/, 'dusra source DuckDuckGo');
     return { ok: true, status: 200, text: async () => ddgHtml };
   };
   try {
@@ -3225,6 +3233,11 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
       `surakshit link auto-approve (${JSON.stringify(discovered.data.discovery)})`);
     assert.equal(discovered.data.discovery.pending, 2, 'ganda/tv link manzoori me ruka');
     assert.equal(discovered.data.discovery.duplicates, 0, 'page ke andar duplicate ek hi baar');
+    assert.equal(discovered.data.discovery.source, 'DuckDuckGo public search',
+      'Bing band tha, DuckDuckGo se link mile');
+    assert.ok(discoveryUrls.some((u) => u.includes('bing.com'))
+      && discoveryUrls.some((u) => u.includes('lite.duckduckgo.com')),
+      'pehle Bing, phir DuckDuckGo try hua');
     igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
     assert.ok(!igPublic.some((x) => ['SafeReel001', 'UnsafeReel1'].includes(x.shortcode)),
       'dhundha link queue/manzoori se pehle feed me nahi');
@@ -3313,6 +3326,31 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
       'same reel sirf ek baar lagi');
     assert.ok(!igPublic.some((x) => x.shortcode === 'TvVideo0001'),
       'reject hui reel kabhi nahi lagi');
+    // Bing ke ck/a redirect me chhupa asal reel link (base64) bhi nikle
+    const bingTarget = 'https://www.instagram.com/reel/BingReel001/';
+    const bingB64 = Buffer.from(bingTarget).toString('base64').replace(/=+$/, '');
+    globalThis.__opentalkTrendFetch = async (url) => {
+      if (String(url).includes('bing.com')) {
+        return { ok: true, status: 200, text: async () =>
+          `<ol><li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&&amp;p=abc&amp;u=a1${bingB64}&amp;ntb=1">hindi comedy reel</a></h2></li></ol>` };
+      }
+      return { ok: false, status: 503, text: async () => 'band' };
+    };
+    const bingFound = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { discoverNow: true } });
+    assert.equal(bingFound.data.discovery.found, 1, 'Bing ck/a se reel link mila');
+    assert.equal(bingFound.data.discovery.source, 'Bing public search');
+    assert.equal(bingFound.data.discovery.autoApproved, 1);
+    // Sab source band hon to imaandaar galti dikhe, jhootha found nahi
+    globalThis.__opentalkTrendFetch = async () => ({
+      ok: false, status: 503, text: async () => 'band hai',
+    });
+    const allDown = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { discoverNow: true } });
+    assert.equal(allDown.data.discovery.found, 0, 'sab band to kuch nahi mila');
+    assert.match(String(allDown.data.discovery.error), /Sab public source band/,
+      'admin ko imaandaar haalat dikhe');
+    assert.match(String(allDown.data.bot.lastError), /Sab public source band/);
     // Feed har baar random kram me
     const orders = new Set();
     for (let i = 0; i < 6; i++) {
@@ -3454,6 +3492,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
       'RSS watch link bina nishan ke lambi video');
     assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').isFresh, true,
       'RSS upload tareekh se nayi pehchani');
+    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').category, 'facts',
+      'nayi auto row ki category sahi bhari (khiski nahi)');
+    assert.ok(Number(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').publishedAt) > 0,
+      'nayi auto row ki published tareekh number hai, category shabd nahi');
     // Category filter + mix me comedy 40%
     for (let i = 1; i <= 6; i++) {
       const c = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
@@ -3608,6 +3650,59 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     const chRemoved = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
       { method: 'DELETE' });
     assert.equal(chRemoved.status, 200);
+    // Khiski hui purani auto row ki marammat: source me channel_id,
+    // channel_id me published timestamp, published_at me category shabd,
+    // category me creator_size, creator_size me video_kind, video_kind
+    // me created_at — aisi row feed padhte hi seedhi ho jaye, manual
+    // row ko haath na lage, aur dobara chalane par nuksan na ho.
+    const shiftedPub = Date.now() - 2 * dayMs;
+    const shiftedCreated = Date.now() - dayMs;
+    db.prepare(
+      `INSERT INTO youtube_shorts
+         (video_id, title, channel_name, channel_handle, sort_order, source,
+          channel_id, published_at, category, creator_size, video_kind, created_at)
+       VALUES ('shifted0001', 'Khiski Hui Short #shorts', 'CarryMinati',
+         '@CarryMinati', 9999, 'UCj22tfcQrWG7EMEKS0qLeEg', ?, 'comedy',
+         'bada', 'short', ?, 0)`
+    ).run(shiftedPub, shiftedCreated);
+    db.prepare(
+      `INSERT INTO youtube_shorts
+         (video_id, title, channel_name, channel_handle, sort_order, source,
+          channel_id, published_at, category, creator_size, video_kind, created_at)
+       VALUES ('manualkeep1', 'Manual Short', 'Manual Channel', '@manualkeep',
+         9998, 'manual', '', ?, 'facts', 'chhota', 'short', ?)`
+    ).run(shiftedPub, shiftedCreated);
+    const repairedFeed = (await user.call('/api/youtube-shorts')).data.shorts;
+    const repaired = repairedFeed.find((x) => x.videoId === 'shifted0001');
+    assert.ok(repaired, 'marammat ke baad row feed me');
+    assert.equal(repaired.source, 'auto', 'source seedha hua');
+    assert.equal(repaired.category, 'comedy', 'category published_at wale shabd se wapas');
+    assert.equal(repaired.creatorSize, 'bada', 'creator size channel se wapas');
+    assert.equal(repaired.videoKind, 'short');
+    assert.equal(repaired.publishedAt, shiftedPub, 'published tareekh channel_id wale timestamp se wapas');
+    assert.equal(repaired.isFresh, true, 'nayi pehchan wapas');
+    const repairedRow = db.prepare(
+      "SELECT * FROM youtube_shorts WHERE video_id='shifted0001'").get();
+    assert.equal(repairedRow.channel_id, 'UCj22tfcQrWG7EMEKS0qLeEg',
+      'channel_id source se wapas (creator gap ki chaabi sahi)');
+    assert.equal(repairedRow.created_at, shiftedCreated,
+      'created_at video_kind wale timestamp se wapas');
+    const manualRow = db.prepare(
+      "SELECT * FROM youtube_shorts WHERE video_id='manualkeep1'").get();
+    assert.equal(manualRow.source, 'manual', 'manual row ko haath nahi laga');
+    assert.equal(manualRow.category, 'facts');
+    assert.equal(manualRow.creator_size, 'chhota');
+    // Dobara feed padho: marammat idempotent, row waise hi rahe
+    await user.call('/api/youtube-shorts');
+    const repairedAgain = db.prepare(
+      "SELECT * FROM youtube_shorts WHERE video_id='shifted0001'").get();
+    assert.deepEqual(
+      [repairedAgain.source, repairedAgain.channel_id, repairedAgain.published_at,
+        repairedAgain.category, repairedAgain.creator_size, repairedAgain.video_kind,
+        repairedAgain.created_at],
+      ['auto', 'UCj22tfcQrWG7EMEKS0qLeEg', shiftedPub, 'comedy', 'bada', 'short',
+        shiftedCreated],
+      'marammat dobara chale to nuksan nahi');
     // Auto band/chalu
     const off = await admin.call('/api/admin/youtube-auto',
       { method: 'POST', body: { enabled: false } });
