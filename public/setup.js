@@ -11,13 +11,13 @@ async function loadStatus() {
   try {
     const resp = await fetch('/api/admin/setup-status');
     const data = await resp.json();
-    if (data.setupDone) {
-      $('setup-status').textContent = 'Setup pehle hi ho chuka hai. Ye page ab band hai.';
+    if (data.brevoSetupDone) {
+      $('setup-status').textContent = 'Brevo setup pehle hi ho chuka hai. Ye page ab band hai.';
       $('setup-form').hidden = true;
-    } else if (data.configured) {
-      $('setup-status').textContent = 'Email key pehle se lagi hui hai.';
+    } else if (data.brevoConfigured) {
+      $('setup-status').textContent = 'Brevo key pehle se lagi hui hai.';
     } else {
-      $('setup-status').textContent = 'Email key abhi nahi lagi hai.';
+      $('setup-status').textContent = 'Brevo key abhi nahi lagi hai.';
     }
   } catch {
     $('setup-status').textContent = '';
@@ -28,7 +28,7 @@ $('btn-setup').addEventListener('click', async () => {
   const setupCode = $('setup-code').value.trim();
   const apiKey = $('setup-key').value.trim();
   if (!setupCode || !apiKey) {
-    show('Setup code aur Resend key dono daalo.', false);
+    show('Setup code aur Brevo key dono daalo.', false);
     return;
   }
   const btn = $('btn-setup');
@@ -36,7 +36,7 @@ $('btn-setup').addEventListener('click', async () => {
   btn.textContent = 'Check ho raha hai…';
   show('', false);
   try {
-    const resp = await fetch('/api/admin/setup-resend', {
+    const resp = await fetch('/api/admin/setup-brevo', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ setupCode, apiKey }),
@@ -46,7 +46,7 @@ $('btn-setup').addEventListener('click', async () => {
     if (resp.ok && data.ok) {
       $('setup-code').value = '';
       $('setup-form').hidden = true;
-      show(data.message || 'Ho gaya! Email key lag gayi hai.', true);
+      show(data.message || 'Ho gaya! Brevo key lag gayi hai.', true);
       loadStatus();
     } else {
       show(data.error || 'Kuch gadbad ho gayi. Dobara try karo.', false);

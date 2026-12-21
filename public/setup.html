@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>OpenTalk Setup — Email key lagao</title>
+<title>OpenTalk Setup — Brevo key lagao</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/style.css?v=20261221b">
 </head>
@@ -13,13 +13,14 @@
   <div class="card">
     <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
     <h1 class="brand">OpenTalk Setup</h1>
-    <p class="muted">Ye page sirf ek baar ke liye hai. Setup code aur apni Resend key daalo, phir OTP email jaana shuru ho jayega.</p>
+    <p class="muted">Ye page sirf ek baar ke liye hai. Setup code aur apni <strong>Brevo API key</strong> daalo, phir OTP sabke email par jaana shuru ho jayega — bina domain ke bhi.</p>
     <p id="setup-status" class="small muted"></p>
     <div id="setup-form">
       <label for="setup-code">Setup code (8-digit)</label>
       <input id="setup-code" type="password" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="••••••••">
-      <label for="setup-key">Resend API key</label>
-      <input id="setup-key" type="password" autocomplete="off" placeholder="re_...">
+      <label for="setup-key">Brevo API key</label>
+      <input id="setup-key" type="password" autocomplete="off" placeholder="xkeysib-...">
+      <p class="small muted">Key <strong>xkeysib-</strong> se shuru hoti hai. Brevo site par Settings → SMTP &amp; API → API Keys me milegi.</p>
       <button id="btn-setup" class="btn primary">Key lagao</button>
     </div>
     <p id="setup-msg" class="error" role="alert"></p>
@@ -27,6 +28,6 @@
     <p class="small"><a href="/">← OpenTalk par wapas</a></p>
   </div>
 </section>
-<script src="/setup.js?v=20261221b"></script>
+<script src="/setup.js?v=20261221c"></script>
 </body>
 </html>
