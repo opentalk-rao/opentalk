@@ -345,14 +345,22 @@ app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
   if (!(MAILER === 'stub' && NODE_ENV === 'test')) {
     let resp;
     try {
-      resp = await fetch('https://api.resend.com/domains', {
-        headers: { Authorization: `Bearer ${apiKey}`, 'User-Agent': 'OpenTalk/1.0' },
+      // Asli test: owner email par ek test mail bhejo (sending-only key bhi chalegi).
+      resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'User-Agent': 'OpenTalk/1.0' },
+        body: JSON.stringify({
+          from: OTP_FROM,
+          to: [SUPPORT_EMAIL],
+          subject: 'OpenTalk setup test',
+          text: 'Badhaai ho! OpenTalk website me email key lag gayi hai. Ab login par OTP aayega.',
+        }),
       });
     } catch {
       return res.status(502).json({ ok: false, error: 'Resend se connect nahi ho paya. Internet check karke dobara try karo, key save nahi hui hai.' });
     }
     if (resp.status === 401) {
-      return res.status(400).json({ ok: false, error: 'Resend ne ye key nahi maani. Sahi key daalo, key save nahi hui hai.' });
+      return res.status(400).json({ ok: false, error: 'Resend ne ye key nahi maani (401). Resend site se nayi key bana kar daalo, key save nahi hui hai.' });
     }
     // 403 = sending-only (restricted) key: domains nahi dekh sakti, lekin email bhej sakti hai — ye sahi key hai.
     if (!resp.ok && resp.status !== 403) {
