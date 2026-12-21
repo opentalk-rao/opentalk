@@ -5118,7 +5118,6 @@ function showShortsCategoryPicker() {
     btn.addEventListener('click', () => chooseShortsCategory(id));
     grid.appendChild(btn);
   }
-  $('google-login-banner').hidden = state.reelsMode !== 'youtube';
   if (state.reelsMode !== 'youtube') hideShortsCategoryPicker();
   picker.hidden = false;
   unloadYtShorts();
@@ -5215,7 +5214,6 @@ function setReelsMode(mode, load = true) {
   }
   document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
   $('reel-feed').hidden = true;
-  $('google-login-banner').hidden = state.reelsMode !== 'youtube';
   $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube';
   $('ig-feed').hidden = state.reelsMode !== 'instagram';
   $('btn-shorts-search').hidden = state.reelsMode !== 'youtube';
@@ -5342,6 +5340,19 @@ function embedActionRail(context, shareUrl, shareTitle) {
   }
   return actions;
 }
+
+// Sirf creator ki ID (@handle) chhoti si dikhti hai — click par creator ke
+// asal channel/profile par jata hai. Title/hashtag overlay nahi hai.
+function creatorIdChip(handle, url) {
+  const clean = String(handle || '').trim();
+  if (!clean || !url) return null;
+  const chip = el('a', 'creator-id-chip', clean.startsWith('@') ? clean : `@${clean}`);
+  chip.href = url;
+  chip.target = '_blank';
+  chip.rel = 'noopener noreferrer';
+  chip.setAttribute('aria-label', `${chip.textContent} ka channel kholo`);
+  return chip;
+}
 function ytShortNode(short) {
   const item = el('article', 'reel-item yt-short-item');
   item.dataset.shortId = short.id;
@@ -5363,6 +5374,8 @@ function ytShortNode(short) {
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   wrap.appendChild(frame);
   item.appendChild(wrap);
+  const ytChip = creatorIdChip(short.channelHandle, short.channelUrl);
+  if (ytChip) item.appendChild(ytChip);
 
 
   const actions = embedActionRail(
@@ -5464,6 +5477,8 @@ function igEmbedNode(embed) {
   wrap.appendChild(fallback);
 
   item.appendChild(wrap);
+  const igChip = creatorIdChip(embed.accountHandle, embed.profileUrl);
+  if (igChip) item.appendChild(igChip);
   item.appendChild(embedActionRail(
     { mode: 'instagram', embedId: embed.id, shortcode: embed.shortcode },
     embed.permalink, embed.title || 'Instagram reel'));
@@ -5711,7 +5726,6 @@ async function openReelById(id) {
     btn.classList.remove('active');
     btn.setAttribute('aria-selected', 'false');
   }
-  $('google-login-banner').hidden = true;
   $('yt-shorts-feed').hidden = true;
   $('yt-shorts-empty').hidden = true;
   $('ig-feed').hidden = true;
