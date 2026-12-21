@@ -150,7 +150,7 @@ html[data-theme="dark"] .tab.active { background: #173a55; }
 .status-compose input { flex: 1 1 auto; min-width: 0; width: auto; border-radius: 999px; }
 .status-compose .btn { flex: 0 0 auto; width: auto; }
 .status-row { display: flex; gap: 12px; padding: 11px 16px; align-items: flex-start; min-width: 0; }
-.status-row > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.status-row .chat-row-main { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .you-head { display: flex; gap: 14px; align-items: center; padding: 16px; min-width: 0; }
 .you-head > div { min-width: 0; overflow-wrap: anywhere; }
 .you-name { font-size: 20px; font-weight: 700; margin: 0; }
@@ -425,3 +425,117 @@ html[data-theme="dark"] .composer input { background: var(--surface); }
 .call-screen { z-index: 400; }
 
 .local-video.mirror { transform: scaleX(-1); }
+
+
+/* ---- Avatar stretch root-fix + status (2026-12-21h) ----
+   .status-row > div {flex:1} avatar par bhi lag raha tha (specificity
+   .avatar se zyada), isliye gol avatar bada neela oval ban gaya tha.
+   Ab har avatar fixed square hai, koi flex rule use kheench nahi sakta. */
+.avatar {
+  flex: 0 0 auto !important;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+  max-width: none;
+  overflow: hidden;
+}
+.avatar:not(.big):not(.mini):not(.call-avatar) {
+  width: 48px; height: 48px; min-width: 48px; max-width: 48px;
+  min-height: 48px; max-height: 48px;
+}
+.avatar.big { width: 64px; height: 64px; min-width: 64px; max-width: 64px; min-height: 64px; max-height: 64px; }
+.avatar.mini { width: 26px; height: 26px; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }
+.group-member .avatar { width: 40px; height: 40px; min-width: 40px; max-width: 40px; min-height: 40px; max-height: 40px; }
+.msg .sender-row .avatar { width: 22px; height: 22px; min-width: 22px; max-width: 22px; min-height: 22px; max-height: 22px; }
+.avatar.call-avatar { width:118px;height:118px;min-width:118px;max-width:118px;min-height:118px;max-height:118px;aspect-ratio:1/1;flex:0 0 auto !important; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.avatar .dot { overflow: visible; }
+.chat-row .avatar, .user-row .avatar, .status-row .avatar, .chat-header .avatar { flex: 0 0 auto !important; }
+
+/* Status list: WhatsApp jaisa */
+.status-row {
+  display: flex; gap: 12px; align-items: center; width: 100%;
+  padding: 11px 16px; min-width: 0; text-align: left;
+}
+button.status-row { background: transparent; border: 0; cursor: pointer; color: var(--ink); font: inherit; }
+button.status-row:hover { background: var(--surface); }
+.status-row .chat-row-main { display: flex; flex-direction: column; gap: 2px; }
+.status-avatar-wrap {
+  position: relative; flex: 0 0 auto; width: 56px; height: 56px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.status-avatar-wrap .avatar { width: 48px; height: 48px; }
+.status-ring {
+  border-radius: 50%; padding: 3px;
+  background: conic-gradient(from 210deg, #0b84e6, #25c05e, #7b5cff, #0b84e6);
+}
+.status-ring.seen { background: var(--border); }
+.status-ring .avatar { border: 2px solid var(--bg); }
+.status-plus-badge {
+  position: absolute; right: 0; bottom: 0; width: 20px; height: 20px;
+  border-radius: 50%; background: var(--blue); color: #fff; font-weight: 800;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+  border: 2px solid var(--bg); z-index: 2;
+}
+.my-status-row { border-bottom: 1px solid var(--border); }
+.status-add-actions { display: flex; gap: 8px; padding: 12px 16px 4px; }
+.status-add-btn {
+  flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 10px 8px; font: inherit; font-weight: 700; cursor: pointer;
+}
+.status-add-btn .icon { color: var(--blue); display: inline-flex; }
+.status-add-btn .icon svg { width: 19px; height: 19px; }
+.status-section-title { padding: 14px 16px 2px; margin: 0; font-size: 15px; color: var(--muted); }
+.status-media-compose { margin: 12px 16px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
+.status-media-compose img, .status-media-compose video {
+  width: 100%; max-height: 320px; object-fit: contain; border-radius: 12px; background: #000; display: block;
+}
+.status-media-compose input { margin-top: 10px; border-radius: 999px; }
+.status-compose-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.status-compose-actions .btn { width: auto; margin-top: 8px; }
+.status-sheet-options { display: flex; gap: 8px; margin: 8px 0 14px; }
+/* You tab profile photo par status ring */
+.avatar-photo-btn.has-status .avatar {
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--blue);
+}
+
+/* Status viewer full-screen */
+.status-viewer {
+  position: fixed; inset: 0; z-index: 350; background: #000; color: #fff;
+  display: flex; flex-direction: column;
+  padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+}
+.status-progress { display: flex; gap: 5px; }
+.status-progress-seg { flex: 1 1 0; height: 3px; border-radius: 999px; background: rgba(255,255,255,.35); overflow: hidden; }
+.status-progress-fill { height: 100%; width: 0; background: #fff; border-radius: 999px; }
+.status-viewer-head { display: flex; align-items: center; gap: 10px; padding: 12px 2px; }
+.status-viewer-avatar { width: 42px !important; height: 42px !important; min-width: 42px; max-width: 42px; min-height: 42px; max-height: 42px; font-size: 17px; }
+.status-viewer-meta { flex: 1; min-width: 0; }
+.status-viewer-meta p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#status-viewer-name { font-weight: 700; }
+#status-viewer-time { color: rgba(255,255,255,.75); font-size: 13px; }
+.status-viewer-icon { color: #fff; background: rgba(255,255,255,.14); }
+.status-viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 14px; }
+.status-viewer-media { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.status-viewer-text {
+  width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 28px; font-size: clamp(26px, 7vw, 44px); font-weight: 750;
+  line-height: 1.25; overflow-wrap: anywhere;
+  background: linear-gradient(150deg, #0b84e6, #123f7b 65%, #1faa55);
+}
+.status-nav-zone { position: absolute; top: 0; bottom: 0; width: 32%; background: transparent; border: 0; cursor: pointer; z-index: 3; }
+.status-nav-zone.prev { left: 0; }
+.status-nav-zone.next { right: 0; }
+.status-viewer-caption { text-align: center; margin: 10px 8px 0; overflow-wrap: anywhere; }
+.status-viewer-views { text-align: center; margin: 8px 8px 0; color: rgba(255,255,255,.8); font-size: 13px; }
+.status-reply-form { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.status-reply-form input {
+  flex: 1 1 auto; min-width: 0; width: auto; border-radius: 999px;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.35); color: #fff;
+}
+.status-reply-form input::placeholder { color: rgba(255,255,255,.75); }
+.status-reply-form .send-btn {
+  flex: 0 0 48px; width: 48px; min-width: 48px; max-width: 48px;
+  height: 48px; min-height: 48px; max-height: 48px; border-radius: 50%; margin-top: 0;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}

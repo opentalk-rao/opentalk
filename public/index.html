@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221g">
+<link rel="stylesheet" href="/style.css?v=20261221h">
 </head>
 <body>
 
@@ -85,12 +85,36 @@
         </div>
 
         <div id="pane-updates" class="pane" hidden>
-          <div class="status-compose">
-            <input id="status-input" type="text" maxlength="280" placeholder="Apna status likho (24 ghante)">
-            <button id="btn-post-status" class="btn primary small-btn">Lagao</button>
+          <button id="my-status-row" class="status-row my-status-row" type="button">
+            <span class="status-avatar-wrap" id="my-status-avatar-wrap">
+              <span class="avatar status-avatar" id="my-status-avatar">?</span>
+              <span class="status-plus-badge" aria-hidden="true">+</span>
+            </span>
+            <span class="chat-row-main">
+              <span class="chat-name">Mera status</span>
+              <span class="chat-sub" id="my-status-sub">Photo, video ya text status lagao</span>
+            </span>
+          </button>
+          <div class="status-add-actions" aria-label="Status lagao">
+            <button id="btn-add-status-text" class="status-add-btn" type="button"><span class="icon" data-icon="chat"></span>Text</button>
+            <button id="btn-add-status-photo" class="status-add-btn" type="button"><span class="icon" data-icon="image"></span>Photo</button>
+            <button id="btn-add-status-video" class="status-add-btn" type="button"><span class="icon" data-icon="video"></span>Video</button>
           </div>
+          <input id="status-photo-file" type="file" accept="image/*" hidden>
+          <input id="status-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden>
+          <div id="status-media-compose" class="status-media-compose" hidden>
+            <img id="status-media-preview-img" alt="Chuni hui status photo" hidden>
+            <video id="status-media-preview-video" controls playsinline hidden></video>
+            <input id="status-caption" type="text" maxlength="280" placeholder="Caption likho (chaaho to)">
+            <p id="status-compose-note" class="muted small"></p>
+            <div class="status-compose-actions">
+              <button id="btn-cancel-status-media" class="btn ghost small-btn" type="button">Cancel</button>
+              <button id="btn-post-status-media" class="btn primary small-btn" type="button">Status lagao</button>
+            </div>
+          </div>
+          <h3 class="status-section-title">Doston ke status</h3>
           <div id="status-list"></div>
-          <p id="status-empty" class="empty muted" hidden>Abhi koi status nahi hai. Pehla status tum lagao!</p>
+          <p id="status-empty" class="empty muted" hidden>Abhi kisi dost ka status nahi hai.</p>
         </div>
 
         <div id="pane-communities" class="pane" hidden>
@@ -242,6 +266,52 @@
   </div>
 </section>
 
+<!-- Status viewer -->
+<section id="status-viewer" class="status-viewer" hidden aria-label="Status dekho">
+  <div id="status-progress" class="status-progress" aria-hidden="true"></div>
+  <header class="status-viewer-head">
+    <span class="avatar status-viewer-avatar" id="status-viewer-avatar">?</span>
+    <div class="status-viewer-meta">
+      <p id="status-viewer-name"></p>
+      <p id="status-viewer-time"></p>
+    </div>
+    <button id="btn-delete-status" class="icon-btn status-viewer-icon" aria-label="Status hatao" hidden><span class="icon" data-icon="trash"></span></button>
+    <button id="btn-close-status-viewer" class="icon-btn status-viewer-icon" aria-label="Status band karo"><span class="icon" data-icon="close"></span></button>
+  </header>
+  <div id="status-viewer-stage" class="status-viewer-stage">
+    <div id="status-viewer-text" class="status-viewer-text" hidden></div>
+    <img id="status-viewer-img" class="status-viewer-media" alt="Status photo" hidden>
+    <video id="status-viewer-video" class="status-viewer-media" autoplay playsinline hidden></video>
+    <button id="status-prev-zone" class="status-nav-zone prev" aria-label="Pichla status"></button>
+    <button id="status-next-zone" class="status-nav-zone next" aria-label="Agla status"></button>
+  </div>
+  <p id="status-viewer-caption" class="status-viewer-caption" hidden></p>
+  <p id="status-viewer-views" class="status-viewer-views" hidden></p>
+  <form id="status-reply-form" class="status-reply-form" hidden>
+    <input id="status-reply-input" type="text" maxlength="1000" placeholder="Status par reply karo" autocomplete="off">
+    <button class="btn primary send-btn" type="submit" aria-label="Reply bhejo"><span class="icon" data-icon="send"></span></button>
+  </form>
+</section>
+
+<!-- Status add sheet -->
+<div id="status-sheet-backdrop" class="sheet-backdrop" hidden>
+  <div class="sheet">
+    <h2>Status lagao</h2>
+    <div class="status-sheet-options">
+      <button id="sheet-status-text" class="status-add-btn" type="button"><span class="icon" data-icon="chat"></span>Text</button>
+      <button id="sheet-status-photo" class="status-add-btn" type="button"><span class="icon" data-icon="image"></span>Photo</button>
+      <button id="sheet-status-video" class="status-add-btn" type="button"><span class="icon" data-icon="video"></span>Video</button>
+    </div>
+    <div id="status-text-compose" hidden>
+      <label for="status-input">Apna status likho (24 ghante)</label>
+      <input id="status-input" type="text" maxlength="280" placeholder="Aaj ka din badhiya hai">
+      <button id="btn-post-status" class="btn primary block" type="button">Status lagao</button>
+    </div>
+    <p id="status-sheet-error" class="error" role="alert"></p>
+    <button id="btn-close-status-sheet" class="btn ghost block" type="button">Band karo</button>
+  </div>
+</div>
+
 <!-- QR scanner -->
 <section id="scan-screen" class="scan-screen" hidden aria-label="QR code scanner">
   <header class="scan-header">
@@ -287,6 +357,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221g"></script>
+<script src="/app.js?v=20261221h"></script>
 </body>
 </html>

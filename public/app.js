@@ -12,6 +12,9 @@ const state = {
   call: null,
   scanStream: null,
   scanTimer: null,
+  statuses: [],
+  statusViewer: null,
+  pendingStatusMedia: null,
 };
 
 
@@ -216,6 +219,7 @@ async function enterApp() {
   showView('view-main');
   renderYou();
   connectSocket();
+  loadStatuses();
   await loadChats();
   await openPendingQrUser();
 }
@@ -577,32 +581,403 @@ $('chat-report').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- status
+function myStatuses() {
+  return state.statuses.filter((s) => s.mine);
+}
+function updateMyStatusUi() {
+  if (!state.me) return;
+  const mine = myStatuses();
+  fillAvatar($('my-status-avatar'), state.me.name, state.me.username, state.me.avatar, false);
+  const wrap = $('my-status-avatar-wrap');
+  wrap.classList.toggle('status-ring', mine.length > 0);
+  wrap.classList.remove('seen');
+  $('my-status-sub').textContent = mine.length
+    ? `${mine.length} status active hai · tap karke dekho`
+    : 'Photo, video ya text status lagao';
+  const photoBtn = $('btn-avatar-photo');
+  if (photoBtn) photoBtn.classList.toggle('has-status', mine.length > 0);
+}
+function statusGroups() {
+  const groups = new Map();
+  for (const s of state.statuses) {
+    if (s.mine) continue;
+    if (!groups.has(s.userId)) groups.set(s.userId, []);
+    groups.get(s.userId).push(s);
+  }
+  return [...groups.values()]
+    .map((items) => items.sort((a, b) => a.createdAt - b.createdAt))
+    .sort((a, b) => {
+      const aSeen = a.every((s) => s.seen);
+      const bSeen = b.every((s) => s.seen);
+      if (aSeen !== bSeen) return aSeen ? 1 : -1;
+      return b[b.length - 1].createdAt - a[a.length - 1].createdAt;
+    });
+}
+function renderStatuses() {
+  updateMyStatusUi();
+  const list = $('status-list');
+  list.textContent = '';
+  const groups = statusGroups();
+  for (const items of groups) {
+    const latest = items[items.length - 1];
+    const allSeen = items.every((s) => s.seen);
+    const row = el('button', 'status-row');
+    row.type = 'button';
+    const wrap = el('span', `status-avatar-wrap status-ring${allSeen ? ' seen' : ''}`);
+    wrap.appendChild(avatarNode(latest.name, latest.username, false, latest.avatar));
+    row.appendChild(wrap);
+    const main = el('span', 'chat-row-main');
+    main.appendChild(el('span', 'chat-name', latest.name || `@${latest.username}`));
+    const kind = latest.type === 'image' ? 'Photo status' : latest.type === 'video' ? 'Video status' : latest.body;
+    main.appendChild(el('span', 'chat-sub', `${fmtTime(latest.createdAt)} · ${kind}${items.length > 1 ? ` · ${items.length} status` : ''}`));
+    row.appendChild(main);
+    row.addEventListener('click', () => openStatusViewer(items));
+    list.appendChild(row);
+  }
+  $('status-empty').hidden = groups.length > 0;
+}
 async function loadStatuses() {
   try {
     const data = await api('/api/status');
-    const list = $('status-list');
-    list.textContent = '';
-    for (const s of data.statuses) {
-      const row = el('div', 'status-row');
-      row.appendChild(avatarNode(s.name, s.username, false, s.avatar));
-      const main = el('div', 'chat-row-main');
-      main.appendChild(el('div', 'chat-name', s.mine ? 'Mera status' : `${s.name} · @${s.username}`));
-      main.appendChild(el('div', '', s.body));
-      main.appendChild(el('div', 'chat-sub', fmtTime(s.createdAt)));
-      row.appendChild(main);
-      list.appendChild(row);
-    }
-    $('status-empty').hidden = data.statuses.length > 0;
+    state.statuses = data.statuses || [];
+    renderStatuses();
   } catch (e) { console.error(e); }
 }
+function openStatusSheet(showText = false) {
+  $('status-sheet-backdrop').hidden = false;
+  $('status-sheet-error').textContent = '';
+  $('status-text-compose').hidden = !showText;
+  if (showText) $('status-input').focus();
+}
+function closeStatusSheet() { $('status-sheet-backdrop').hidden = true; }
+$('my-status-row').addEventListener('click', () => {
+  const mine = myStatuses();
+  if (mine.length) openStatusViewer(mine);
+  else openStatusSheet(false);
+});
+$('btn-add-status-text').addEventListener('click', () => openStatusSheet(true));
+$('sheet-status-text').addEventListener('click', () => openStatusSheet(true));
+$('btn-close-status-sheet').addEventListener('click', closeStatusSheet);
+$('status-sheet-backdrop').addEventListener('click', (e) => {
+  if (e.target === $('status-sheet-backdrop')) closeStatusSheet();
+});
 $('btn-post-status').addEventListener('click', async () => {
   const body = $('status-input').value.trim();
-  if (!body) return;
+  if (!body) { $('status-sheet-error').textContent = 'Pehle status likho.'; return; }
   try {
     await api('/api/status', { method: 'POST', body: { body } });
     $('status-input').value = '';
-    loadStatuses();
-  } catch (e) { alert(e.message); }
+    closeStatusSheet();
+    await loadStatuses();
+  } catch (e) { $('status-sheet-error').textContent = e.message; }
+});
+$('status-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('btn-post-status').click();
+});
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('File padh nahi payi. Dobara chuno.'));
+    reader.readAsDataURL(file);
+  });
+}
+async function fileToStatusImageDataUrl(file) {
+  if (!file || !file.type.startsWith('image/')) throw new Error('Photo wali file chuno.');
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); }
+  catch { throw new Error('Ye photo khul nahi payi. Dusri photo chuno.'); }
+  const maxSide = 1080;
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  try {
+    for (const quality of [0.86, 0.78, 0.68, 0.58]) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (blob && blob.size <= 2 * 1024 * 1024) return readFileAsDataUrl(blob);
+    }
+  } finally {
+    if (bitmap.close) bitmap.close();
+  }
+  throw new Error('Photo bahut badi hai. Chhoti photo chuno.');
+}
+function videoDurationSeconds(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => {
+      const duration = video.duration;
+      URL.revokeObjectURL(url);
+      if (Number.isFinite(duration) && duration > 0) resolve(duration);
+      else reject(new Error('Video ki lambai padh nahi payi. Dusra video chuno.'));
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Ye video khul nahi paya. MP4/WebM video chuno.'));
+    };
+    video.src = url;
+  });
+}
+function clearPendingStatusMedia() {
+  if (state.pendingStatusMedia && state.pendingStatusMedia.previewUrl) {
+    URL.revokeObjectURL(state.pendingStatusMedia.previewUrl);
+  }
+  state.pendingStatusMedia = null;
+  $('status-media-compose').hidden = true;
+  $('status-media-preview-img').hidden = true;
+  $('status-media-preview-img').removeAttribute('src');
+  const video = $('status-media-preview-video');
+  video.pause();
+  video.hidden = true;
+  video.removeAttribute('src');
+  $('status-caption').value = '';
+  $('status-compose-note').textContent = '';
+}
+async function prepareStatusMedia(file, kind) {
+  closeStatusSheet();
+  $('status-compose-note').textContent = kind === 'video' ? 'Video check ho raha hai…' : 'Photo taiyaar ho rahi hai…';
+  $('status-media-compose').hidden = false;
+  try {
+    if (kind === 'image') {
+      const media = await fileToStatusImageDataUrl(file);
+      state.pendingStatusMedia = { kind, media, previewUrl: null, durationSeconds: null };
+      $('status-media-preview-img').src = media;
+      $('status-media-preview-img').hidden = false;
+      $('status-media-preview-video').hidden = true;
+      $('status-compose-note').textContent = 'Photo 24 ghante ke status me lagegi.';
+    } else {
+      if (!file.type.startsWith('video/')) throw new Error('Video wali file chuno.');
+      if (file.size > 10 * 1024 * 1024) throw new Error('Video bahut bada hai. 10 MB se chhota, 30 second tak ka video chuno.');
+      const durationSeconds = await videoDurationSeconds(file);
+      if (durationSeconds > 30.5) throw new Error('Video 30 second se lamba hai. Chhota video chuno.');
+      const media = await readFileAsDataUrl(file);
+      const previewUrl = URL.createObjectURL(file);
+      state.pendingStatusMedia = { kind, media, previewUrl, durationSeconds };
+      const video = $('status-media-preview-video');
+      video.src = previewUrl;
+      video.hidden = false;
+      $('status-media-preview-img').hidden = true;
+      $('status-compose-note').textContent = `Video ${Math.ceil(durationSeconds)} second ka hai, 24 ghante rahega.`;
+    }
+    $('status-caption').focus();
+  } catch (e) {
+    clearPendingStatusMedia();
+    alert(e.message);
+  }
+}
+$('btn-add-status-photo').addEventListener('click', () => $('status-photo-file').click());
+$('sheet-status-photo').addEventListener('click', () => $('status-photo-file').click());
+$('btn-add-status-video').addEventListener('click', () => $('status-video-file').click());
+$('sheet-status-video').addEventListener('click', () => $('status-video-file').click());
+$('status-photo-file').addEventListener('change', () => {
+  const file = $('status-photo-file').files && $('status-photo-file').files[0];
+  $('status-photo-file').value = '';
+  if (file) prepareStatusMedia(file, 'image');
+});
+$('status-video-file').addEventListener('change', () => {
+  const file = $('status-video-file').files && $('status-video-file').files[0];
+  $('status-video-file').value = '';
+  if (file) prepareStatusMedia(file, 'video');
+});
+$('btn-cancel-status-media').addEventListener('click', clearPendingStatusMedia);
+$('btn-post-status-media').addEventListener('click', async () => {
+  const pending = state.pendingStatusMedia;
+  if (!pending) return;
+  $('btn-post-status-media').disabled = true;
+  $('status-compose-note').textContent = 'Status lag raha hai…';
+  try {
+    await api('/api/status/media', {
+      method: 'POST',
+      body: {
+        media: pending.media,
+        caption: $('status-caption').value.trim(),
+        durationSeconds: pending.durationSeconds,
+      },
+    });
+    clearPendingStatusMedia();
+    await loadStatuses();
+  } catch (e) {
+    $('status-compose-note').textContent = e.message;
+  } finally {
+    $('btn-post-status-media').disabled = false;
+  }
+});
+
+// Status viewer: progress, tap next/prev, auto-advance, seen, reply.
+function stopStatusTimer() {
+  const viewer = state.statusViewer;
+  if (!viewer) return;
+  clearTimeout(viewer.timer);
+  clearInterval(viewer.progressTimer);
+  viewer.timer = null;
+  viewer.progressTimer = null;
+}
+function closeStatusViewer() {
+  stopStatusTimer();
+  const video = $('status-viewer-video');
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  $('status-viewer').hidden = true;
+  state.statusViewer = null;
+  renderStatuses();
+}
+function openStatusViewer(items) {
+  if (!items || !items.length) return;
+  state.statusViewer = { items: [...items], index: 0, timer: null, progressTimer: null, paused: false };
+  $('status-viewer').hidden = false;
+  showStatusItem(0);
+}
+function markStatusSeen(item) {
+  if (item.mine || item.seen) return;
+  item.seen = true;
+  const inState = state.statuses.find((s) => s.id === item.id);
+  if (inState) inState.seen = true;
+  api(`/api/statuses/${item.id}/view`, { method: 'POST' }).catch(() => {});
+}
+function startStatusProgress(durationMs) {
+  const viewer = state.statusViewer;
+  if (!viewer) return;
+  stopStatusTimer();
+  const fill = document.querySelectorAll('.status-progress-fill')[viewer.index];
+  const startedAt = Date.now();
+  viewer.progressTimer = setInterval(() => {
+    if (!state.statusViewer || viewer.paused) return;
+    const pct = Math.min(100, ((Date.now() - startedAt) / durationMs) * 100);
+    if (fill) fill.style.width = `${pct}%`;
+  }, 50);
+  viewer.timer = setTimeout(() => nextStatus(1), durationMs);
+}
+function showStatusItem(index) {
+  const viewer = state.statusViewer;
+  if (!viewer) return;
+  if (index < 0) index = 0;
+  if (index >= viewer.items.length) { closeStatusViewer(); return; }
+  viewer.index = index;
+  viewer.paused = false;
+  const item = viewer.items[index];
+  markStatusSeen(item);
+
+  const progress = $('status-progress');
+  progress.textContent = '';
+  viewer.items.forEach((_, i) => {
+    const seg = el('span', 'status-progress-seg');
+    const fill = el('span', 'status-progress-fill');
+    fill.style.display = 'block';
+    fill.style.width = i < index ? '100%' : '0';
+    seg.appendChild(fill);
+    progress.appendChild(seg);
+  });
+
+  fillAvatar($('status-viewer-avatar'), item.name, item.username, item.avatar, false);
+  $('status-viewer-name').textContent = item.mine ? 'Mera status' : (item.name || `@${item.username}`);
+  $('status-viewer-time').textContent = `${fmtTime(item.createdAt)}${item.username ? ` · @${item.username}` : ''}`;
+  $('btn-delete-status').hidden = !item.mine;
+  $('status-reply-form').hidden = !!item.mine;
+  $('status-viewer-views').hidden = !item.mine;
+  $('status-viewer-views').textContent = item.mine ? `${item.viewCount || 0} logon ne dekha` : '';
+
+  const textNode = $('status-viewer-text');
+  const img = $('status-viewer-img');
+  const video = $('status-viewer-video');
+  textNode.hidden = item.type !== 'text';
+  img.hidden = item.type !== 'image';
+  video.hidden = item.type !== 'video';
+  video.pause();
+  if (item.type === 'text') {
+    textNode.textContent = item.body;
+    video.removeAttribute('src');
+  } else if (item.type === 'image') {
+    img.src = item.mediaUrl;
+    video.removeAttribute('src');
+  } else if (item.type === 'video') {
+    video.src = item.mediaUrl;
+    video.currentTime = 0;
+    video.play().catch(() => {});
+  }
+  const caption = item.type === 'text' ? '' : (item.caption || item.body || '');
+  $('status-viewer-caption').hidden = !caption;
+  $('status-viewer-caption').textContent = caption;
+
+  if (item.type === 'video') {
+    stopStatusTimer();
+    const fill = document.querySelectorAll('.status-progress-fill')[index];
+    viewer.progressTimer = setInterval(() => {
+      if (!state.statusViewer || !video.duration) return;
+      if (fill) fill.style.width = `${Math.min(100, (video.currentTime / video.duration) * 100)}%`;
+    }, 100);
+  } else {
+    startStatusProgress(5000);
+  }
+}
+function nextStatus(delta) {
+  const viewer = state.statusViewer;
+  if (!viewer) return;
+  showStatusItem(viewer.index + delta);
+}
+$('status-next-zone').addEventListener('click', () => nextStatus(1));
+$('status-prev-zone').addEventListener('click', () => nextStatus(-1));
+$('btn-close-status-viewer').addEventListener('click', closeStatusViewer);
+$('status-viewer-video').addEventListener('ended', () => nextStatus(1));
+$('status-viewer-video').addEventListener('error', () => {
+  if (state.statusViewer) startStatusProgress(5000);
+});
+$('status-reply-input').addEventListener('focus', () => {
+  const viewer = state.statusViewer;
+  if (viewer) {
+    viewer.paused = true;
+    stopStatusTimer();
+    $('status-viewer-video').pause();
+  }
+});
+$('status-reply-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const viewer = state.statusViewer;
+  if (!viewer) return;
+  const item = viewer.items[viewer.index];
+  const body = $('status-reply-input').value.trim();
+  if (!body) return;
+  try {
+    const data = await api(`/api/statuses/${item.id}/reply`, { method: 'POST', body: { body } });
+    $('status-reply-input').value = '';
+    closeStatusViewer();
+    await loadChats();
+    document.querySelector('[data-tab="chats"]').click();
+    openChat(data.chatId);
+  } catch (err) {
+    alert(err.message);
+  }
+});
+$('btn-delete-status').addEventListener('click', async () => {
+  const viewer = state.statusViewer;
+  if (!viewer) return;
+  const item = viewer.items[viewer.index];
+  if (!confirm('Ye status hata dein?')) return;
+  try {
+    await api(`/api/statuses/${item.id}`, { method: 'DELETE' });
+    state.statuses = state.statuses.filter((s) => s.id !== item.id);
+    viewer.items.splice(viewer.index, 1);
+    if (!viewer.items.length) closeStatusViewer();
+    else showStatusItem(Math.min(viewer.index, viewer.items.length - 1));
+    renderStatuses();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (!state.statusViewer || $('status-viewer').hidden) return;
+  if (e.key === 'Escape') closeStatusViewer();
+  if (e.key === 'ArrowRight') nextStatus(1);
+  if (e.key === 'ArrowLeft') nextStatus(-1);
 });
 
 // ---------------------------------------------------------------- you / settings
