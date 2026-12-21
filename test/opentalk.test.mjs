@@ -698,6 +698,72 @@ test('admin panel: non-admin 403, stats, blue tick, feedback, report, announceme
   assert.equal(relogin2Verify.status, 200);
 
   // Audit log me actions record hain
+  // Bulk control: pause/chalu, category, suspend, post-now, delete
+  assert.equal((await user.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'pause' } })).status, 403);
+  const bulkPause = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'pause', category: 'comedy' } });
+  assert.equal(bulkPause.status, 200, JSON.stringify(bulkPause.data));
+  assert.equal(bulkPause.data.done, 1);
+  let botsNow = (await admin.call('/api/admin/bots')).data.bots;
+  assert.equal(botsNow.find((b) => b.username === 'comedybot').enabled, false);
+  assert.equal(botsNow.find((b) => b.username === 'comedybot').health.status, 'pause');
+  assert.equal(botsNow.find((b) => b.username === 'lovebot').enabled, true,
+    'dusri category ke bot par asar nahi');
+  const bulkResume = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'resume', category: 'comedy' } });
+  assert.equal(bulkResume.data.done, 1);
+  botsNow = (await admin.call('/api/admin/bots?category=comedy')).data.bots;
+  assert.equal(botsNow.length, 1, 'category filter');
+  assert.equal(botsNow[0].enabled, true);
+  assert.ok(botsNow[0].health.lastPostAt > 0, 'health me aakhri post');
+  const searched = await admin.call('/api/admin/bots?q=reel');
+  assert.ok(searched.data.bots.some((b) => b.username === 'reelbot'), 'bot search');
+  assert.ok(searched.data.categories.includes('comedy'), 'category list');
+  // Suspend bulk + unsuspend
+  await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'suspend', category: 'love' } });
+  botsNow = (await admin.call('/api/admin/bots')).data.bots;
+  assert.equal(botsNow.find((b) => b.username === 'lovebot').suspended, true);
+  assert.equal(botsNow.find((b) => b.username === 'lovebot').health.status, 'suspend');
+  await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'unsuspend', category: 'love' } });
+  botsNow = (await admin.call('/api/admin/bots')).data.bots;
+  assert.equal(botsNow.find((b) => b.username === 'lovebot').suspended, false);
+  // Sab abhi post karo: stagger ke saath line me
+  const postAll = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'post-now' } });
+  assert.equal(postAll.status, 200, JSON.stringify(postAll.data));
+  assert.ok(postAll.data.done >= 9);
+  botsNow = (await admin.call('/api/admin/bots')).data.bots;
+  const nextTimes = botsNow.filter((b) => b.enabled && !b.suspended)
+    .map((b) => b.nextPostAt).sort((a, b) => a - b);
+  assert.ok(nextTimes[1] - nextTimes[0] >= 2 * 60 * 1000, 'post stagger hai, sab ek saath nahi');
+  // Category delete: pehle confirm zaroori, phir sirf wahi category jaye
+  const throwaway = await admin.call('/api/admin/bots', {
+    method: 'POST',
+    body: { name: 'Faltu Bot', username: 'faltubot', category: 'faltu', lines: 'Faltu line.' },
+  });
+  assert.equal(throwaway.status, 200, JSON.stringify(throwaway.data));
+  assert.equal((await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'delete', category: 'faltu' } })).status, 400,
+    'bina confirm delete nahi');
+  const catDelete = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'delete', category: 'faltu', confirm: true } });
+  assert.equal(catDelete.data.done, 1);
+  assert.equal((await user.call('/api/users/faltubot/profile')).status, 404);
+  assert.equal((await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'delete', category: 'nahi-hai', confirm: true } })).status, 404);
+  // Sab pause phir sab chalu
+  const pauseAll = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'pause' } });
+  assert.ok(pauseAll.data.done >= 9);
+  botsNow = (await admin.call('/api/admin/bots')).data.bots;
+  assert.ok(botsNow.every((b) => !b.enabled), 'sab bot pause');
+  await admin.call('/api/admin/bots/bulk', { method: 'POST', body: { action: 'resume' } });
+  botsNow = (await admin.call('/api/admin/bots')).data.bots;
+  assert.ok(botsNow.every((b) => b.enabled), 'sab bot wapas chalu');
+
   const audit = await admin.call('/api/admin/audit');
   const actions = audit.data.audit.map((a) => a.action);
   for (const expected of ['user.verify', 'user.suspend', 'user.unsuspend', 'report.resolved', 'feedback.reply', 'announcement.create']) {
@@ -1998,14 +2064,72 @@ test('original bots: seed, feed, no-login, admin full control', async () => {
 
   const list = await admin.call('/api/admin/bots');
   assert.equal(list.status, 200);
-  assert.equal(list.data.bots.length, 5);
+  assert.equal(list.data.bots.length, 10);
   for (const b of list.data.bots) {
-    assert.ok(b.contentCount >= 30, `${b.username} content ${b.contentCount}`);
-    assert.ok(b.postCount >= 3, `${b.username} seed posts`);
+    assert.ok(b.contentCount >= 20, `${b.username} content ${b.contentCount}`);
+    if (['newsbot', 'githubbot', 'viralbot', 'youtubebot'].includes(b.username)) {
+      assert.ok(b.postCount >= 1, `${b.username} seed post`);
+      assert.equal(b.title, 'Bot');
+      assert.equal(b.trend.sourceEnabled, true);
+      assert.ok(b.trend.sources.length >= 1);
+    } else if (b.username !== 'reelbot') {
+      assert.ok(b.postCount >= 3, `${b.username} seed posts`);
+    }
     assert.equal(b.frequency, 'normal');
     assert.equal(b.enabled, true);
   }
+  // Dedicated Reel Bot: reel+status, pehli reel queue/ban gayi, Bot title
+  const reelBot = list.data.bots.find((b) => b.username === 'reelbot');
+  assert.ok(reelBot, 'reelbot admin list me hai');
+  assert.equal(reelBot.name, 'Reel Bot');
+  assert.equal(reelBot.title, 'Bot');
+  assert.deepEqual(reelBot.contentTypes, ['reel', 'status']);
+  assert.ok(reelBot.mediaCounts.reel >= 1 || reelBot.jobs.queued + reelBot.jobs.done >= 1,
+    `reelbot pehli reel queue/done: ${JSON.stringify(reelBot.jobs)}`);
+  const reelProfile = await user.call('/api/users/reelbot/profile');
+  assert.equal(reelProfile.status, 200);
+  assert.equal(reelProfile.data.profile.isBot, true);
   const comedy = list.data.bots.find((b) => b.username === 'comedybot');
+
+  // Har bot apni generated DP khud chunta hai (seed par hi lagi hui)
+  for (const b of list.data.bots) {
+    assert.match(b.avatar || '', /^\/api\/users\//, `${b.username} ki DP lagi hai`);
+    assert.equal(b.avatarSource, 'generated', `${b.username} DP generated`);
+    assert.ok(b.avatarVariant >= 1 && b.avatarNextChangeAt > Date.now(),
+      `${b.username} DP hafte me khud badlegi`);
+  }
+  const dpResp = await fetch(`${base}${comedy.avatar}`, { headers: { Cookie: user.cookie() } });
+  assert.equal(dpResp.status, 200);
+  assert.match(dpResp.headers.get('content-type') || '', /image\/svg\+xml/);
+  const dpSvg = await dpResp.text();
+  assert.match(dpSvg, /<svg/);
+  assert.match(dpSvg, /COMEDY/);
+  // Admin button: nayi DP (design badle)
+  const newDp = await admin.call(`/api/admin/bots/${comedy.id}/avatar/regenerate`,
+    { method: 'POST', body: {} });
+  assert.equal(newDp.status, 200, JSON.stringify(newDp.data));
+  assert.equal(newDp.data.bot.avatarVariant, comedy.avatarVariant + 1);
+  assert.equal((await user.call(`/api/admin/bots/${comedy.id}/avatar/regenerate`,
+    { method: 'POST', body: {} })).status, 403);
+  // Owner ki photo auto/sab-wale change se surakshit
+  const ownerPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGPgbnlGU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULAPH91Ey4tC/bAAAAAElFTkSuQmCC';
+  const ownerPhoto = await admin.call(`/api/admin/bots/${comedy.id}`,
+    { method: 'PATCH', body: { avatar: ownerPng } });
+  assert.equal(ownerPhoto.data.bot.avatarSource, 'owner');
+  const ownerAvatarUrl = ownerPhoto.data.bot.avatar;
+  const allDp = await admin.call('/api/admin/bots/avatar/regenerate-all',
+    { method: 'POST', body: {} });
+  assert.equal(allDp.status, 200, JSON.stringify(allDp.data));
+  assert.equal(allDp.data.skippedOwner, 1, 'owner-photo wala bot chhoda gaya');
+  assert.ok(allDp.data.changed >= 9, 'baaki sab bot ki nayi DP');
+  const afterAll = await admin.call('/api/admin/bots');
+  assert.equal(afterAll.data.bots.find((b) => b.id === comedy.id).avatar, ownerAvatarUrl,
+    'owner ki photo nahi badli');
+  // Photo hatao to bot khud nayi generated DP laga le
+  const removedPhoto = await admin.call(`/api/admin/bots/${comedy.id}`,
+    { method: 'PATCH', body: { avatar: null } });
+  assert.equal(removedPhoto.data.bot.avatarSource, 'generated');
+  assert.match(removedPhoto.data.bot.avatar || '', /^\/api\/users\/comedybot\/avatar/);
 
   // Abhi post + duplicate na ho (content alag)
   const before = await admin.call(`/api/admin/bots/${comedy.id}/posts?limit=50`);
@@ -2100,7 +2224,9 @@ test('original bots: seed, feed, no-login, admin full control', async () => {
   const audit = await admin.call('/api/admin/audit');
   const actions = audit.data.audit.map((a) => a.action);
   for (const expected of ['bot.create', 'bot.post_now', 'bot.disable', 'bot.enable',
-    'bot.content_add', 'bot.delete_keep_posts', 'bot.delete']) {
+    'bot.content_add', 'bot.delete_keep_posts', 'bot.delete',
+    'bot.bulk_pause', 'bot.bulk_resume', 'bot.bulk_suspend', 'bot.bulk_post_now',
+    'bot.bulk_delete']) {
     assert.ok(actions.includes(expected), `audit me ${expected}`);
   }
 });
@@ -2112,7 +2238,7 @@ test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete'
 
   const meta = await admin.call('/api/admin/bots/factory');
   assert.equal(meta.status, 200, JSON.stringify(meta.data));
-  assert.equal(meta.data.categories.length, 11);
+  assert.equal(meta.data.categories.length, 16);
   assert.ok(meta.data.personas.length >= 5);
   assert.ok(meta.data.contentTypes.some((t) => t.id === 'reel'));
   assert.ok(['slow', 'normal', 'fast'].includes(meta.data.trafficMode));
@@ -2317,4 +2443,112 @@ test('chat file sending: pdf/apk upload, download privacy, admin limit', async (
   const settings = await admin.call('/api/admin/settings');
   assert.equal(settings.data.settings.fileSharingEnabled, true);
   assert.equal(settings.data.settings.fileMaxMb, 25);
+});
+
+
+test('trend bots: RSS/GitHub headline+link, duplicate rok, source off, network fallback', async () => {
+  db.prepare("UPDATE otp_codes SET last_sent_at = 0 WHERE email = 'admin@example.com'").run();
+  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
+  const user = await loginUser('trendfan@example.com', 'Trend Fan', 'trend_fan');
+  const list = await admin.call('/api/admin/bots');
+  const news = list.data.bots.find((b) => b.username === 'newsbot');
+  const github = list.data.bots.find((b) => b.username === 'githubbot');
+  assert.ok(news && github, 'trend bot seed hue');
+  assert.equal((await user.call(`/api/admin/bots/${news.id}`, {
+    method: 'PATCH', body: { trendSourceEnabled: false },
+  })).status, 403);
+
+  // Asal internet nahi: stub RSS/GitHub jawab
+  globalThis.__opentalkTrendFetch = async (url) => {
+    if (String(url).includes('api.github.com')) {
+      return new Response(JSON.stringify({ items: [{
+        full_name: 'example/naya-project', html_url: 'https://github.com/example/naya-project',
+        language: 'JavaScript', stargazers_count: 321, topics: ['ai', 'hindi'],
+      }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(`<?xml version="1.0"?><rss><channel>
+      <item><title>Pehli test khabar - Test Source</title>
+        <link>https://example.com/khabar-1?utm_source=test</link><source>Test Source</source></item>
+      <item><title>Dusri test khabar - Test Source</title>
+        <link>https://example.com/khabar-2</link><source>Test Source</source></item>
+    </channel></rss>`, { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
+  };
+  try {
+    const first = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
+      method: 'POST', body: { kind: 'post' },
+    });
+    assert.equal(first.status, 200, JSON.stringify(first.data));
+    assert.equal(first.data.trend, true);
+    let posts = await admin.call(`/api/admin/bots/${news.id}/posts?limit=10`);
+    assert.match(posts.data.posts[0].caption, /Pehli test khabar/);
+    assert.match(posts.data.posts[0].caption, /https:\/\/example\.com\/khabar-1/);
+    assert.doesNotMatch(posts.data.posts[0].caption, /utm_source/);
+    assert.match(posts.data.posts[0].caption, /Source: Test Source/);
+    assert.equal(posts.data.posts[0].type, 'image');
+    assert.ok(posts.data.posts[0].mediaUrl, 'trend post ke saath AI image');
+    const img1 = await (await fetch(`${base}${posts.data.posts[0].mediaUrl}`, {
+      headers: { Cookie: admin.cookie() },
+    })).text();
+    assert.match(img1, /AI image/);
+    assert.match(img1, /Pehli test khabar/);
+
+    const second = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
+      method: 'POST', body: { kind: 'post' },
+    });
+    assert.equal(second.data.trend, true);
+    posts = await admin.call(`/api/admin/bots/${news.id}/posts?limit=10`);
+    assert.match(posts.data.posts[0].caption, /Dusri test khabar/);
+    const img2 = await (await fetch(`${base}${posts.data.posts[0].mediaUrl}`, {
+      headers: { Cookie: admin.cookie() },
+    })).text();
+    assert.match(img2, /AI image/);
+    assert.notEqual(img2, img1, 'har khabar ki image alag bane');
+    const captions = posts.data.posts.map((x) => x.caption);
+    assert.equal(captions.filter((x) => x.includes('Pehli test khabar')).length, 1,
+      'wahi khabar dobara nahi');
+
+    // Dono khabar ho gayi: teesri baar fake khabar nahi, original fallback
+    const third = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
+      method: 'POST', body: { kind: 'post' },
+    });
+    assert.equal(third.data.trendFallback, true);
+    posts = await admin.call(`/api/admin/bots/${news.id}/posts?limit=10`);
+    assert.doesNotMatch(posts.data.posts[0].caption, /test khabar/);
+
+    const gh = await admin.call(`/api/admin/bots/${github.id}/post-now`, {
+      method: 'POST', body: { kind: 'post' },
+    });
+    assert.equal(gh.data.trend, true, JSON.stringify(gh.data));
+    const ghPosts = await admin.call(`/api/admin/bots/${github.id}/posts?limit=5`);
+    assert.match(ghPosts.data.posts[0].caption, /example\/naya-project/);
+    assert.match(ghPosts.data.posts[0].caption, /321 stars/);
+    assert.match(ghPosts.data.posts[0].caption, /github\.com\/example\/naya-project/);
+
+    // Source band: network stub hote hue bhi original post
+    const off = await admin.call(`/api/admin/bots/${news.id}`, {
+      method: 'PATCH', body: { trendSourceEnabled: false },
+    });
+    assert.equal(off.data.bot.trend.sourceEnabled, false);
+    const offPost = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
+      method: 'POST', body: { kind: 'post' },
+    });
+    assert.notEqual(offPost.data.trend, true);
+    await admin.call(`/api/admin/bots/${news.id}`, {
+      method: 'PATCH', body: { trendSourceEnabled: true },
+    });
+
+    // Network fail: fake khabar nahi, original fallback + admin me error
+    globalThis.__opentalkTrendFetch = async () => { throw new Error('network band test'); };
+    const fail = await admin.call(`/api/admin/bots/${news.id}/post-now`, {
+      method: 'POST', body: { kind: 'post' },
+    });
+    assert.equal(fail.status, 200, JSON.stringify(fail.data));
+    assert.equal(fail.data.trendFallback, true);
+    const after = await admin.call('/api/admin/bots');
+    const newsAfter = after.data.bots.find((b) => b.username === 'newsbot');
+    assert.match(newsAfter.trend.lastError, /network band/);
+    assert.ok(newsAfter.trend.seenCount >= 2);
+  } finally {
+    delete globalThis.__opentalkTrendFetch;
+  }
 });
