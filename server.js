@@ -1470,11 +1470,15 @@ app.get('/api/users/:username/qr.png', requireAuth, requireProfile, async (req, 
   const host = req.get('host');
   const profileUrl = `${proto}://${host}/?u=${encodeURIComponent(target.username)}`;
   try {
+    // Google Lens/camera scan ke liye: bada size, 4-module safed kinara (quiet zone),
+    // shudh kaala-safed tez contrast aur achha galti-sudhar (Q) level.
     const png = await QRCode.toBuffer(profileUrl, {
-      type: 'png', width: 640, margin: 2, errorCorrectionLevel: 'M',
-      color: { dark: '#0b2f4d', light: '#ffffff' },
+      type: 'png', width: 1024, margin: 4, errorCorrectionLevel: 'Q',
+      color: { dark: '#000000', light: '#ffffff' },
     });
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Content-Disposition', `inline; filename="opentalk-${target.username}-qr.png"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type('image/png').send(png);
   } catch {
     res.status(500).json({ ok: false, error: 'QR code nahi ban paya. Dobara try karo.' });

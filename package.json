@@ -8,6 +8,8 @@
   },
   "description": "OpenTalk - email login chat website, bina SIM ke, @username pehchan ke saath",
   "devDependencies": {
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
     "socket.io-client": "4.8.1"
   },
   "engines": {
