@@ -3152,10 +3152,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222l/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222m/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
-  assert.ok(html.includes('btn-shorts-search-picker'), 'category screen par search');
+  assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');
   const appJs = await (await fetch(`${base}/app.js`)).text();
   assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
   assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
@@ -3170,7 +3170,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(appJs.includes('embed-creator-title'), 'ek line title');
   assert.ok(appJs.includes('embed-progress-fill'), 'neeche patli progress line');
   assert.ok(html.includes('data-icon="search"'), 'upar dayein search icon');
-  assert.ok(html.includes('data-icon="menu"'), 'upar dayein teen bindu');
+  assert.ok(!html.includes('btn-shorts-category'), 'upar category button nahi');
   const styleCss = await (await fetch(`${base}/style.css`)).text();
   assert.ok(styleCss.includes('body.reels-active .tab-bar'), 'Reels par kaala bottom navigation');
   assert.ok(styleCss.includes('.yt-short-action-btn, .reel-action-btn'), 'patle safed rail icon');
@@ -3180,10 +3180,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(appJs.includes('Comment karne ke liye login karo'), 'comment par sign-up sheet');
   assert.ok(appJs.includes('restoreGuestReturn'), 'login ke baad wahi video par wapas');
   assert.ok(appJs.includes('embedActionRail'), 'Shorts par like/comment/share/save button');
-  assert.ok(html.includes('shorts-category-picker'), 'category chunav pehle aaye');
-  assert.ok(html.includes('btn-shorts-category'), 'category badalne ka chhota button');
-  assert.ok(appJs.includes('showShortsCategoryPicker'), 'category picker code');
-  assert.ok(appJs.includes('Kaisi Shorts') || html.includes('Kaisi Shorts'), 'category sawal');
+  assert.ok(!html.includes('shorts-category-picker'), 'filter/category screen nahi, seedha Shorts');
+  assert.ok(!appJs.includes('showShortsCategoryPicker'), 'category picker code nahi');
+  assert.ok(!html.includes('Kaisi Shorts'), 'category sawal nahi');
+  assert.ok(appJs.includes("state.ytCategory = 'mix'"), 'seedha mix feed, comedy 40% andar ka niyam');
   assert.ok(appJs.includes('runShortsSearch'), 'Shorts search code');
   assert.ok(appJs.includes('koi Short nahi mili'), 'na mile to saaf message');
   assert.ok(!appJs.includes('yt-short-bottom'), 'title/channel overlay nahi');
