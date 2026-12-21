@@ -722,6 +722,83 @@ function setSetting(key, value) {
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   ).run(key, value);
 }
+
+// Rao ka order (2026-12-22): SAARE bot delete — content bot, trend bot,
+// AI citizen, Instagram Link Bot, koi bhi seed/system bot. Ek bhi bot
+// nahi rehna chahiye. Ye purge har boot par chalta hai (idempotent):
+// bot account aur unka banaya content delete hota hai, asli user ka
+// data (khaas karke Rao ka admin account) bilkul nahi chhoota. Feed me
+// pehle se lagi Instagram reel (seed/manual/bot-lagayi) rehti hai —
+// sirf bot ka hisaab/record hat-ta hai. Bot dobara banne ke saare
+// raste (seed, factory, scheduler, citizen engine, link-bot discovery)
+// band hain, isliye restart/deploy par bot wapas nahi aayega.
+const BOTS_DELETED_MESSAGE = 'Saare bot delete ho gaye hain — naya bot banana band hai.';
+function purgeAllBots() {
+  ensureInstagramBotTables();
+  const bots = db.prepare(
+    `SELECT id, email FROM users
+     WHERE (is_bot = 1 OR lower(email) LIKE '%@bots.opentalk.invalid')
+       AND lower(email) <> ?`).all(ADMIN_EMAIL);
+  const ids = bots.map((b) => b.id);
+  for (const id of ids) { try { cleanupUserMediaFiles(id); } catch { /* file gayab ho to bhi purge chale */ } }
+  const result = {
+    botsDeleted: 0, instagramBotsDeleted: 0, queueDeleted: 0, reelsKept: 0,
+  };
+  db.exec('BEGIN');
+  try {
+    if (ids.length) {
+      const ph = ids.map(() => '?').join(',');
+      // Bot ke channel-post aur bot ke apne channel (asli user ke channel
+      // aur unpar asli post salamat).
+      db.prepare(`DELETE FROM channel_posts WHERE author_id IN (${ph})`).run(...ids);
+      db.prepare(`DELETE FROM channels WHERE owner_id IN (${ph})`).run(...ids);
+      // Bot ke message delete; asli user ke message/chat salamat. Jo chat
+      // sirf boton ki thi wo bhi jaye.
+      db.prepare(`DELETE FROM messages WHERE sender_id IN (${ph}) OR actor_id IN (${ph})`)
+        .run(...ids, ...ids);
+      db.prepare(
+        `DELETE FROM chats
+         WHERE id IN (SELECT chat_id FROM chat_members WHERE user_id IN (${ph}))
+           AND NOT EXISTS (SELECT 1 FROM chat_members cm
+             WHERE cm.chat_id = chats.id AND cm.user_id NOT IN (${ph}))`)
+        .run(...ids, ...ids);
+      db.prepare(`DELETE FROM otp_codes WHERE lower(email) IN (${bots.map(() => '?').join(',')})`)
+        .run(...bots.map((b) => String(b.email).toLowerCase()));
+      // User delete par post/status/reel/comment/like/follow/notification/
+      // citizen profile/diary/dosti/reaction sab FK cascade se saaf.
+      result.botsDeleted = db.prepare(`DELETE FROM users WHERE id IN (${ph})`).run(...ids).changes;
+    }
+    // Bot-only table: orphan record bhi na bache.
+    for (const table of [
+      'bot_state', 'bot_content', 'bot_content_log', 'bot_generation_jobs',
+      'bot_trend_seen', 'citizen_profiles', 'citizen_diary',
+      'citizen_friendships', 'citizen_community_members',
+      'citizen_ai_reactions', 'citizen_affinity', 'citizen_engagement_jobs',
+    ]) db.exec(`DELETE FROM ${table}`);
+    // Citizen mohalla bhi gaya; asli post feed me rehti hai (community_id NULL).
+    db.exec('DELETE FROM lifeverse_communities');
+    // Instagram Link Bot: bot record aur bot ki queue delete, feed ki
+    // reel rehti hai (bot ka naam/hisaab hat jata hai). Seed/manual queue
+    // admin ke haath me rehti hai — bot use nahi chalata.
+    result.instagramBotsDeleted = db.prepare('DELETE FROM instagram_link_bots').run().changes;
+    result.queueDeleted = db.prepare(
+      'DELETE FROM instagram_link_queue WHERE bot_id > 0').run().changes;
+    db.prepare('UPDATE instagram_embeds SET bot_id = 0 WHERE bot_id > 0').run();
+    db.prepare("UPDATE instagram_embeds SET added_by = 'admin' WHERE added_by = 'bot'").run();
+    result.reelsKept = db.prepare('SELECT COUNT(*) AS c FROM instagram_embeds').get().c;
+    setSetting('ig_link_bot_enabled', '0');
+    setSetting('lifeverse_engine_enabled', '0');
+    setSetting('bots_deleted_by_rao_20261222', '1');
+    setSetting('ig_link_bot_last_message',
+      '🗑️ Saare Instagram Link Bot delete ho gaye hain. Feed ki reel dikhti rahengi; queue ki reel admin panel se haath se lagayi ja sakti hai.');
+    setSetting('ig_link_bot_last_error', '');
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* pehle se band */ }
+    throw e;
+  }
+  return result;
+}
 // Resend key: pehle server env, phir one-time setup se save hui key.
 // Key kabhi log ya response me nahi jati.
 function getResendKey() {
@@ -5555,7 +5632,7 @@ function ensureInstagramBotTables() {
   if (qCols.length && !qCols.includes('seen_count')) {
     db.exec("ALTER TABLE instagram_link_queue ADD COLUMN seen_count INTEGER NOT NULL DEFAULT 1");
   }
-  seedInstagramLinkBots();
+  // Link Bot delete ho gaye hain — seed kabhi nahi chalega.
   if (qCols.length && !qCols.includes('category')) {
     db.exec("ALTER TABLE instagram_link_queue ADD COLUMN category TEXT NOT NULL DEFAULT 'mix'");
   }
@@ -5586,7 +5663,8 @@ const IG_BOT_QUERY_WORDS = {
   love: ['love shayari hindi india'],
 };
 const IG_BOT_QUERY_SUFFIX = ['', 'india', 'viral', 'trending'];
-function seedInstagramLinkBots() {
+function seedInstagramLinkBots() { return; // bot delete: kabhi seed nahi
+  // eslint-disable-next-line no-unreachable
   const insert = db.prepare(
     'INSERT OR IGNORE INTO instagram_link_bots (id, name, category, query, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)'
   );
@@ -5632,11 +5710,13 @@ function igBotStats() {
 }
 function igLinkBotSettings() {
   const perDayRaw = Number(getSetting('ig_link_bot_per_day'));
-  const enabled = getSetting('ig_link_bot_enabled') !== '0';
+  // Saare Link Bot delete ho gaye hain — enabled hamesha false.
+  const enabled = false;
   return {
     enabled,
-    paused: !enabled,
-    status: enabled ? 'chalu' : 'paused',
+    paused: true,
+    deleted: true,
+    status: 'deleted',
     // Raftaar: 100 bot baari-baari, har lagbhag 15 minute me 1 reel
     // = din me lagbhag 96-100 (default).
     perDay: Number.isFinite(perDayRaw) && perDayRaw >= 1 && perDayRaw <= 500
@@ -5665,7 +5745,7 @@ function applyReelAutoPauseMigration() {
     setSetting('ig_link_bot_enabled', '0');
     setSetting('ig_link_bot_paused_by_rao_20261222', '1');
     setSetting('ig_link_bot_last_message',
-      '⏸️ Paused — Rao ke kehne par bot ruka hai. Discovery aur queue se reel lagna band hai; feed ki reel dikhti rahengi. Admin panel se resume kar sakte ho.');
+      '🗑️ Saare Instagram Link Bot delete ho gaye hain. Feed ki reel dikhti rahengi; queue ki reel admin panel se haath se lagayi ja sakti hai.');
     result.instagramPaused = true;
   }
   if (getSetting('youtube_auto_paused_by_rao_20261222') !== '1') {
@@ -5689,7 +5769,7 @@ function igLinkBotState() {
   ).all().map(igQueueView);
   return {
     ...igLinkBotSettings(),
-    label: '🤖 Instagram Link Bot',
+    label: 'Instagram reel (bot delete ho gaye)',
     pendingCount: counts.pending || 0,
     queuedCount: counts.queued || 0,
     doneCount: counts.done || 0,
@@ -5697,7 +5777,7 @@ function igLinkBotState() {
     activeCount: db.prepare('SELECT COUNT(*) AS c FROM instagram_embeds').get().c,
     pending, queued,
     bots: igBotStats(),
-    totalBots: 100,
+    totalBots: db.prepare('SELECT COUNT(*) AS c FROM instagram_link_bots').get().c,
     enabledBots: db.prepare('SELECT COUNT(*) AS c FROM instagram_link_bots WHERE enabled=1').get().c,
     postedToday: db.prepare(
       'SELECT COUNT(*) AS c FROM instagram_embeds WHERE bot_id>0 AND created_at>=?'
@@ -5873,14 +5953,14 @@ function seedInstagramReels() {
   setSetting('ig_seed_reels_v1', '1');
   let activated = 0;
   const activeCount = db.prepare('SELECT COUNT(*) AS c FROM instagram_embeds').get().c;
-  // Bot paused ho to seed queue me rahega, feed me aage nahi badhega;
-  // resume ke baad queue se lag jayega.
-  if (activeCount < 10 && igLinkBotSettings().enabled) {
+  // Seed admin ka hai, bot ka nahi: pehla batch feed me lagega, baaki
+  // queue admin panel se haath se lagayi jayegi.
+  if (activeCount < 10) {
     activated = activateQueuedInstagramLinks(10 - activeCount);
     if (activated) {
       setSetting('ig_link_bot_first_batch_done', '1');
       setSetting('ig_link_bot_last_message',
-        `Seed se pehla batch laga: ${activated} reel. Baaki queue se bot ki raftaar se lagengi, naye link public source khulte hi bot dhundhega.`);
+        `Seed se pehla batch laga: ${activated} reel. Baaki queue me hain — admin panel se haath se lagayi ja sakti hain (bot delete ho gaye hain).`);
     }
   }
   return { seeded, activated };
@@ -5891,10 +5971,10 @@ function runInstagramLinkBot({ force = false } = {}) {
   ensureInstagramBotTables();
   const cfg = igLinkBotSettings();
   setSetting('ig_link_bot_last_run_at', String(now()));
-  if (!cfg.enabled) {
-    setSetting('ig_link_bot_last_message',
-      '⏸️ Paused — bot ruka hai, queue se koi reel nahi lagi. Admin panel se resume karo.');
-    return { activated: 0, skipped: 'disabled', paused: true };
+  if (!force) {
+    // Bot delete ho gaye hain: apne aap kuch nahi lagega. Sirf admin
+    // panel se haath se (force) queue ki reel lag sakti hai.
+    return { activated: 0, skipped: 'bots-deleted', paused: true, deleted: true };
   }
   let count = 0;
   // Pehli baar chalte hi pehla batch (lagbhag 10 reel) turant lage, taaki
@@ -5927,7 +6007,7 @@ function runInstagramLinkBot({ force = false } = {}) {
   }
   const activated = activateQueuedInstagramLinks(count);
   setSetting('ig_link_bot_last_message', activated
-    ? `Bot ne ${activated} link feed me lagaya.`
+    ? `Admin ne queue se ${activated} link feed me lagaya.`
     : 'Queue khaali hai — lagane ko koi link nahi.');
   return { activated };
 }
@@ -5991,7 +6071,8 @@ let igDiscoveryRunning = null;
 async function discoverInstagramLinks({ force = false } = {}) {
   ensureInstagramBotTables();
   const cfg = igLinkBotSettings();
-  if (!cfg.enabled) return { found: 0, skipped: 'disabled', paused: true };
+  // Link Bot delete ho gaye hain — discovery kabhi nahi chalegi.
+  return { found: 0, skipped: 'bots-deleted', paused: true, deleted: true };
   // Halki frequency: ghante me ek khoj, ek hi query, baari-baari bot.
   // Source par bojh nahi; queue peeche bharti rehti hai. Galti par
   // backoff sirf 30 minute (pehle 6 ghante tha — bot din bhar soya
@@ -6155,8 +6236,9 @@ app.get('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) => 
 app.post('/api/admin/instagram-link-bot', requireAuth, requireAdmin, async (req, res) => {
   const body = req.body || {};
   if (body.enabled !== undefined) {
-    setSetting('ig_link_bot_enabled', body.enabled ? '1' : '0');
-    auditAdmin(req, 'instagram_link_bot.toggle', 'instagram_link_bot', 0, body.enabled ? 'on' : 'off');
+    // Bot delete ho gaye hain — resume ka koi rasta nahi.
+    setSetting('ig_link_bot_enabled', '0');
+    auditAdmin(req, 'instagram_link_bot.toggle', 'instagram_link_bot', 0, 'deleted');
   }
   if (body.perDay !== undefined) {
     const perDay = Math.floor(Number(body.perDay));
@@ -6216,19 +6298,18 @@ app.post('/api/admin/instagram-link-bot', requireAuth, requireAdmin, async (req,
     auditAdmin(req, 'instagram_link_bot.run_now', 'instagram_link_bot', 0, JSON.stringify(run));
   }
   const bot = igLinkBotState();
-  let message = 'Bot setting save ho gayi.';
+  let message = '🗑️ Saare Instagram Link Bot delete ho gaye hain. Feed ki reel dikhti rahengi; queue ki reel yahi se haath se lagayi ja sakti hai.';
   if (discovery) {
     message = discovery.paused
-      ? '⏸️ Bot paused hai — discovery ruki hai. Pehle resume karo.'
+      ? '🗑️ Bot delete ho gaye hain — discovery band hai.'
       : discovery.error
       ? `Bot link nahi dhundh paya: ${discovery.error}`
       : `Bot ne ${discovery.found} naye link dhundhe (${discovery.category}).`;
   } else if (run) {
-    message = run.skipped === 'disabled'
-      ? 'Bot band hai — pehle bot chalu karo, phir link lagega.'
-      : run.paused ? '⏸️ Bot paused hai — pehle resume karo, phir link lagega.'
-      : run.activated ? `Bot ne ${run.activated} link feed me lagaya.`
-        : 'Queue khaali hai — pehle link dhundho ya haath se dalo.';
+    message = run.deleted
+      ? '🗑️ Bot delete ho gaye hain — apne aap kuch nahi lagega. Queue ki reel haath se lagao.'
+      : run.activated ? `Queue se ${run.activated} link feed me lag gaya.`
+        : 'Queue khaali hai — haath se link dalo.';
   }
   res.json({ ok: true, bot, embeds: listInstagramEmbeds(true), discovery, run, message });
 });
@@ -6258,7 +6339,7 @@ app.post('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) =>
     return res.status(201).json({
       ok: true, queued: result.added, duplicates: result.duplicates, invalid: result.invalid,
       embeds: listInstagramEmbeds(true), bot: igLinkBotState(),
-      message: `${result.added} link 🤖 Instagram Link Bot ki queue me gaya — bot roz ki tay sankhya me feed me lagata rahega.${result.duplicates ? ` ${result.duplicates} duplicate chhoda.` : ''}${result.invalid ? ` ${result.invalid} galat link chhoda.` : ''}`,
+      message: `${result.added} link queue me gaya — admin panel se haath se feed me lagaya jayega (bot delete ho gaye hain).${result.duplicates ? ` ${result.duplicates} duplicate chhoda.` : ''}${result.invalid ? ` ${result.invalid} galat link chhoda.` : ''}`,
     });
   }
   const parsed = parseInstagramLink(body.url);
@@ -7508,6 +7589,7 @@ function rotateDueBotAvatars() {
   return due.length;
 }
 function createBotUser({ username, name, category, about, effectFrame, effectName, effectBg, persona, contentTypes, frequency, nextPostAt }) {
+  throw new Error(BOTS_DELETED_MESSAGE);
   const email = `${username}@bots.opentalk.invalid`;
   const t = now();
   const info = db.prepare(
@@ -7783,6 +7865,7 @@ async function processBotGenerationJob(jobId) {
   }
 }
 function resumeBotJobs() {
+  return; // bot job band — saare bot delete ho gaye hain
   // Restart ke baad: aadhe bane (running) jobs dobara line me, queued bhi chalein.
   db.prepare("UPDATE bot_generation_jobs SET status = 'queued' WHERE status = 'running'").run();
   const queued = db.prepare(
@@ -8252,7 +8335,7 @@ async function publishTrendBotContent(bot, options = {}) {
     trendPublishInFlight.delete(bot.id);
   }
 }
-function seedTrendBots() {
+function seedTrendBots() { return; // bot delete: seed band
   if (getSetting('trend_bots_seeded_v1') === '1') return;
   const t = now();
   TREND_BOT_DEFS.forEach((def, i) => {
@@ -8276,7 +8359,7 @@ function seedTrendBots() {
 // Reel Bot ek hi baar seed ho. Purane install par bots_seeded_v1 pehle se
 // set hai, isliye iska apna alag nishan hai — duplicate kabhi nahi banega.
 // Admin band/hata de to seed dobara nahi aayega (nishan set rehta hai).
-function seedReelBot() {
+function seedReelBot() { return; // bot delete: seed band
   if (getSetting('reel_bot_seeded_v1') === '1') return;
   const existing = db.prepare('SELECT * FROM users WHERE username = ?').get(REEL_BOT_DEF.username);
   if (existing && !existing.is_bot) return; // username kisi asal user ka hai, chhedo mat
@@ -8291,7 +8374,7 @@ function seedReelBot() {
   if (!hasStatus) publishBotContent(bot, { kind: 'status' });
   setSetting('reel_bot_seeded_v1', '1');
 }
-function seedBots() {
+function seedBots() { return; // bot delete: seed band
   normalizeBotContentTypes();
   if (getSetting('bots_seeded_v1') === '1') {
     for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1').all()) {
@@ -8614,6 +8697,7 @@ function communityView(community, viewerId) {
 }
 // Boot par: saare bot citizen banein, dost banein, community seed ho.
 function ensureLifeVerse() {
+  return 0; // AI citizen delete ho gaye hain — LifeVerse khaali rahega
   ensureLifeVerseCommunities();
   const bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
   for (const bot of bots) ensureCitizenProfile(bot);
@@ -8676,6 +8760,7 @@ function citizenReplyText(bot, human, body) {
   return `🤖 AI Citizen: ${reply}`.slice(0, 1000);
 }
 function maybeCitizenReply(chat, human, body) {
+  return null; // AI citizen delete ho gaye hain
   try {
     if (!chat || chat.type !== 'dm' || !body) return null;
     const otherId = chatMembers(chat.id).find((uid) => uid !== human.id);
@@ -8725,7 +8810,7 @@ const ENGINE_SPEEDS = {
 function engineSettings() {
   const speed = getSetting('lifeverse_engine_speed');
   return {
-    enabled: getSetting('lifeverse_engine_enabled') !== '0',
+    enabled: false, // citizen engine band — bot delete ho gaye hain
     speed: ENGINE_SPEEDS[speed] ? speed : 'normal',
   };
 }
@@ -8898,6 +8983,7 @@ function aiCommentsFor(targetType, targetId, viewerId) {
 }
 // ---- Queue: nayi post/reel par job banta hai (duplicate job DB unique se rukta hai)
 function enqueueCitizenEngine(targetType, targetId) {
+  return false; // citizen engine band — bot delete ho gaye hain
   try {
     if (!engineSettings().enabled) return false;
     const cfg = engineCfg();
@@ -8914,6 +9000,7 @@ function enqueueCitizenEngine(targetType, targetId) {
 // (bot ki post bhi — citizen apas me bhi jeete hain, par share/repost par
 // dobara nahi, taaki AI-AI loop na bane).
 function scanCitizenEngineJobs() {
+  return 0; // citizen engine band — bot delete ho gaye hain
   if (!engineSettings().enabled) return 0;
   const since = now() - 3600 * 1000;
   let added = 0;
@@ -9236,6 +9323,7 @@ function staggerBotNextPosts(mode, onlyEnabled = true) {
 }
 let botSchedulerTimer = null;
 async function runBotScheduler() {
+  return; // bot scheduler band — saare bot delete ho gaye hain
   try {
     rotateDueBotAvatars();
     processCitizenEngineJobs();
@@ -9265,6 +9353,7 @@ async function runBotScheduler() {
   } catch (e) { console.error('bot scheduler fail', e); }
 }
 function startBotScheduler() {
+  return; // bot scheduler band — saare bot delete ho gaye hain
   if (botSchedulerTimer || NODE_ENV === 'test' || process.env.BOTS_SCHEDULER === 'off') return;
   resumeBotJobs();
   // Restart ke baad: jo bot due hain unhe ek saath mat maro — pehle kuch abhi,
@@ -9406,6 +9495,7 @@ app.get('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
   });
 });
 app.post('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
+  return res.status(403).json({ ok: false, code: 'bots_deleted', error: BOTS_DELETED_MESSAGE });
   const body = req.body || {};
   const category = String(body.category || '').trim().toLowerCase();
   const def = botDefByCategory(category);
@@ -9471,6 +9561,7 @@ app.post('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
   });
 });
 app.post('/api/admin/bots/traffic', requireAuth, requireAdmin, (req, res) => {
+  return res.status(403).json({ ok: false, code: 'bots_deleted', error: BOTS_DELETED_MESSAGE });
   const mode = String((req.body && req.body.mode) || '').trim().toLowerCase();
   if (!BOT_TRAFFIC_MODES[mode]) {
     return res.status(400).json({ ok: false, error: 'Traffic mode slow, normal ya fast rakho.' });
@@ -9543,8 +9634,11 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
   const bots = category
     ? db.prepare('SELECT * FROM users WHERE is_bot = 1 AND bot_category = ? ORDER BY id ASC').all(category)
     : db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
-  if (category && !bots.length) {
-    return res.status(404).json({ ok: false, error: `"${category}" category ka koi bot nahi mila.` });
+  if (!bots.length) {
+    return res.json({
+      ok: true, action, category, done: 0, skipped: 0,
+      message: '🗑️ Saare bot delete ho gaye hain — ek bhi bot nahi hai.',
+    });
   }
   let done = 0;
   let skipped = 0;
@@ -9599,6 +9693,7 @@ app.get('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
   res.json({ ok: true, bots: bots.map(botAdminView), categories });
 });
 app.post('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
+  return res.status(403).json({ ok: false, code: 'bots_deleted', error: BOTS_DELETED_MESSAGE });
   const body = req.body || {};
   const name = String(body.name || '').trim();
   const username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
@@ -10059,6 +10154,7 @@ app.get('/api/admin/lifeverse', requireAuth, requireAdmin, (req, res) => {
 });
 // Factory se citizen banao (ek saath 1-20).
 app.post('/api/admin/lifeverse/citizens', requireAuth, requireAdmin, (req, res) => {
+  return res.status(403).json({ ok: false, code: 'bots_deleted', error: BOTS_DELETED_MESSAGE });
   const body = req.body || {};
   const category = String(body.category || '').trim().toLowerCase();
   const def = botDefByCategory(category);
@@ -10212,6 +10308,7 @@ app.delete('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req,
   });
 });
 app.post('/api/admin/lifeverse/communities', requireAuth, requireAdmin, (req, res) => {
+  return res.status(403).json({ ok: false, code: 'bots_deleted', error: BOTS_DELETED_MESSAGE });
   const body = req.body || {};
   const name = String(body.name || '').trim().slice(0, 60);
   if (name.length < 2) {
@@ -10261,7 +10358,7 @@ app.delete('/api/admin/lifeverse/communities/:id', requireAuth, requireAdmin, (r
 app.post('/api/admin/lifeverse/engine', requireAuth, requireAdmin, (req, res) => {
   const body = req.body || {};
   if (body.enabled !== undefined) {
-    setSetting('lifeverse_engine_enabled', body.enabled ? '1' : '0');
+    setSetting('lifeverse_engine_enabled', '0'); // engine band — bot delete
   }
   if (body.speed !== undefined) {
     const speed = String(body.speed).trim().toLowerCase();
@@ -10952,7 +11049,7 @@ io.on('connection', (socket) => {
   });
 });
 
-seedBots();
+purgeAllBots();
 seedYouTubeShorts();
 seedYouTubeChannels();
 ensureInstagramBotTables();
@@ -10968,16 +11065,8 @@ if (process.env.NODE_ENV !== 'test') {
   // backoff, pehla batch baaki ho to har 10 minute koshish). Restart
   // ke baad bhi haalat DB se aati hai.
   // Pehle link dhundho (auto-approve queue), phir pehla batch lagao.
-  discoverInstagramLinks()
-    .then(() => runInstagramLinkBot())
-    .catch(() => {});
-  setInterval(() => {
-    // Pehle khoj, phir lagao — queue bhart hi pehla batch usi chakkar
-    // me lag jaye, agle 10 minute ka intezaar na ho.
-    discoverInstagramLinks()
-      .then(() => runInstagramLinkBot())
-      .catch(() => {});
-  }, 10 * 60 * 1000).unref?.();
+  // Instagram Link Bot delete ho gaye hain — discovery/auto-publish ka
+  // koi timer nahi chalega. Queue ki reel admin haath se lagayega.
 }
 ensureLifeVerse();
 startBotScheduler();
@@ -10990,4 +11079,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, db, testMail, seedInstagramReels, applyReelAutoPauseMigration };
+module.exports = { app, server, db, testMail, seedInstagramReels, applyReelAutoPauseMigration, purgeAllBots };
