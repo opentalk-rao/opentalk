@@ -3116,16 +3116,80 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   }
   assert.ok(!html.includes('reels-mode-opentalk'), 'OpenTalk reels hissa nahi');
   assert.ok(!html.includes('btn-upload-reel'), 'reel upload button nahi');
-  assert.match(html, /app\.js\?v=20261222c/, 'cache-bust badha');
+  assert.ok(html.includes('Google se login karo'), 'Google login button');
+  assert.match(html, /https:\/\/accounts\.google\.com\/ServiceLogin\?service=youtube/, 'official Google login link');
+  assert.ok(html.includes('Login Google par hoga. OpenTalk tumhara password nahi dekhta.'), 'password saaf note');
+  assert.match(html, /app\.js\?v=20261222e/, 'cache-bust badha');
   const appJs = await (await fetch(`${base}/app.js`)).text();
   assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
   assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
   assert.ok(!appJs.includes('openUploadReel'), 'reel upload form nahi');
   assert.ok(!appJs.includes('YouTube par dekho'), 'YouTube bahari button nahi');
   assert.ok(!appJs.includes('Instagram par dekho'), 'Instagram bahari button nahi');
+  assert.ok(appJs.includes("google-login-banner').hidden = state.reelsMode !== 'youtube'"), 'Google button sirf YouTube hisse me');
   const adminHtml = await (await fetch(`${base}/admin`)).text();
   assert.ok(adminHtml.includes('dusre kisi ke bhi'), 'admin me kisi ke bhi Shorts saaf');
   assert.ok(adminHtml.includes('har line me ek'), 'admin me kai link ek saath');
   const adminJs = await (await fetch(`${base}/admin.js`)).text();
   assert.ok(adminJs.includes('addEmbedLinks'), 'admin bulk link jodna');
+  assert.ok(adminHtml.includes('Automatic feed'), 'admin me auto feed');
+  assert.ok(adminHtml.includes('automatic nahi'), 'Instagram auto nahi, imaandaar note');
+
+  // Automatic feed: RSS stub se taaza video khud aaye, duplicate na bane
+  const rss = `<?xml version="1.0"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+    <entry><yt:videoId>autoVideo01</yt:videoId><title>Auto Short Ek</title>
+    <published>2026-12-22T00:00:00Z</published><author><name>Test Channel</name></author></entry>
+    <entry><yt:videoId>autoVideo02</yt:videoId><title>Auto Short Do</title>
+    <published>2026-12-22T01:00:00Z</published><author><name>Test Channel</name></author></entry>
+    <entry><yt:videoId>q6P3XK6z1q0</yt:videoId><title>Duplicate</title>
+    <published>2026-12-22T02:00:00Z</published><author><name>Muse</name></author></entry>
+  </feed>`;
+  globalThis.__opentalkTrendFetch = async (url) => {
+    assert.match(String(url), /youtube\.com\/feeds\/videos\.xml\?channel_id=UC/);
+    return { ok: true, status: 200, text: async () => rss };
+  };
+  try {
+    const adminList = await admin.call('/api/admin/youtube-shorts');
+    assert.equal(adminList.data.autoEnabled, true);
+    assert.ok(adminList.data.channels.length >= 4, 'seed channel');
+    assert.ok(adminList.data.channels.some((c) => c.channelId === 'UCCtY0k5L4auUOsUfFua029g'));
+    const refreshed = await admin.call('/api/admin/youtube-auto',
+      { method: 'POST', body: { refresh: true } });
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.data));
+    assert.ok(refreshed.data.refresh.added >= 2, 'auto video judi');
+    // Dobara refresh: duplicate nahi
+    const again = await admin.call('/api/admin/youtube-auto',
+      { method: 'POST', body: { refresh: true } });
+    assert.equal(again.data.refresh.added, 0, 'duplicate auto video nahi');
+    // User feed: auto video hai, har video ek hi baar
+    const feed = await user.call('/api/youtube-shorts');
+    const ids = feed.data.shorts.map((x) => x.videoId);
+    assert.ok(ids.includes('autoVideo01') && ids.includes('autoVideo02'));
+    assert.equal(new Set(ids).size, ids.length, 'feed me dohrao nahi');
+    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').source, 'auto');
+    // Channel jodo/hatao
+    const chAdded = await admin.call('/api/admin/youtube-auto/channels', {
+      method: 'POST',
+      body: { url: 'https://youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Naya Channel' },
+    });
+    assert.equal(chAdded.status, 201, JSON.stringify(chAdded.data));
+    assert.equal((await admin.call('/api/admin/youtube-auto/channels', {
+      method: 'POST', body: { url: 'https://youtube.com/@handle' },
+    })).status, 400, 'handle link se ID nahi');
+    const chId = chAdded.data.channels.find((c) => c.name === 'Naya Channel').id;
+    const chRemoved = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
+      { method: 'DELETE' });
+    assert.equal(chRemoved.status, 200);
+    // Auto band/chalu
+    const off = await admin.call('/api/admin/youtube-auto',
+      { method: 'POST', body: { enabled: false } });
+    assert.equal(off.data.autoEnabled, false);
+    const on = await admin.call('/api/admin/youtube-auto',
+      { method: 'POST', body: { enabled: true } });
+    assert.equal(on.data.autoEnabled, true);
+    assert.equal((await user.call('/api/admin/youtube-auto',
+      { method: 'POST', body: { refresh: true } })).status, 403);
+  } finally {
+    delete globalThis.__opentalkTrendFetch;
+  }
 });
