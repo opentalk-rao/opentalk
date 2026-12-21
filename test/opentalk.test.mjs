@@ -1968,3 +1968,226 @@ test('special effects: templates, owner assign/grant, user chunna, na-diya rok, 
   assert.ok(actions.includes('user.effects'), 'audit me user.effects');
   assert.ok(actions.includes('user.granted_effects'), 'audit me user.granted_effects');
 });
+
+test('original bots: seed, feed, no-login, admin full control', async () => {
+  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
+  const user = await loginUser('botfan@example.com', 'Bot Fan', 'bot_fan');
+
+  // Seed: 5 bot, har ek 3 post, feed me gradient card ke saath
+  const feed = await user.call('/api/feed?limit=50');
+  const botPosts = feed.data.posts.filter((p) => p.author.isBot);
+  assert.ok(botPosts.length >= 10, `bot posts feed me: ${botPosts.length}`);
+  assert.ok(botPosts.every((p) => p.cardStyle), 'bot post par gradient card style');
+  assert.ok(botPosts.every((p) => p.author.title === 'Bot'), 'bot title saaf dikhe');
+  const profile = await user.call('/api/users/comedybot/profile');
+  assert.equal(profile.status, 200);
+  assert.equal(profile.data.profile.isBot, true);
+  assert.match(profile.data.profile.about, /official bot/);
+  const statuses = await user.call('/api/status');
+  assert.ok(statuses.data.statuses.some((s) => s.isBot && s.cardStyle), 'bot status gradient ke saath');
+
+  // Bot login nahi kar sakta
+  const botLogin = await client().call('/api/auth/request-otp', {
+    method: 'POST', body: { email: 'comedybot@bots.opentalk.invalid' },
+  });
+  assert.equal(botLogin.status, 403);
+  assert.equal(botLogin.data.code, 'bot_account');
+
+  // Non-admin ko bots page data nahi
+  assert.equal((await user.call('/api/admin/bots')).status, 403);
+
+  const list = await admin.call('/api/admin/bots');
+  assert.equal(list.status, 200);
+  assert.equal(list.data.bots.length, 5);
+  for (const b of list.data.bots) {
+    assert.ok(b.contentCount >= 30, `${b.username} content ${b.contentCount}`);
+    assert.ok(b.postCount >= 3, `${b.username} seed posts`);
+    assert.equal(b.frequency, 'normal');
+    assert.equal(b.enabled, true);
+  }
+  const comedy = list.data.bots.find((b) => b.username === 'comedybot');
+
+  // Abhi post + duplicate na ho (content alag)
+  const before = await admin.call(`/api/admin/bots/${comedy.id}/posts?limit=50`);
+  const posted = await admin.call(`/api/admin/bots/${comedy.id}/post-now`, {
+    method: 'POST', body: { kind: 'post' },
+  });
+  assert.equal(posted.status, 200, JSON.stringify(posted.data));
+  const after = await admin.call(`/api/admin/bots/${comedy.id}/posts?limit=50`);
+  assert.equal(after.data.posts.length, before.data.posts.length + 1);
+  const captions = after.data.posts.map((p) => p.caption);
+  assert.equal(new Set(captions).size, captions.length, 'bot post duplicate nahi');
+
+  // On/off + frequency
+  const off = await admin.call(`/api/admin/bots/${comedy.id}`, {
+    method: 'PATCH', body: { enabled: false, frequency: 'slow' },
+  });
+  assert.equal(off.data.bot.enabled, false);
+  assert.equal(off.data.bot.frequency, 'slow');
+  assert.equal(off.data.bot.nextPostAt, null);
+  const on = await admin.call(`/api/admin/bots/${comedy.id}`, {
+    method: 'PATCH', body: { enabled: true, frequency: 'normal' },
+  });
+  assert.equal(on.data.bot.enabled, true);
+  assert.ok(on.data.bot.nextPostAt > Date.now());
+
+  // Naya custom bot + content lines + edit + badge/effect
+  const created = await admin.call('/api/admin/bots', {
+    method: 'POST',
+    body: {
+      name: 'Cricket Bot', username: 'cricketbot', category: 'custom',
+      lines: 'Cricket ki pehli original line.\nCricket ki dusri original line.',
+    },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  const cricket = created.data.bot;
+  assert.equal(cricket.contentCount, 2);
+  const cricketPost = await admin.call(`/api/admin/bots/${cricket.id}/post-now`, {
+    method: 'POST', body: { kind: 'post' },
+  });
+  assert.equal(cricketPost.status, 200);
+  const cricketPosts = await admin.call(`/api/admin/bots/${cricket.id}/posts`);
+  assert.match(cricketPosts.data.posts[0].caption, /Cricket ki/);
+  const edited = await admin.call(`/api/admin/bots/${cricket.id}`, {
+    method: 'PATCH',
+    body: { name: 'Cricket Dost Bot', about: 'OpenTalk ka official bot — cricket ki original baatein.' },
+  });
+  assert.equal(edited.data.bot.name, 'Cricket Dost Bot');
+  const badged = await admin.call(`/api/admin/users/${cricket.id}`, {
+    method: 'PATCH',
+    body: { badge: 'golden', title: 'Bot', effects: { frame: 'flame', bg: 'sunset' } },
+  });
+  assert.equal(badged.status, 200, JSON.stringify(badged.data));
+  assert.equal(badged.data.user.badge, 'golden');
+  assert.equal(badged.data.user.effects.frame, 'flame');
+  const added = await admin.call(`/api/admin/bots/${cricket.id}/content`, {
+    method: 'POST', body: { lines: 'Teesri cricket line.' },
+  });
+  assert.equal(added.data.bot.contentCount, 3);
+  const content = await admin.call(`/api/admin/bots/${cricket.id}/content`);
+  const lineId = content.data.lines.find((l) => l.body.includes('Teesri')).id;
+  assert.equal((await admin.call(
+    `/api/admin/bots/${cricket.id}/content/${lineId}`, { method: 'DELETE' })).status, 200);
+
+  // Bot post delete, phir bot band post rakho
+  const postId = cricketPosts.data.posts[0].id;
+  assert.equal((await admin.call(`/api/admin/posts/${postId}`, { method: 'DELETE' })).status, 200);
+  await admin.call(`/api/admin/bots/${cricket.id}/post-now`, { method: 'POST', body: { kind: 'post' } });
+  const kept = await admin.call(`/api/admin/bots/${cricket.id}`, {
+    method: 'DELETE', body: { keepPosts: true },
+  });
+  assert.equal(kept.data.keptPosts, true);
+  assert.equal(kept.data.bot, undefined);
+  const feedAfterKeep = await user.call('/api/feed?limit=50');
+  assert.ok(feedAfterKeep.data.posts.some((p) => p.author.username === 'cricketbot'),
+    'band bot ki purani post feed me rahe');
+
+  // Bot + post delete
+  const temp = await admin.call('/api/admin/bots', {
+    method: 'POST',
+    body: { name: 'Temp Bot', username: 'tempbot', category: 'custom', lines: 'Temp line.' },
+  });
+  const tempId = temp.data.bot.id;
+  await admin.call(`/api/admin/bots/${tempId}/post-now`, { method: 'POST', body: { kind: 'post' } });
+  const deleted = await admin.call(`/api/admin/bots/${tempId}`, {
+    method: 'DELETE', body: { keepPosts: false },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal((await user.call('/api/users/tempbot/profile')).status, 404);
+  const feedAfterDelete = await user.call('/api/feed?limit=50');
+  assert.equal(feedAfterDelete.data.posts.some((p) => p.author.username === 'tempbot'), false);
+
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  for (const expected of ['bot.create', 'bot.post_now', 'bot.disable', 'bot.enable',
+    'bot.content_add', 'bot.delete_keep_posts', 'bot.delete']) {
+    assert.ok(actions.includes(expected), `audit me ${expected}`);
+  }
+});
+
+test('chat file sending: pdf/apk upload, download privacy, admin limit', async () => {
+  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
+  const a = await loginUser('filea@example.com', 'File A', 'file_a');
+  const b = await loginUser('fileb@example.com', 'File B', 'file_b');
+  const stranger = await loginUser('filec@example.com', 'File C', 'file_c');
+  const dm = await a.call('/api/chats/dm', { method: 'POST', body: { username: 'file_b' } });
+  const chatId = dm.data.chat.id;
+
+  const pdfBytes = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(200, 65)]);
+  const sent = await a.call(`/api/chats/${chatId}/file`, {
+    method: 'POST',
+    body: {
+      fileName: 'notes.pdf',
+      media: `data:application/pdf;base64,${pdfBytes.toString('base64')}`,
+      caption: 'Padhai ke notes',
+    },
+  });
+  assert.equal(sent.status, 200, JSON.stringify(sent.data));
+  assert.equal(sent.data.message.type, 'file');
+  assert.equal(sent.data.message.fileName, 'notes.pdf');
+  assert.equal(sent.data.message.fileSize, pdfBytes.length);
+  assert.equal(sent.data.dangerous, false);
+
+  // Receiver download kar sakta hai, ajnabi nahi
+  const dl = await fetch(`${base}${sent.data.message.downloadUrl}`, {
+    headers: { Cookie: b.cookie() },
+  });
+  assert.equal(dl.status, 200);
+  assert.match(dl.headers.get('content-disposition') || '', /attachment.*notes\.pdf/);
+  assert.deepEqual(Buffer.from(await dl.arrayBuffer()), pdfBytes);
+  const dlStranger = await fetch(`${base}${sent.data.message.downloadUrl}`, {
+    headers: { Cookie: stranger.cookie() },
+  });
+  assert.equal(dlStranger.status, 404);
+  const history = await b.call(`/api/chats/${chatId}/messages`);
+  assert.ok(history.data.messages.some((m) => m.fileName === 'notes.pdf'));
+
+  // APK dangerous flag + warning
+  const apkBytes = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(200, 66)]);
+  const apk = await a.call(`/api/chats/${chatId}/file`, {
+    method: 'POST',
+    body: {
+      fileName: 'app.apk',
+      media: `data:application/vnd.android.package-archive;base64,${apkBytes.toString('base64')}`,
+    },
+  });
+  assert.equal(apk.status, 200, JSON.stringify(apk.data));
+  assert.equal(apk.data.dangerous, true);
+  assert.match(apk.data.warning, /bharosemand/);
+  assert.equal(apk.data.message.dangerousFile, true);
+
+  // Nakli pdf reject, galat type reject
+  const fake = await a.call(`/api/chats/${chatId}/file`, {
+    method: 'POST',
+    body: { fileName: 'fake.pdf', media: `data:application/pdf;base64,${Buffer.alloc(200, 67).toString('base64')}` },
+  });
+  assert.equal(fake.status, 400);
+  const badType = await a.call(`/api/chats/${chatId}/file`, {
+    method: 'POST',
+    body: { fileName: 'page.html', media: `data:text/html;base64,${Buffer.from('<html>hi</html>').toString('base64')}` },
+  });
+  assert.equal(badType.status, 400);
+
+  // Admin limit 1 MB + band/chalu
+  await admin.call('/api/admin/settings', { method: 'PATCH', body: { fileMaxMb: 1 } });
+  const bigBytes = Buffer.concat([Buffer.from('%PDF-'), Buffer.alloc(1024 * 1024, 68)]);
+  const big = await a.call(`/api/chats/${chatId}/file`, {
+    method: 'POST',
+    body: { fileName: 'big.pdf', media: `data:application/pdf;base64,${bigBytes.toString('base64')}` },
+  });
+  assert.equal(big.status, 413);
+  await admin.call('/api/admin/settings', {
+    method: 'PATCH', body: { fileSharingEnabled: false, fileMaxMb: 25 },
+  });
+  const off = await a.call(`/api/chats/${chatId}/file`, {
+    method: 'POST',
+    body: { fileName: 'notes.pdf', media: `data:application/pdf;base64,${pdfBytes.toString('base64')}` },
+  });
+  assert.equal(off.status, 403);
+  await admin.call('/api/admin/settings', {
+    method: 'PATCH', body: { fileSharingEnabled: true, fileMaxMb: 25 },
+  });
+  const settings = await admin.call('/api/admin/settings');
+  assert.equal(settings.data.settings.fileSharingEnabled, true);
+  assert.equal(settings.data.settings.fileMaxMb, 25);
+});
