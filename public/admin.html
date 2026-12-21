@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222i">
+<link rel="stylesheet" href="/admin.css?v=20261222j">
 </head>
 <body>
 <header class="topbar">
@@ -336,7 +336,7 @@
       </div>
       <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai.</p>
       <h3>🤖 Automatic feed</h3>
-      <p class="muted small">Neeche wale channel ki taaza video <strong>khud-ba-khud</strong> aati rahengi, har video ka link dalna nahi padega. Feed har baar alag kram (shuffle) me dikhegi.</p>
+      <p class="muted small">Neeche wale channel ki taaza video <strong>khud-ba-khud</strong> aati rahengi, har video ka link dalna nahi padega. Feed har baar alag kram me dikhegi — bade creator sirf ~5%, medium sabse zyada, aur ek creator dobara aane ka chance 70% kam, taaki alag-alag creator aayein. Mix me comedy 40% rahegi.</p>
       <label class="switch-row"><span><strong>Auto feed chalu</strong><small>Band karne par sirf haath se jode Short chalenge</small></span><input id="yt-auto-enabled" type="checkbox"></label>
       <p><button id="btn-yt-auto-refresh" class="btn ghost" type="button">Abhi taaza video lao</button></p>
       <div id="yt-channels-list" class="list"></div>
@@ -344,6 +344,8 @@
       <input id="yt-channel-url" type="text" placeholder="https://youtube.com/channel/UC…">
       <label for="yt-channel-category">Channel category</label>
       <select id="yt-channel-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 Sab (mix)</option></select>
+      <label for="yt-channel-size">Creator size</label>
+      <select id="yt-channel-size"><option value="bada">⭐ Bada creator (feed me ~5%)</option><option value="medium" selected>👤 Medium creator (sabse zyada)</option><option value="chhota">🌱 Chhota creator</option></select>
       <label for="yt-channel-name">Channel naam (khaali chhod sakte ho)</label>
       <input id="yt-channel-name" type="text" maxlength="80" placeholder="Jaise: Aaj Tak">
       <p><button id="btn-add-yt-channel" class="btn primary" type="button">Channel jodo — video khud aayengi</button></p>
@@ -354,6 +356,8 @@
       <textarea id="yt-url" rows="4" placeholder="https://youtube.com/shorts/…&#10;https://youtube.com/shorts/…"></textarea>
       <label for="yt-category">Short category</label>
       <select id="yt-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 Sab (mix)</option></select>
+      <label for="yt-size">Creator size</label>
+      <select id="yt-size"><option value="bada">⭐ Bada creator (feed me ~5%)</option><option value="medium" selected>👤 Medium creator (sabse zyada)</option><option value="chhota">🌱 Chhota creator</option></select>
       <label for="yt-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
       <input id="yt-title" type="text" maxlength="160" placeholder="Jaise: Kutte Se Jung">
       <label for="yt-channel">Channel naam</label>
@@ -475,6 +479,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222i"></script>
+<script src="/admin.js?v=20261222j"></script>
 </body>
 </html>

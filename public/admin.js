@@ -2054,14 +2054,14 @@ $('btn-lv-community-create').addEventListener('click', async () => {
 
 
 // Ek ya kai link (har line me ek) ek-ek karke jodo; duplicate/galat chhod do.
-async function addEmbedLinks({ textareaId, msgId, path, extra, render, listKey, noun }) {
+async function addEmbedLinks({ textareaId, msgId, path, extra, common, render, listKey, noun }) {
   const urls = [...new Set($(textareaId).value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
   if (!urls.length) throw new Error('Pehle link dalo.');
   if (urls.length > 50) throw new Error('Ek baar me 50 link tak dalo.');
   let added = 0; const failed = []; const failedUrls = []; let latest = null;
   for (const url of urls) {
     try {
-      latest = await api(path, { method: 'POST', body: { url, ...(urls.length === 1 ? extra() : {}) } });
+      latest = await api(path, { method: 'POST', body: { url, ...(common ? common() : {}), ...(urls.length === 1 ? extra() : {}) } });
       added += 1;
     } catch (e) { failed.push(e.message); failedUrls.push(url); }
   }
@@ -2074,6 +2074,20 @@ async function addEmbedLinks({ textareaId, msgId, path, extra, render, listKey, 
 }
 
 // ---------------------------------------------------------------- YouTube Shorts
+const YT_SIZE_LABELS = { bada: '⭐ Bada', medium: '👤 Medium', chhota: '🌱 Chhota' };
+function ytSizeSelect(current, onChange) {
+  const sel = document.createElement('select');
+  sel.className = 'yt-size-select';
+  sel.title = 'Creator size — bada feed me ~5%, medium sabse zyada';
+  for (const [value, label] of Object.entries(YT_SIZE_LABELS)) {
+    const opt = document.createElement('option');
+    opt.value = value; opt.textContent = label;
+    if ((current || 'medium') === value) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  sel.addEventListener('change', () => onChange(sel.value));
+  return sel;
+}
 async function loadYouTubeShorts() {
   const data = await api('/api/admin/youtube-shorts');
   renderYouTubeShorts(data.shorts || []);
@@ -2096,7 +2110,7 @@ function renderYouTubeAuto(data) {
     title.appendChild(strong);
     const meta = document.createElement('p');
     meta.className = 'muted small';
-    meta.textContent = `${ch.category || 'mix'} · ${ch.videoCount} auto video` +
+    meta.textContent = `${ch.category || 'mix'} · ${YT_SIZE_LABELS[ch.creatorSize] || '👤 Medium'} · ${ch.videoCount} auto video` +
       (ch.lastFetchedAt ? ` · aakhri check ${new Date(ch.lastFetchedAt).toLocaleString('hi-IN')}` : ' · abhi check nahi hua') +
       (ch.lastError ? ` · dikkat: ${ch.lastError}` : '');
     info.append(title, meta);
@@ -2112,6 +2126,15 @@ function renderYouTubeAuto(data) {
         toast(d.message || 'Channel hat gaya.');
       } catch (e) { toast(e.message, true); }
     });
+    actions.appendChild(ytSizeSelect(ch.creatorSize, async (creatorSize) => {
+      try {
+        const d = await api(`/api/admin/youtube-auto/channels/${ch.id}`, {
+          method: 'PATCH', body: { creatorSize },
+        });
+        renderYouTubeShorts(d.shorts || []); renderYouTubeAuto(d);
+        toast(d.message || 'Creator size badal gaya.');
+      } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
+    }));
     actions.appendChild(del);
     row.append(info, actions);
     list.appendChild(row);
@@ -2144,7 +2167,7 @@ function renderYouTubeShorts(shorts) {
     title.appendChild(strong);
     const channel = document.createElement('p');
     channel.className = 'muted small';
-    channel.textContent = [short.category || 'mix', short.channelName, short.channelHandle].filter(Boolean).join(' · ') || 'Channel naam nahi diya';
+    channel.textContent = [short.category || 'mix', YT_SIZE_LABELS[short.creatorSize] || '👤 Medium', short.channelName, short.channelHandle].filter(Boolean).join(' · ');
     const link = document.createElement('a');
     link.href = short.watchUrl;
     link.target = '_blank';
@@ -2173,6 +2196,15 @@ function renderYouTubeShorts(shorts) {
         renderYouTubeShorts(data.shorts || []);
       } catch (e) { toast(e.message, true); }
     };
+    actions.appendChild(ytSizeSelect(short.creatorSize, async (creatorSize) => {
+      try {
+        const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
+          method: 'PATCH', body: { creatorSize },
+        });
+        renderYouTubeShorts(data.shorts || []);
+        toast('Creator size badal gaya.');
+      } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
+    }));
     if (index > 0) actions.appendChild(mkBtn('↑ Upar', 'ghost', () => move('up')));
     if (index < shorts.length - 1) actions.appendChild(mkBtn('↓ Neeche', 'ghost', () => move('down')));
     actions.appendChild(mkBtn('Hatao', 'danger', async () => {
@@ -2207,7 +2239,7 @@ $('btn-add-yt-channel').addEventListener('click', async () => {
   if (!url) { toast('Channel link ya ID dalo.', true); return; }
   try {
     const data = await api('/api/admin/youtube-auto/channels', {
-      method: 'POST', body: { url, name: $('yt-channel-name').value.trim(), category: $('yt-channel-category').value },
+      method: 'POST', body: { url, name: $('yt-channel-name').value.trim(), category: $('yt-channel-category').value, creatorSize: $('yt-channel-size').value },
     });
     renderYouTubeShorts(data.shorts || []); renderYouTubeAuto(data);
     $('yt-channel-url').value = ''; $('yt-channel-name').value = '';
@@ -2222,11 +2254,14 @@ $('btn-add-youtube').addEventListener('click', async () => {
   try {
     await addEmbedLinks({
       textareaId: 'yt-url', msgId: 'youtube-msg', path: '/api/admin/youtube-shorts',
+      common: () => ({
+        category: $('yt-category').value,
+        creatorSize: $('yt-size').value,
+      }),
       extra: () => ({
         title: $('yt-title').value.trim(),
         channelName: $('yt-channel').value.trim(),
         channelHandle: $('yt-handle').value.trim(),
-        category: $('yt-category').value,
       }),
       render: renderYouTubeShorts, listKey: 'shorts', noun: 'Short',
     });
