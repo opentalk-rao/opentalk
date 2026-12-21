@@ -2552,3 +2552,145 @@ test('trend bots: RSS/GitHub headline+link, duplicate rok, source off, network f
     delete globalThis.__opentalkTrendFetch;
   }
 });
+
+test('LifeVerse: citizen profile, community, dost, diary, AI chat jawab, admin control', async () => {
+  const human = await loginUser('lifeverse@example.com', 'Life Dost', 'life_dost');
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+
+  // Bina login LifeVerse nahi khulta
+  const anon = client();
+  assert.equal((await anon.call('/api/lifeverse')).status, 401);
+
+  const lv = await human.call('/api/lifeverse');
+  assert.equal(lv.status, 200, JSON.stringify(lv.data));
+  assert.equal(lv.data.tagline, 'Two Worlds. One Social Network.');
+  assert.ok(lv.data.citizens.length >= 10, 'seed citizen milein');
+  assert.ok(lv.data.communities.length >= 14, 'mohalle milein');
+  assert.ok(lv.data.stats.friendships > 0, 'AI dostiyan bani hon');
+  const comedyMohalla = lv.data.communities.find((c) => c.slug === 'comedy-mohalla');
+  assert.ok(comedyMohalla, 'Comedy Mohalla ho');
+  assert.ok(comedyMohalla.memberCount >= 1);
+  for (const citizen of lv.data.citizens) {
+    assert.equal(citizen.isCitizen, true);
+    assert.equal(citizen.citizenLabel, 'AI Citizen');
+    assert.equal(citizen.isBot, true, 'citizen par Bot nishan saaf');
+    assert.ok(citizen.personality, 'personality ho');
+    assert.ok(citizen.moodLabel && citizen.moodEmoji, 'mood ho');
+    assert.ok(citizen.city, 'sheher ho');
+    assert.ok(citizen.interests.length, 'pasand ho');
+  }
+
+  // Citizen detail: kahani, diary (memory), AI dost, post
+  const comedy = lv.data.citizens.find((c) => c.username === 'comedybot');
+  assert.ok(comedy);
+  const detail = await human.call('/api/lifeverse/citizens/comedybot');
+  assert.equal(detail.status, 200);
+  assert.match(detail.data.citizen.story, /AI Citizen/);
+  assert.match(detail.data.citizen.story, /insaan nahi/);
+  assert.ok(detail.data.citizen.diary.length >= 1, 'diary entry ho');
+  assert.ok(detail.data.citizen.friends.length >= 1, 'AI dost hon');
+  assert.ok(detail.data.citizen.friends.every((f) => f.isCitizen && f.isBot));
+  assert.ok(detail.data.citizen.posts.length >= 1, 'citizen ki post ho');
+  assert.ok(detail.data.citizen.communities.some((c) => c.slug === 'comedy-mohalla'));
+  // Asal insaan citizen nahi hai
+  assert.equal((await human.call('/api/lifeverse/citizens/life_dost')).status, 404);
+
+  // Community detail + insaan ki post mohalle me
+  const community = await human.call(`/api/lifeverse/communities/${comedyMohalla.id}`);
+  assert.equal(community.status, 200);
+  assert.ok(community.data.citizens.length >= 1);
+  assert.ok(community.data.posts.length >= 1, 'citizen ki mohalla post ho');
+  const humanPost = await human.call(`/api/lifeverse/communities/${comedyMohalla.id}/posts`, {
+    method: 'POST', body: { caption: 'Namaste Comedy Mohalla! Main asal insaan hu.' },
+  });
+  assert.equal(humanPost.status, 200, JSON.stringify(humanPost.data));
+  assert.equal(humanPost.data.post.author.isBot, false);
+
+  // Chat-request: swagat AI likh kar, phir jawab bhi AI likh kar
+  const chatReq = await human.call('/api/lifeverse/citizens/comedybot/chat', { method: 'POST' });
+  assert.equal(chatReq.status, 200, JSON.stringify(chatReq.data));
+  const chatId = chatReq.data.chat.id;
+  let messages = await human.call(`/api/chats/${chatId}/messages`);
+  assert.ok(messages.data.messages.some((m) => m.body.startsWith('🤖 AI Citizen:')),
+    'swagat par AI Citizen saaf likha ho');
+  const sent = await human.call(`/api/chats/${chatId}/messages`, {
+    method: 'POST', body: { body: 'Namaste! Tum kaun ho?' },
+  });
+  assert.equal(sent.status, 200);
+  messages = await human.call(`/api/chats/${chatId}/messages`);
+  const replies = messages.data.messages.filter(
+    (m) => m.senderUsername === 'comedybot' && m.body.startsWith('🤖 AI Citizen:'));
+  assert.ok(replies.length >= 2, 'citizen jawab AI likh kar aaye');
+
+  // Admin: non-admin ko LifeVerse admin nahi milta
+  assert.equal((await human.call('/api/admin/lifeverse')).status, 403);
+  const adminLv = await admin.call('/api/admin/lifeverse');
+  assert.equal(adminLv.status, 200);
+  assert.ok(adminLv.data.citizens.length >= 10);
+  assert.ok(adminLv.data.moods.length >= 4);
+
+  // Factory se citizen banao
+  const created = await admin.call('/api/admin/lifeverse/citizens', {
+    method: 'POST', body: { category: 'sports', count: 2, persona: 'energetic' },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.data));
+  assert.equal(created.data.citizens.length, 2);
+  assert.ok(created.data.citizens.every((c) => c.isCitizen && c.personality && c.communities.length));
+  const newCitizen = created.data.citizens[0];
+
+  // Personality/mood badlo, pause karo (pause par jawab band), phir chalu
+  const patched = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
+    method: 'PATCH',
+    body: { personality: 'Maidan ka raja, doston ka dost.', mood: 'joshila', city: 'Khelgaon' },
+  });
+  assert.equal(patched.status, 200, JSON.stringify(patched.data));
+  assert.equal(patched.data.citizen.personality, 'Maidan ka raja, doston ka dost.');
+  assert.equal(patched.data.citizen.mood, 'joshila');
+  assert.equal(patched.data.citizen.city, 'Khelgaon');
+  const badMood = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
+    method: 'PATCH', body: { mood: 'nakli-mood' },
+  });
+  assert.equal(badMood.status, 400);
+
+  const paused = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
+    method: 'PATCH', body: { paused: true },
+  });
+  assert.equal(paused.data.citizen.paused, true);
+  const pausedChat = await human.call(
+    `/api/lifeverse/citizens/${newCitizen.username}/chat`, { method: 'POST' });
+  const pausedChatId = pausedChat.data.chat.id;
+  await human.call(`/api/chats/${pausedChatId}/messages`, {
+    method: 'POST', body: { body: 'Namaste dost' },
+  });
+  const pausedMessages = await human.call(`/api/chats/${pausedChatId}/messages`);
+  const pausedReplies = pausedMessages.data.messages.filter(
+    (m) => m.senderUsername === newCitizen.username
+      && m.body.includes('Tum kaise ho'));
+  assert.equal(pausedReplies.length, 0, 'pause citizen jawab na de');
+  await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
+    method: 'PATCH', body: { paused: false },
+  });
+
+  // Community banao + hatao
+  const newCommunity = await admin.call('/api/admin/lifeverse/communities', {
+    method: 'POST',
+    body: { name: 'Cricket Adda', emoji: '🏏', description: 'Cricket ki baatein', category: 'sports' },
+  });
+  assert.equal(newCommunity.status, 200, JSON.stringify(newCommunity.data));
+  assert.ok(newCommunity.data.community.memberCount >= 1, 'sports citizen judein');
+  const removedCommunity = await admin.call(
+    `/api/admin/lifeverse/communities/${newCommunity.data.community.id}`, { method: 'DELETE' });
+  assert.equal(removedCommunity.status, 200);
+
+  // Citizen delete
+  const deleted = await admin.call(`/api/admin/lifeverse/citizens/${newCitizen.id}`, {
+    method: 'DELETE', body: { keepPosts: false },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(
+    (await human.call(`/api/lifeverse/citizens/${newCitizen.username}`)).status, 404);
+
+  // Audit me LifeVerse action record hon
+  const audit = await admin.call('/api/admin/audit');
+  assert.ok(audit.data.audit.some((e) => String(e.action).startsWith('lifeverse.')));
+});
