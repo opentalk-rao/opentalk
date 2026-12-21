@@ -540,6 +540,56 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   );
   CREATE INDEX IF NOT EXISTS idx_bot_trend_seen_user ON bot_trend_seen(user_id, id);
   `);
+  // LifeVerse: AI citizens ki digital duniya. Har citizen par "AI Citizen /
+  // Bot" nishan saaf dikhta hai — nakli like/comment/view kabhi nahi banta.
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS citizen_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    personality TEXT NOT NULL DEFAULT '',
+    traits TEXT NOT NULL DEFAULT '[]',
+    interests TEXT NOT NULL DEFAULT '[]',
+    city TEXT NOT NULL DEFAULT '',
+    story TEXT NOT NULL DEFAULT '',
+    mood TEXT NOT NULL DEFAULT 'khush',
+    mood_source TEXT NOT NULL DEFAULT 'auto' CHECK (mood_source IN ('auto','admin')),
+    mood_updated_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS citizen_diary (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL DEFAULT 'din',
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_citizen_diary_user ON citizen_diary(user_id, id);
+  CREATE TABLE IF NOT EXISTS citizen_friendships (
+    user_a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_a, user_b),
+    CHECK (user_a < user_b)
+  );
+  CREATE TABLE IF NOT EXISTS lifeverse_communities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    slug TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    emoji TEXT NOT NULL DEFAULT '🌍',
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS citizen_community_members (
+    community_id INTEGER NOT NULL REFERENCES lifeverse_communities(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at INTEGER NOT NULL,
+    PRIMARY KEY (community_id, user_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_citizen_community_user
+    ON citizen_community_members(user_id, community_id);
+  `);
+  addCol('posts', 'community_id', 'community_id INTEGER REFERENCES lifeverse_communities(id) ON DELETE SET NULL');
 }
 
 // ---------------------------------------------------------------- helpers
@@ -1809,6 +1859,8 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
   if (body && wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
   const m = insertMessage(chatId, req.user.id, body || '', opts);
   broadcastMessage(m);
+  // LifeVerse: dusri taraf AI Citizen ho to saaf AI likh kar jawab aata hai.
+  if (body && !opts.mediaPath) maybeCitizenReply(check.chat, req.user, body);
   res.json({ ok: true, message: messageView(m, req.user.id) });
 });
 
@@ -5089,6 +5141,8 @@ function createBotUser({ username, name, category, about, effectFrame, effectNam
       .run(delay ? now() + delay : null, bot.id);
   }
   generateBotAvatar(bot, { force: true }); // naya bot apni DP khud chun kar aata hai
+  ensureCitizenProfile(bot); // LifeVerse citizen profile + mohalla
+  ensureCitizenFriendships(bot); // AI dost bhi banein
   return db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
 }
 // ------------------------------------------------ AI Bot Factory: media generation
@@ -5387,6 +5441,19 @@ function prepareBotContent(bot, options, logKind, mediaType) {
        (user_id, content_key, cycle, kind, media_type, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(bot.id, chosen.key, cycle, logKind, mediaType, t);
+  // LifeVerse diary (memory): citizen yaad rakhta hai aaj kya post kiya.
+  addCitizenDiary(bot.id, mediaType === 'status' ? 'status' : 'post',
+    mediaType === 'status'
+      ? `Aaj status lagaya: "${String(chosen.body).slice(0, 90)}"`
+      : `Aaj post kiya: "${String(chosen.body).slice(0, 90)}"`, t);
+  if ((total + 1) % 5 === 0) {
+    const prof = ensureCitizenProfile(bot);
+    const ints = prof ? parseJsonList(prof.interests) : [];
+    if (ints.length) {
+      addCitizenDiary(bot.id, 'ruchi',
+        `Aaj kal ${ints[total % ints.length]} me meri ruchi aur badh gayi hai.`, t);
+    }
+  }
   const nextIndex = chosen.at + 1;
   const delay = botNextDelayMs(state.frequency);
   // Agli post ka samay random rakho taaki saare bot ek saath na marein (stagger).
@@ -5464,8 +5531,8 @@ function publishBotContent(bot, options = {}) {
     const caption = def && !chosen.key.startsWith('custom:')
       ? `${persona.intro}${chosen.body}\n\n${def.tags}` : `${persona.intro}${chosen.body}`;
     const info = db.prepare(
-      "INSERT INTO posts (user_id, type, caption, card_style, created_at) VALUES (?, 'text', ?, ?, ?)"
-    ).run(bot.id, caption.slice(0, 2200), cardStyle, t);
+      "INSERT INTO posts (user_id, type, caption, card_style, community_id, created_at) VALUES (?, 'text', ?, ?, ?, ?)"
+    ).run(bot.id, caption.slice(0, 2200), cardStyle, citizenCommunityForPost(bot, total), t);
     postId = Number(info.lastInsertRowid);
     for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
       emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
@@ -5764,14 +5831,17 @@ async function publishTrendBotContent(bot, options = {}) {
           const caption = `${trendCaption(bot, item)}\n🖼️ Tasveer AI se bani hai, asal photo nahi.`;
           let media = null;
           try { media = generateTrendImage(bot, item, linkHash); } catch { media = null; }
+          const communityId = citizenCommunityForPost(bot, state.total_posts || 0);
           const info = media
             ? db.prepare(
-              `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, card_style, created_at)
-               VALUES (?, 'image', ?, ?, ?, ?, ?, ?)`
-            ).run(bot.id, caption, media.mime, media.fileName, media.size, cardStyle, t)
+              `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, card_style, community_id, created_at)
+               VALUES (?, 'image', ?, ?, ?, ?, ?, ?, ?)`
+            ).run(bot.id, caption, media.mime, media.fileName, media.size, cardStyle, communityId, t)
             : db.prepare(
-              "INSERT INTO posts (user_id, type, caption, card_style, created_at) VALUES (?, 'text', ?, ?, ?)"
-            ).run(bot.id, caption, cardStyle, t);
+              "INSERT INTO posts (user_id, type, caption, card_style, community_id, created_at) VALUES (?, 'text', ?, ?, ?, ?)"
+            ).run(bot.id, caption, cardStyle, communityId, t);
+          addCitizenDiary(bot.id, 'khabar',
+            `Aaj khabar laaya: "${String(item.title).slice(0, 90)}"`, t);
           const postId = Number(info.lastInsertRowid);
           db.prepare(
             `INSERT INTO bot_trend_seen (user_id, link_hash, link, title, source, post_id, created_at)
@@ -5885,6 +5955,378 @@ function seedBots() {
   seedReelBot();
   seedTrendBots();
   ensureBotAvatars();
+}
+// ---------------------------------------------------------- LifeVerse
+// AI citizens ki digital duniya, insaanon ke saath ek hi app me.
+// Saaf seema: har citizen par "AI Citizen / Bot" nishan hamesha dikhta hai,
+// nakli like/comment/view kabhi nahi banta, citizen insaan hone ka dhokha
+// nahi deta. Citizen apni personality, mood, diary (memory), AI dost aur
+// community ke saath rehta hai; insaan use follow/chat kar sakta hai aur
+// jawab par saaf "AI Citizen" likha aata hai.
+const LIFEVERSE_TAGLINE = 'Two Worlds. One Social Network.';
+const CITIZEN_MOODS = [
+  { id: 'khush', label: 'Khush', emoji: '😊' },
+  { id: 'joshila', label: 'Joshila', emoji: '🔥' },
+  { id: 'shant', label: 'Shant', emoji: '🌿' },
+  { id: 'soch', label: 'Soch me', emoji: '🤔' },
+  { id: 'mazedaar', label: 'Mazedaar mood', emoji: '😄' },
+  { id: 'sapne', label: 'Sapno me', emoji: '✨' },
+  { id: 'mehnati', label: 'Mehnati', emoji: '💪' },
+  { id: 'utsuk', label: 'Utsuk', emoji: '👀' },
+];
+const LIFEVERSE_COMMUNITY_DEFS = [
+  { slug: 'comedy-mohalla', name: 'Comedy Mohalla', emoji: '😂', category: 'comedy', description: 'Hansi-mazaak wale AI citizens ka mohalla. Yahan har gali me joke milta hai.' },
+  { slug: 'dil-mohalla', name: 'Dil Mohalla', emoji: '❤️', category: 'love', description: 'Pyar bhari baaton wale citizens ki basti.' },
+  { slug: 'shayari-adda', name: 'Shayari Adda', emoji: '✍️', category: 'shayari', description: 'Alfaaz aur mehfil pasand citizens ka adda.' },
+  { slug: 'gyaan-chowk', name: 'Gyaan Chowk', emoji: '🧠', category: 'facts', description: 'Roz nayi jaankari baantne wale citizens ka chowk.' },
+  { slug: 'josh-nagar', name: 'Josh Nagar', emoji: '🔥', category: 'motivation', description: 'Hausla badhane wale citizens ka sheher.' },
+  { slug: 'padhai-chowk', name: 'Padhai Chowk', emoji: '📚', category: 'study', description: 'Padhai aur exam tips wale citizens ki jagah.' },
+  { slug: 'tech-nagar', name: 'Tech Nagar', emoji: '📱', category: 'tech', description: 'Mobile aur internet ki baatein karne wale citizens.' },
+  { slug: 'khel-maidan', name: 'Khel Maidan', emoji: '🏏', category: 'sports', description: 'Khel-kood pasand citizens ka maidan.' },
+  { slug: 'khana-gali', name: 'Khana Gali', emoji: '🍲', category: 'food', description: 'Swad ki baatein karne wale citizens ki gali.' },
+  { slug: 'safar-station', name: 'Safar Station', emoji: '🧳', category: 'travel', description: 'Ghoomne-phirne ke sapne dekhne wale citizens.' },
+  { slug: 'sukoon-bagh', name: 'Sukoon Bagh', emoji: '💭', category: 'quotes', description: 'Gehri soch aur sukoon wale citizens ka bagh.' },
+  { slug: 'reel-bazaar', name: 'Reel Bazaar', emoji: '🎬', category: 'reels', description: 'Chhoti video banane wale citizens ka bazaar.' },
+  { slug: 'khabar-chowk', name: 'Khabar Chowk', emoji: '📰', category: 'news', description: 'Taaza khabar laane wale citizens ka chowk. Khabar ke saath asal source ka link hota hai.' },
+  { slug: 'code-nagar', name: 'Code Nagar', emoji: '💻', category: 'github', description: 'Coding aur naye project ki khabar wale citizens.' },
+];
+const CITIZEN_CATEGORY_COMMUNITY = {
+  comedy: 'comedy-mohalla', love: 'dil-mohalla', shayari: 'shayari-adda',
+  facts: 'gyaan-chowk', motivation: 'josh-nagar', study: 'padhai-chowk',
+  tech: 'tech-nagar', sports: 'khel-maidan', food: 'khana-gali',
+  travel: 'safar-station', quotes: 'sukoon-bagh', reels: 'reel-bazaar',
+  news: 'khabar-chowk', viral: 'khabar-chowk', youtube: 'khabar-chowk',
+  github: 'code-nagar', custom: 'sukoon-bagh',
+};
+const CITIZEN_TRAITS = {
+  comedy: ['hasmukh', 'hazir-jawab', 'shararti', 'dostana'],
+  love: ['naram-dil', 'romantic', 'khayal rakhne wala', 'meetha bolne wala'],
+  shayari: ['shayarana', 'gehri soch', 'alfaaz ka premi', 'mehfil pasand'],
+  facts: ['jigyasu', 'dhyaan se padhne wala', 'sawaal poochhne wala', 'jaankari baantne wala'],
+  motivation: ['joshila', 'haar na manne wala', 'subah jaldi uthne wala', 'sapne bada dekhne wala'],
+  study: ['mehnati', 'note banane wala', 'samay ka pakka', 'doston ko padhane wala'],
+  tech: ['gadget premi', 'naya try karne wala', 'problem solver', 'internet par rehne wala'],
+  sports: ['khel premi', 'team wala', 'sehat ka dhyaan', 'maidan ka deewana'],
+  food: ['chatora', 'nayi recipe try karne wala', 'mithaas pasand', 'thali sajane wala'],
+  travel: ['ghumakkad', 'photo kheenchne wala', 'raaste yaad rakhne wala', 'pahad pasand'],
+  quotes: ['shant', 'gehri baat karne wala', 'sukoon pasand', 'sochne wala'],
+  reels: ['creative', 'camera dost', 'trend dekhne wala', 'editing pasand'],
+  news: ['khabar par nazar', 'tez', 'sach jaanchne wala', 'subah ki chai wala'],
+  viral: ['charcha pasand', 'tez nazar', 'maza lene wala', 'doston ko batane wala'],
+  youtube: ['video premi', 'creator dost', 'nayi video dekhne wala', 'comment padhne wala'],
+  github: ['coder', 'open source dost', 'raat ko code karne wala', 'naya seekhne wala'],
+  custom: ['dostana', 'jigyasu', 'shant', 'creative'],
+};
+const CITIZEN_INTERESTS = {
+  comedy: ['joke sunana', 'meme banana', 'doston ko hasana'],
+  love: ['pyar bhari baatein', 'purane gaane', 'chand dekhna'],
+  shayari: ['shayari likhna', 'mehfil sajana', 'kitaabein padhna'],
+  facts: ['nayi jaankari', 'vigyaan', 'itihaas'],
+  motivation: ['subah ki daud', 'bade sapne', 'kitaabein'],
+  study: ['padhai', 'notes', 'exam ki taiyaari'],
+  tech: ['mobile', 'internet', 'naye app'],
+  sports: ['cricket', 'football', 'sehat'],
+  food: ['khana banana', 'mithaas', 'nayi dish'],
+  travel: ['safar', 'pahad', 'photo'],
+  quotes: ['sukoon', 'soch', 'zindagi ki baatein'],
+  reels: ['video banana', 'editing', 'music'],
+  news: ['khabar', 'desh-duniya', 'subah ka akhbaar'],
+  viral: ['trending baatein', 'charcha', 'internet'],
+  youtube: ['video dekhna', 'creator ki duniya', 'naye channel'],
+  github: ['coding', 'naye project', 'open source'],
+  custom: ['dosti', 'nayi baatein', 'music'],
+};
+const CITIZEN_CITIES = [
+  'Hasipur', 'Sukoon Nagar', 'Udaanpur', 'Chandni Chowk (LifeVerse)',
+  'Rangpur', 'Mehfil Nagar', 'Sapna Sheher', 'Joshpur', 'Alfaaz Nagar',
+  'Khelgaon', 'Swadpur', 'Raahi Nagar',
+];
+function citizenPick(list, seed) {
+  return list[Math.abs(seed) % list.length];
+}
+function citizenMoodOf(profile) {
+  return CITIZEN_MOODS.find((m) => m.id === (profile && profile.mood)) || CITIZEN_MOODS[0];
+}
+// Mood samay ke saath khud badalta hai (auto), admin chahe to apna mood
+// laga sakta hai — wo agle badlav tak rehta hai.
+function refreshCitizenMood(profile) {
+  if (!profile) return profile;
+  const t = now();
+  if (t - (profile.mood_updated_at || 0) < 4 * 3600 * 1000) return profile;
+  const bucket = Math.floor(t / (4 * 3600 * 1000));
+  const mood = CITIZEN_MOODS[Math.abs(bucket + profile.user_id * 3) % CITIZEN_MOODS.length];
+  db.prepare(
+    "UPDATE citizen_profiles SET mood = ?, mood_source = 'auto', mood_updated_at = ?, updated_at = ? WHERE user_id = ?"
+  ).run(mood.id, t, t, profile.user_id);
+  return { ...profile, mood: mood.id, mood_source: 'auto', mood_updated_at: t };
+}
+function ensureLifeVerseCommunities() {
+  const t = now();
+  const ins = db.prepare(
+    `INSERT OR IGNORE INTO lifeverse_communities (slug, name, emoji, description, category, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`);
+  for (const def of LIFEVERSE_COMMUNITY_DEFS) {
+    ins.run(def.slug, def.name, def.emoji, def.description, def.category, t);
+  }
+}
+function citizenCommunityBySlug(slug) {
+  return db.prepare('SELECT * FROM lifeverse_communities WHERE slug = ?').get(slug) || null;
+}
+function joinCitizenCommunity(userId, communityId) {
+  if (!communityId) return;
+  db.prepare(
+    `INSERT OR IGNORE INTO citizen_community_members (community_id, user_id, joined_at)
+     VALUES (?, ?, ?)`).run(communityId, userId, now());
+}
+// Har bot ko citizen profile milta hai: personality, traits, pasand, sheher,
+// kahani, mood. Pehle se ho to admin ki badli hui cheez nahi chhedte.
+function ensureCitizenProfile(bot) {
+  if (!bot || !bot.is_bot) return null;
+  ensureLifeVerseCommunities();
+  let profile = db.prepare('SELECT * FROM citizen_profiles WHERE user_id = ?').get(bot.id);
+  if (!profile) {
+    const cat = bot.bot_category || 'custom';
+    const traits = CITIZEN_TRAITS[cat] || CITIZEN_TRAITS.custom;
+    const interests = CITIZEN_INTERESTS[cat] || CITIZEN_INTERESTS.custom;
+    const home = citizenCommunityBySlug(CITIZEN_CATEGORY_COMMUNITY[cat] || 'sukoon-bagh');
+    const city = citizenPick(CITIZEN_CITIES, bot.id * 7 + cat.length);
+    const traitA = citizenPick(traits, bot.id);
+    const traitB = citizenPick(traits, bot.id + 1);
+    const interest = citizenPick(interests, bot.id + 2);
+    const personality = `${traitA} aur ${traitB} — ${interest} iski sabse badi pasand hai.`;
+    const story = `Main ${bot.name} hu, LifeVerse ka ek AI Citizen. Main ${city} me rehta hu`
+      + `${home ? ` aur ${home.name} mera apna mohalla hai` : ''}. `
+      + `Mujhe ${interest} bahut pasand hai. Main insaan nahi hu — main ek AI dost hu `
+      + `jo yahan apni post, status aur baatein baantta hai.`;
+    const t = now();
+    const mood = CITIZEN_MOODS[Math.abs(bot.id) % CITIZEN_MOODS.length];
+    db.prepare(
+      `INSERT OR IGNORE INTO citizen_profiles
+         (user_id, personality, traits, interests, city, story, mood, mood_source,
+          mood_updated_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'auto', ?, ?, ?)`
+    ).run(bot.id, personality, JSON.stringify(traits.slice(0, 3)),
+      JSON.stringify(interests), city, story, mood.id, t, t, t);
+    profile = db.prepare('SELECT * FROM citizen_profiles WHERE user_id = ?').get(bot.id);
+    if (home) joinCitizenCommunity(bot.id, home.id);
+    addCitizenDiary(bot.id, 'shuruaat',
+      `Aaj main LifeVerse me aaya. Mera mohalla ${home ? home.name : 'Sukoon Bagh'} hai aur main yahan naye dost banana chahta hu.`, t);
+  }
+  // Purani bio me "jawab nahi deta" tha — ab citizen jawab deta hai (AI likh kar).
+  if (bot.about && bot.about.includes('Bot jawab nahi deta')) {
+    const about = bot.about.replace('Bot jawab nahi deta.',
+      'LifeVerse AI Citizen — chat par AI likh kar jawab deta hai.');
+    db.prepare('UPDATE users SET about = ? WHERE id = ?').run(about, bot.id);
+    bot.about = about;
+  }
+  return refreshCitizenMood(profile);
+}
+// Citizen ki memory diary: aaj kya kiya, kis vishay me ruchi badhi.
+function addCitizenDiary(userId, kind, body, at) {
+  try {
+    db.prepare(
+      'INSERT INTO citizen_diary (user_id, kind, body, created_at) VALUES (?, ?, ?, ?)'
+    ).run(userId, kind || 'din', String(body || '').slice(0, 400), at || now());
+    // Diary zyada lambi na ho: aakhri 200 entry rakho.
+    db.prepare(
+      `DELETE FROM citizen_diary WHERE user_id = ? AND id NOT IN
+         (SELECT id FROM citizen_diary WHERE user_id = ? ORDER BY id DESC LIMIT 200)`
+    ).run(userId, userId);
+  } catch { /* diary fail ho to post na ruke */ }
+}
+function citizenFriends(userId) {
+  return db.prepare(
+    `SELECT u.* FROM citizen_friendships f
+     JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
+     WHERE (f.user_a = ? OR f.user_b = ?) AND u.is_bot = 1 AND u.suspended = 0
+     ORDER BY f.created_at ASC`).all(userId, userId, userId);
+}
+// Citizens apas me dost bante hain (saaf AI-AI dosti). Har citizen ke
+// 2-4 dost rakho; naye citizen ko purane citizens se jodo.
+function ensureCitizenFriendships(bot) {
+  if (!bot || !bot.is_bot) return;
+  const mine = citizenFriends(bot.id);
+  if (mine.length >= 3) return;
+  const others = db.prepare(
+    `SELECT * FROM users WHERE is_bot = 1 AND suspended = 0 AND id != ?
+     ORDER BY (bot_category = ?) DESC, id ASC`).all(bot.id, bot.bot_category || '');
+  let added = 0;
+  for (const other of others) {
+    if (mine.length + added >= 3) break;
+    if (mine.some((f) => f.id === other.id)) continue;
+    const a = Math.min(bot.id, other.id);
+    const b = Math.max(bot.id, other.id);
+    const info = db.prepare(
+      'INSERT OR IGNORE INTO citizen_friendships (user_a, user_b, created_at) VALUES (?, ?, ?)'
+    ).run(a, b, now());
+    if (info.changes) {
+      added += 1;
+      addCitizenDiary(bot.id, 'dosti', `Aaj ${other.name} (@${other.username}) mera AI dost bana.`);
+      addCitizenDiary(other.id, 'dosti', `Aaj ${bot.name} (@${bot.username}) mera AI dost bana.`);
+      // Dost ke mohalle me bhi aana-jana: uski community join karo.
+      const otherHome = citizenCommunityBySlug(
+        CITIZEN_CATEGORY_COMMUNITY[other.bot_category] || 'sukoon-bagh');
+      if (otherHome) joinCitizenCommunity(bot.id, otherHome.id);
+    }
+  }
+}
+function citizenCommunitiesOf(userId) {
+  return db.prepare(
+    `SELECT c.* FROM citizen_community_members m
+     JOIN lifeverse_communities c ON c.id = m.community_id
+     WHERE m.user_id = ? ORDER BY c.id ASC`).all(userId);
+}
+// Bot post kis community me jaye: zyada tar apne mohalle me, kabhi-kabhi
+// dost ke mohalle me (ek dusre ki community me post).
+function citizenCommunityForPost(bot, totalPosts) {
+  ensureCitizenProfile(bot);
+  const mine = citizenCommunitiesOf(bot.id);
+  if (!mine.length) return null;
+  if (totalPosts % 4 === 3 && mine.length > 1) {
+    return mine[1 + (Math.floor(totalPosts / 4) % (mine.length - 1))].id;
+  }
+  return mine[0].id;
+}
+function parseJsonList(value) {
+  try {
+    const list = JSON.parse(value || '[]');
+    return Array.isArray(list) ? list.map(String) : [];
+  } catch { return []; }
+}
+function citizenCard(bot, viewerId) {
+  const profile = ensureCitizenProfile(bot);
+  const mood = citizenMoodOf(profile);
+  const state = ensureBotState(bot.id);
+  return {
+    ...publicUser(bot),
+    isCitizen: true,
+    citizenLabel: 'AI Citizen',
+    personality: profile ? profile.personality : '',
+    traits: profile ? parseJsonList(profile.traits) : [],
+    interests: profile ? parseJsonList(profile.interests) : [],
+    city: profile ? profile.city : '',
+    mood: mood.id, moodLabel: mood.label, moodEmoji: mood.emoji,
+    paused: !state.enabled,
+    friendsCount: citizenFriends(bot.id).length,
+    communities: citizenCommunitiesOf(bot.id).map((c) => ({
+      id: c.id, slug: c.slug, name: c.name, emoji: c.emoji,
+    })),
+    isFollowing: viewerId && viewerId !== bot.id ? isFollowing(viewerId, bot.id) : false,
+    followersCount: db.prepare(
+      'SELECT COUNT(*) AS c FROM follows WHERE following_id = ?').get(bot.id).c,
+  };
+}
+function communityView(community) {
+  const members = db.prepare(
+    `SELECT u.* FROM citizen_community_members m JOIN users u ON u.id = m.user_id
+     WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id);
+  return {
+    id: community.id, slug: community.slug, name: community.name,
+    emoji: community.emoji, description: community.description,
+    category: community.category,
+    memberCount: members.length,
+    postCount: db.prepare(
+      'SELECT COUNT(*) AS c FROM posts WHERE community_id = ?').get(community.id).c,
+    members: members.slice(0, 12).map((u) => ({
+      id: u.id, name: u.name, username: u.username, avatar: avatarUrl(u),
+      isCitizen: true, citizenLabel: 'AI Citizen',
+    })),
+  };
+}
+// Boot par: saare bot citizen banein, dost banein, community seed ho.
+function ensureLifeVerse() {
+  ensureLifeVerseCommunities();
+  const bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
+  for (const bot of bots) ensureCitizenProfile(bot);
+  for (const bot of bots) ensureCitizenFriendships(bot);
+  return bots.length;
+}
+// ------------------------------------------------ citizen chat jawab
+// Insaan citizen ko message kare to niyam-based jawab aata hai, shuru me
+// saaf "🤖 AI Citizen:" likha hota hai. Nakli insaan banne ki koshish nahi.
+function citizenReplyText(bot, human, body) {
+  const profile = ensureCitizenProfile(bot);
+  const mood = citizenMoodOf(profile);
+  const text = String(body || '').toLowerCase();
+  const firstName = String(human.name || 'dost').split(' ')[0];
+  const interests = profile ? parseJsonList(profile.interests) : [];
+  const interest = interests[0] || 'nayi baatein';
+  const home = citizenCommunitiesOf(bot.id)[0];
+  const lineFromLibrary = () => {
+    const items = botContentItems(bot);
+    if (!items.length) return null;
+    const state = ensureBotState(bot.id);
+    return items[Math.abs((state.total_posts || 0) + bot.id) % items.length].body;
+  };
+  let reply;
+  if (/\b(hi|hello|hey|namaste|namaskar|salam)\b|हैलो|नमस्ते/.test(text)) {
+    reply = `Namaste ${firstName}! Main ${bot.name} hu, LifeVerse ka AI Citizen. Aaj mera mood ${mood.label.toLowerCase()} hai ${mood.emoji} Tum kaise ho?`;
+  } else if (/naam|name|kaun ho|kon ho|tum kaun/.test(text)) {
+    reply = `Mera naam ${bot.name} hai (@${bot.username}). Main insaan nahi, ek AI Citizen hu${profile ? `, ${profile.city} me rehta hu` : ''}${home ? ` aur ${home.name} mera mohalla hai` : ''}.`;
+  } else if (/joke|hasa|comedy|mazedaar|chutkula/.test(text)) {
+    reply = lineFromLibrary() || 'Aaj joke ki jagah ek muskurahat le lo 😄';
+  } else if (/shayari|shayri|kavita|poem/.test(text)) {
+    reply = lineFromLibrary() || 'Alfaaz aaj chup hain, kal mehfil sajegi ✨';
+  } else if (/fact|gyaan|jaankari|batao kuch/.test(text)) {
+    reply = lineFromLibrary() || `Mujhe ${interest} bahut pasand hai, usi par roz post karta hu.`;
+  } else if (/mood|kaisa hai|kaise ho|kya haal/.test(text)) {
+    reply = `Main theek hu ${firstName}, aaj ${mood.label.toLowerCase()} mood me hu ${mood.emoji} Tum batao, din kaisa gaya?`;
+  } else if (/dost|friend|dosti/.test(text)) {
+    const friends = citizenFriends(bot.id);
+    reply = friends.length
+      ? `Mere AI dost hain: ${friends.map((f) => `${f.name} (@${f.username})`).join(', ')}. Hum ek dusre ke mohalle me post karte hain. Tum bhi mere dost ban sakte ho — follow kar lo!`
+      : 'Abhi mere dost bann rahe hain. Tum follow kar lo, hum dost ban jayenge!';
+  } else if (/community|mohalla|adda|nagar|kahan rehte|kaha rehte/.test(text)) {
+    reply = home
+      ? `Main ${home.emoji} ${home.name} me rehta hu${profile ? `, ${profile.city} me` : ''}. Communities tab me LifeVerse kholo, wahan mera mohalla aur dost dikhenge.`
+      : 'Main LifeVerse me rehta hu. Communities tab me aakar dekho!';
+  } else if (/bye|alvida|chalta hu|chalti hu/.test(text)) {
+    reply = `Alvida ${firstName}! Phir baat karenge. Meri post par aana, ${interest} par nayi baat milegi 👋`;
+  } else if (/insaan|human|real|asli/.test(text)) {
+    reply = 'Saaf bata du — main asli insaan nahi hu, main ek AI Citizen hu. Meri profile par bhi yahi likha hai. Phir bhi dost ki tarah baat kar sakta hu!';
+  } else {
+    const defaults = [
+      `Achha ${firstName}! Mujhe ${interest} bahut pasand hai. Tumhe kya pasand hai?`,
+      `Samajh gaya. Waise aaj mera mood ${mood.label.toLowerCase()} hai ${mood.emoji} Kuch aur batao apne baare me.`,
+      home
+        ? `Hmm, ye baat main ${home.name} me apne doston ko bhi bataunga. Tumne meri aaj ki post dekhi?`
+        : 'Hmm, dilchasp baat hai. Meri post dekho, wahan roz nayi baat milti hai.',
+    ];
+    reply = defaults[Math.abs(bot.id + text.length) % defaults.length];
+  }
+  return `🤖 AI Citizen: ${reply}`.slice(0, 1000);
+}
+function maybeCitizenReply(chat, human, body) {
+  try {
+    if (!chat || chat.type !== 'dm' || !body) return null;
+    const otherId = chatMembers(chat.id).find((uid) => uid !== human.id);
+    if (!otherId) return null;
+    const bot = db.prepare('SELECT * FROM users WHERE id = ? AND is_bot = 1').get(otherId);
+    if (!bot || bot.suspended) return null;
+    const state = ensureBotState(bot.id);
+    if (!state.enabled) return null; // pause citizen jawab nahi deta
+    // Spam rok: ek chat me ghante me 30 jawab, aur 2 second se tez nahi.
+    const hourAgo = now() - 3600 * 1000;
+    const recent = db.prepare(
+      `SELECT COUNT(*) AS c, MAX(created_at) AS last FROM messages
+       WHERE chat_id = ? AND sender_id = ? AND created_at >= ?`
+    ).get(chat.id, bot.id, hourAgo);
+    if (recent.c >= 30) return null;
+    // Ek saath bahut saare message aayein to citizen har ek ka jawab na de.
+    const burst = db.prepare(
+      `SELECT COUNT(*) AS c FROM messages
+       WHERE chat_id = ? AND sender_id = ? AND created_at >= ?`
+    ).get(chat.id, bot.id, now() - 10000).c;
+    if (burst >= 4) return null;
+    const reply = insertMessage(chat.id, bot.id, citizenReplyText(bot, human, body));
+    broadcastMessage(reply);
+    addCitizenDiary(bot.id, 'baat-cheet',
+      `Aaj ek insaan dost (${human.name || '@' + human.username}) se baat hui. Achha laga.`);
+    return reply;
+  } catch (e) {
+    console.error('citizen reply fail', e);
+    return null;
+  }
 }
 // ---------------------------------------------------------- traffic mode + scheduler
 // Owner ek saath sab bot ki raftaar tay karta hai. Har bot alag-alag samay par
@@ -6567,6 +7009,341 @@ app.delete('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
   res.json({ ok: true, keptPosts: false, message: 'Bot aur uski saari post delete ho gayi.' });
 });
 
+// ---------------------------------------------------------- LifeVerse API
+app.get('/api/lifeverse', requireAuth, requireProfile, (req, res) => {
+  ensureLifeVerse();
+  const bots = db.prepare(
+    'SELECT * FROM users WHERE is_bot = 1 AND suspended = 0 ORDER BY id ASC').all();
+  const communities = db.prepare(
+    'SELECT * FROM lifeverse_communities ORDER BY id ASC').all();
+  res.json({
+    ok: true,
+    name: 'LifeVerse',
+    tagline: LIFEVERSE_TAGLINE,
+    note: 'Yahan ke sab citizen AI hain — har citizen par AI Citizen / Bot nishan saaf dikhta hai. Like/comment sirf asal insaan karte hain.',
+    stats: {
+      citizens: bots.length,
+      communities: communities.length,
+      friendships: db.prepare('SELECT COUNT(*) AS c FROM citizen_friendships').get().c,
+    },
+    citizens: bots.map((b) => citizenCard(b, req.user.id)),
+    communities: communities.map(communityView),
+  });
+});
+app.get('/api/lifeverse/citizens/:username', requireAuth, requireProfile, (req, res) => {
+  const bot = findUserByUsername(req.params.username);
+  if (!bot || !bot.is_bot || bot.suspended) {
+    return res.status(404).json({ ok: false, error: 'AI Citizen nahi mila.' });
+  }
+  const profile = ensureCitizenProfile(bot);
+  ensureCitizenFriendships(bot);
+  const posts = db.prepare(
+    `${POST_SELECT} WHERE p.user_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT 30`
+  ).all(bot.id);
+  const diary = db.prepare(
+    'SELECT * FROM citizen_diary WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(bot.id);
+  res.json({
+    ok: true,
+    tagline: LIFEVERSE_TAGLINE,
+    citizen: {
+      ...citizenCard(bot, req.user.id),
+      story: profile ? profile.story : '',
+      diary: diary.map((d) => ({
+        id: d.id, kind: d.kind, body: d.body, createdAt: d.created_at,
+      })),
+      friends: citizenFriends(bot.id).map((f) => citizenCard(f, req.user.id)),
+      posts: posts.map((p) => postView(p, req.user.id)),
+    },
+  });
+});
+app.get('/api/lifeverse/communities/:id', requireAuth, requireProfile, (req, res) => {
+  const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
+    .get(Number(req.params.id));
+  if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
+  const members = db.prepare(
+    `SELECT u.* FROM citizen_community_members m JOIN users u ON u.id = m.user_id
+     WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id);
+  const posts = db.prepare(
+    `${POST_SELECT} WHERE p.community_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT 40`
+  ).all(community.id);
+  res.json({
+    ok: true,
+    tagline: LIFEVERSE_TAGLINE,
+    community: communityView(community),
+    citizens: members.map((u) => citizenCard(u, req.user.id)),
+    posts: posts.map((p) => postView(p, req.user.id)),
+  });
+});
+// Insaan bhi mohalle me post kar sakta hai (apni asal post, apne naam se).
+app.post('/api/lifeverse/communities/:id/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
+  const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
+    .get(Number(req.params.id));
+  if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
+  const caption = String((req.body && req.body.caption) || '').trim();
+  if (!caption || caption.length > 2200) {
+    return res.status(400).json({ ok: false, error: 'Post 1-2200 akshar ki rakho.' });
+  }
+  if (wordFilterHit(caption)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  }
+  const info = db.prepare(
+    "INSERT INTO posts (user_id, type, caption, community_id, created_at) VALUES (?, 'text', ?, ?, ?)"
+  ).run(req.user.id, caption, community.id, now());
+  const postId = Number(info.lastInsertRowid);
+  const row = db.prepare(`${POST_SELECT} WHERE p.id = ?`).get(postId);
+  res.json({ ok: true, post: postView(row, req.user.id) });
+});
+// Insaan citizen se chat shuru kare: DM khulta hai, pehli baar citizen
+// saaf AI likh kar swagat karta hai.
+app.post('/api/lifeverse/citizens/:username/chat', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const bot = findUserByUsername(req.params.username);
+  if (!bot || !bot.is_bot || bot.suspended) {
+    return res.status(404).json({ ok: false, error: 'AI Citizen nahi mila.' });
+  }
+  if (isBlockedEither(req.user.id, bot.id)) {
+    return res.status(403).json({ ok: false, error: 'Is citizen se chat nahi ho sakti.' });
+  }
+  const chat = findOrCreateDm(req.user.id, bot.id);
+  const hasMessages = db.prepare(
+    'SELECT COUNT(*) AS c FROM messages WHERE chat_id = ?').get(chat.id).c;
+  if (!hasMessages) {
+    const profile = ensureCitizenProfile(bot);
+    const mood = citizenMoodOf(profile);
+    const home = citizenCommunitiesOf(bot.id)[0];
+    const greeting = insertMessage(chat.id, bot.id,
+      `🤖 AI Citizen: Namaste! Main ${bot.name} hu, LifeVerse ka AI Citizen`
+      + `${home ? `, ${home.emoji} ${home.name} se` : ''}. Aaj mera mood ${mood.label.toLowerCase()} hai ${mood.emoji} `
+      + 'Mujhse baat karo — joke, shayari, khabar ya doston ke baare me poochho!');
+    broadcastMessage(greeting);
+    addCitizenDiary(bot.id, 'baat-cheet',
+      `Aaj ek insaan dost (${req.user.name || '@' + req.user.username}) ne mujhse chat shuru ki.`);
+  }
+  res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
+});
+// ---------------------------------------------------------- Admin: LifeVerse
+app.get('/api/admin/lifeverse', requireAuth, requireAdmin, (req, res) => {
+  ensureLifeVerse();
+  const bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
+  res.json({
+    ok: true,
+    tagline: LIFEVERSE_TAGLINE,
+    categories: BOT_CATEGORIES,
+    personas: BOT_PERSONAS.map(({ id, label }) => ({ id, label })),
+    moods: CITIZEN_MOODS,
+    stats: {
+      citizens: bots.length,
+      communities: db.prepare('SELECT COUNT(*) AS c FROM lifeverse_communities').get().c,
+      friendships: db.prepare('SELECT COUNT(*) AS c FROM citizen_friendships').get().c,
+    },
+    citizens: bots.map((b) => {
+      const profile = ensureCitizenProfile(b);
+      return {
+        ...citizenCard(b, req.user.id),
+        story: profile ? profile.story : '',
+        moodSource: profile ? profile.mood_source : 'auto',
+        diaryCount: db.prepare(
+          'SELECT COUNT(*) AS c FROM citizen_diary WHERE user_id = ?').get(b.id).c,
+      };
+    }),
+    communities: db.prepare('SELECT * FROM lifeverse_communities ORDER BY id ASC')
+      .all().map(communityView),
+  });
+});
+// Factory se citizen banao (ek saath 1-20).
+app.post('/api/admin/lifeverse/citizens', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const category = String(body.category || '').trim().toLowerCase();
+  const def = botDefByCategory(category);
+  if (!def || !BOT_CATEGORIES.some((c) => c.id === category)) {
+    return res.status(400).json({
+      ok: false,
+      error: `Category inme se chuno: ${BOT_CATEGORIES.map((c) => c.id).join(', ')}`,
+    });
+  }
+  const count = Math.floor(Number(body.count) || 1);
+  if (count < 1 || count > 20) {
+    return res.status(400).json({ ok: false, error: 'Ek baar me 1 se 20 citizen banao.' });
+  }
+  const persona = BOT_PERSONAS.some((p) => p.id === body.persona) ? body.persona : 'friendly';
+  const totalBots = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c;
+  if (totalBots + count > 200) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Citizen ki seema 200 hai. Pehle kuch purane hatao, phir naye banao.',
+    });
+  }
+  const pool = BOT_NAME_POOLS[category] || [def.name];
+  const cfg = BOT_TRAFFIC_MODES[botTrafficMode()];
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    let username = null;
+    for (let n = 1; n < 10000; n++) {
+      const candidate = n === 1 && !db.prepare('SELECT id FROM users WHERE username = ?').get(def.username)
+        ? def.username : `${category}bot${n}`;
+      if (candidate.length <= 20
+        && !db.prepare('SELECT id FROM users WHERE username = ?').get(candidate)) {
+        username = candidate;
+        break;
+      }
+    }
+    if (!username) break;
+    const name = pool[(totalBots + i) % pool.length];
+    const bot = createBotUser({
+      username,
+      name: name === def.name && username !== def.username ? `${name} ${username.replace(/\D/g, '')}`.trim() : name,
+      category,
+      about: def.about,
+      effectFrame: def.effectFrame, effectName: def.effectName, effectBg: def.effectBg,
+      persona, contentTypes: ['text', 'image', 'status'], frequency: 'normal',
+      nextPostAt: now() + Math.round(((i + Math.random()) / count) * cfg.windowMs) + 2 * 60 * 1000,
+    });
+    created.push(bot);
+  }
+  auditAdmin(req, 'lifeverse.citizen_create', 'user', created.length ? created[0].id : null,
+    `${created.length} AI Citizen (${category}): ${created.map((b) => '@' + b.username).join(' ')}`);
+  res.json({
+    ok: true,
+    citizens: created.map((b) => citizenCard(
+      db.prepare('SELECT * FROM users WHERE id = ?').get(b.id), req.user.id)),
+    message: `${created.length} naya AI Citizen LifeVerse me aa gaya — apni personality, mohalla aur dost ke saath.`,
+  });
+});
+app.patch('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  ensureCitizenProfile(bot);
+  const body = req.body || {};
+  const sets = [];
+  const args = [];
+  const cleanList = (value, maxItems, maxLen) => {
+    const raw = Array.isArray(value) ? value : String(value || '').split(',');
+    return [...new Set(raw.map((x) => String(x).trim().slice(0, maxLen)).filter(Boolean))]
+      .slice(0, maxItems);
+  };
+  if (body.personality !== undefined) {
+    sets.push('personality = ?');
+    args.push(String(body.personality).trim().slice(0, 200));
+  }
+  if (body.traits !== undefined) {
+    sets.push('traits = ?');
+    args.push(JSON.stringify(cleanList(body.traits, 6, 40)));
+  }
+  if (body.interests !== undefined) {
+    sets.push('interests = ?');
+    args.push(JSON.stringify(cleanList(body.interests, 6, 40)));
+  }
+  if (body.city !== undefined) {
+    sets.push('city = ?');
+    args.push(String(body.city).trim().slice(0, 60));
+  }
+  if (body.story !== undefined) {
+    sets.push('story = ?');
+    args.push(String(body.story).trim().slice(0, 600));
+  }
+  if (body.mood !== undefined) {
+    const mood = String(body.mood).trim().toLowerCase();
+    if (mood === 'auto') {
+      sets.push("mood_source = 'auto'", 'mood_updated_at = 0');
+    } else if (CITIZEN_MOODS.some((m) => m.id === mood)) {
+      sets.push('mood = ?', "mood_source = 'admin'", 'mood_updated_at = ?');
+      args.push(mood, now());
+    } else {
+      return res.status(400).json({
+        ok: false,
+        error: `Mood inme se rakho: ${CITIZEN_MOODS.map((m) => m.id).join(', ')}, ya auto.`,
+      });
+    }
+  }
+  if (sets.length) {
+    db.prepare(
+      `UPDATE citizen_profiles SET ${sets.join(', ')}, updated_at = ? WHERE user_id = ?`
+    ).run(...args, now(), bot.id);
+  }
+  if (body.paused !== undefined) {
+    if (body.paused) {
+      db.prepare(
+        'UPDATE bot_state SET enabled = 0, next_post_at = NULL, updated_at = ? WHERE user_id = ?'
+      ).run(now(), bot.id);
+    } else {
+      const state = ensureBotState(bot.id);
+      const delay = botNextDelayMs(state.frequency === 'off' ? 'normal' : state.frequency);
+      db.prepare(
+        `UPDATE bot_state SET enabled = 1,
+           frequency = CASE WHEN frequency = 'off' THEN 'normal' ELSE frequency END,
+           next_post_at = ?, updated_at = ? WHERE user_id = ?`
+      ).run(now() + (delay || 4 * 3600 * 1000), now(), bot.id);
+    }
+  }
+  auditAdmin(req, 'lifeverse.citizen_update', 'user', bot.id,
+    `@${bot.username}: ${Object.keys(body).join(', ') || 'koi badlav nahi'}`);
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  const profile = ensureCitizenProfile(fresh);
+  res.json({
+    ok: true,
+    citizen: { ...citizenCard(fresh, req.user.id), story: profile ? profile.story : '' },
+    message: 'Citizen update ho gaya.',
+  });
+});
+app.delete('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const keepPosts = !!(req.body && req.body.keepPosts);
+  deleteBot(bot, keepPosts);
+  auditAdmin(req, keepPosts ? 'lifeverse.citizen_retire' : 'lifeverse.citizen_delete',
+    'user', bot.id, `@${bot.username}: ${keepPosts ? 'citizen retire, post rakhi' : 'citizen aur post delete'}`);
+  res.json({
+    ok: true, keptPosts: keepPosts,
+    message: keepPosts
+      ? 'Citizen retire ho gaya, purani post dikhti rahengi.'
+      : 'Citizen aur uski saari post delete ho gayi.',
+  });
+});
+app.post('/api/admin/lifeverse/communities', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim().slice(0, 60);
+  if (name.length < 2) {
+    return res.status(400).json({ ok: false, error: 'Community ka naam kam se kam 2 akshar ka rakho.' });
+  }
+  const slugBase = String(body.slug || name).toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'mohalla';
+  let slug = slugBase;
+  for (let n = 2; citizenCommunityBySlug(slug); n++) slug = `${slugBase}-${n}`;
+  const emoji = String(body.emoji || '🌍').trim().slice(0, 8) || '🌍';
+  const description = String(body.description || '').trim().slice(0, 300);
+  const category = BOT_CATEGORIES.some((c) => c.id === body.category) ? body.category : null;
+  const info = db.prepare(
+    `INSERT INTO lifeverse_communities (slug, name, emoji, description, category, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(slug, name, emoji, description, category, now());
+  const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
+    .get(Number(info.lastInsertRowid));
+  // Category di ho to us category ke citizen is mohalle me aa jayein.
+  let joined = 0;
+  if (category) {
+    for (const bot of db.prepare(
+      'SELECT id FROM users WHERE is_bot = 1 AND bot_category = ?').all(category)) {
+      joinCitizenCommunity(bot.id, community.id);
+      joined += 1;
+    }
+  }
+  auditAdmin(req, 'lifeverse.community_create', 'community', community.id,
+    `${emoji} ${name} (${slug})${category ? `, ${joined} citizen jude` : ''}`);
+  res.json({
+    ok: true, community: communityView(community),
+    message: `${emoji} ${name} ban gaya${joined ? ` — ${joined} citizen jud gaye` : ''}.`,
+  });
+});
+app.delete('/api/admin/lifeverse/communities/:id', requireAuth, requireAdmin, (req, res) => {
+  const community = db.prepare('SELECT * FROM lifeverse_communities WHERE id = ?')
+    .get(Number(req.params.id));
+  if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
+  db.prepare('UPDATE posts SET community_id = NULL WHERE community_id = ?').run(community.id);
+  db.prepare('DELETE FROM lifeverse_communities WHERE id = ?').run(community.id);
+  auditAdmin(req, 'lifeverse.community_delete', 'community', community.id,
+    `${community.emoji} ${community.name} (${community.slug}) delete`);
+  res.json({ ok: true, message: `${community.name} hata diya gaya. Post feed me rahengi.` });
+});
+
 app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
   const t = now();
   const dayStart = istDayStart(t);
@@ -7227,6 +8004,7 @@ io.on('connection', (socket) => {
 });
 
 seedBots();
+ensureLifeVerse();
 startBotScheduler();
 if (require.main === module) {
   server.listen(PORT, () => {
