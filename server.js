@@ -318,6 +318,7 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('messages', 'edited_at', 'edited_at INTEGER');
   addCol('messages', 'deleted_everyone', 'deleted_everyone INTEGER NOT NULL DEFAULT 0');
   addCol('messages', 'forwarded', 'forwarded INTEGER NOT NULL DEFAULT 0');
+  addCol('messages', 'media_name', 'media_name TEXT');
   addCol('chat_members', 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');
   addCol('chat_members', 'archived', 'archived INTEGER NOT NULL DEFAULT 0');
   addCol('chat_members', 'muted', 'muted INTEGER NOT NULL DEFAULT 0');
@@ -452,6 +453,44 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('notifications', 'reel_comment_id', 'reel_comment_id INTEGER REFERENCES reel_comments(id) ON DELETE CASCADE');
   addCol('notifications', 'channel_id', 'channel_id INTEGER REFERENCES channels(id) ON DELETE CASCADE');
   addCol('notifications', 'channel_post_id', 'channel_post_id INTEGER REFERENCES channel_posts(id) ON DELETE CASCADE');
+  // Original content bots (Instagram se kuch download nahi hota)
+  addCol('users', 'is_bot', 'is_bot INTEGER NOT NULL DEFAULT 0');
+  addCol('users', 'bot_category', 'bot_category TEXT');
+  addCol('posts', 'card_style', 'card_style TEXT');
+  addCol('statuses', 'card_style', 'card_style TEXT');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS bot_state (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    frequency TEXT NOT NULL DEFAULT 'normal' CHECK (frequency IN ('off','slow','normal','fast')),
+    content_index INTEGER NOT NULL DEFAULT 0,
+    cycle INTEGER NOT NULL DEFAULT 1,
+    total_posts INTEGER NOT NULL DEFAULT 0,
+    last_post_at INTEGER,
+    next_post_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS bot_content (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_bot_content_user ON bot_content(user_id, id);
+  CREATE TABLE IF NOT EXISTS bot_content_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content_key TEXT NOT NULL,
+    cycle INTEGER NOT NULL DEFAULT 1,
+    kind TEXT NOT NULL CHECK (kind IN ('post','status')),
+    post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
+    status_id INTEGER REFERENCES statuses(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (user_id, cycle, content_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_bot_log_user ON bot_content_log(user_id, id);
+  `);
 }
 
 // ---------------------------------------------------------------- helpers
@@ -488,7 +527,8 @@ function avatarUrl(u) {
   if (!u || !u.avatar || !u.username) return null;
   return `/api/users/${encodeURIComponent(u.username)}/avatar?v=${u.avatar_updated_at || 1}`;
 }
-function isAdminUser(u) { return !!u && String(u.email || '').toLowerCase() === ADMIN_EMAIL; }
+function isAdminUser(u) { return !!u && !u.is_bot && String(u.email || '').toLowerCase() === ADMIN_EMAIL; }
+function isBotUser(u) { return !!u && !!u.is_bot; }
 const BADGES = ['none', 'blue', 'silver', 'golden', 'owner'];
 function badgeOf(u) {
   if (!u) return 'none';
@@ -635,6 +675,7 @@ function publicUser(u) {
     id: u.id, name: u.name, username: u.username, about: u.about || '',
     avatar: avatarUrl(u), verified: verifiedOf(u),
     badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u),
+    isBot: isBotUser(u), botCategory: u.bot_category || null,
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
     lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
     note: note ? note.body : null,
@@ -791,12 +832,15 @@ const jsonStatusMedia = express.json({ limit: '15mb' });
 // Carousel: 10 photo x 5 MB, base64 me ~67 MB tak ja sakta hai.
 const jsonPostMedia = express.json({ limit: '72mb' });
 const jsonChatMedia = express.json({ limit: '9mb' });
+const jsonChatFile = express.json({ limit: '36mb' }); // 25 MB file base64 me
 const jsonReelMedia = express.json({ limit: '42mb' });
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/me/avatar') return jsonAvatar(req, res, next);
+  if (req.method === 'PATCH' && /^\/api\/admin\/bots\/\d+$/.test(req.path)) return jsonAvatar(req, res, next);
   if (req.method === 'POST' && req.path === '/api/status/media') return jsonStatusMedia(req, res, next);
   if (req.method === 'POST' && req.path === '/api/posts') return jsonPostMedia(req, res, next);
   if (req.method === 'POST' && /^\/api\/chats\/\d+\/media$/.test(req.path)) return jsonChatMedia(req, res, next);
+  if (req.method === 'POST' && /^\/api\/chats\/\d+\/file$/.test(req.path)) return jsonChatFile(req, res, next);
   if (req.method === 'POST' && /^\/api\/channels\/\d+\/posts$/.test(req.path)) return jsonChatMedia(req, res, next);
   if (req.method === 'POST' && req.path === '/api/reels') return jsonReelMedia(req, res, next);
   return jsonSmall(req, res, next);
@@ -877,6 +921,8 @@ app.get('/api/site-status', (req, res) => {
     ok: true,
     maintenance: settings.maintenanceMode,
     registrationOpen: settings.registrationOpen,
+    fileSharingEnabled: settings.fileSharingEnabled,
+    fileMaxMb: settings.fileMaxMb,
   });
 });
 
@@ -1016,6 +1062,10 @@ app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
 app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
   const email = cleanEmail(req.body && req.body.email);
   if (!email) return res.status(400).json({ ok: false, error: 'Sahi email daalo.' });
+  const botAccount = db.prepare('SELECT id FROM users WHERE email = ? AND is_bot = 1').get(email);
+  if (botAccount || email.endsWith('@bots.opentalk.invalid')) {
+    return res.status(403).json({ ok: false, code: 'bot_account', error: 'Ye OpenTalk ka bot account hai. Bot se login nahi hota.' });
+  }
   const existing = db.prepare('SELECT * FROM otp_codes WHERE email = ?').get(email);
   const t = now();
   if (existing && t - existing.last_sent_at < OTP_COOLDOWN_MS) {
@@ -1072,6 +1122,10 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
     });
   }
   const existingUser = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if ((existingUser && existingUser.is_bot) || email.endsWith('@bots.opentalk.invalid')) {
+    db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
+    return res.status(403).json({ ok: false, code: 'bot_account', error: 'Ye OpenTalk ka bot account hai. Bot se login nahi hota.' });
+  }
   const settings = siteSettings();
   if (settings.maintenanceMode && email !== ADMIN_EMAIL) {
     return res.status(403).json({
@@ -1361,6 +1415,8 @@ function messagePreviewBody(m, userId) {
   if (m.body) return m.body;
   if (m.type === 'image') return '📷 Photo';
   if (m.type === 'audio') return '🎤 Voice message';
+  if (m.type === 'video') return '🎥 Video';
+  if (m.type === 'file') return `📎 ${m.media_name || 'File'}`;
   return m.body || '';
 }
 function chatSummary(chat, userId) {
@@ -1515,6 +1571,10 @@ function messageView(m, userId) {
     mediaMime: deleted ? null : (m.media_mime || null),
     mediaType: !deleted && m.media_path ? (m.type || null) : null,
     durationSeconds: deleted ? null : (m.duration_seconds || null),
+    fileName: deleted ? null : (m.media_name || null),
+    fileSize: deleted ? null : (m.media_size || null),
+    downloadUrl: !deleted && m.media_path ? `/api/messages/${m.id}/download` : null,
+    dangerousFile: !deleted && isDangerousFileName(m.media_name),
     replyTo,
     editedAt: m.edited_at || null,
     deletedEveryone: deleted,
@@ -1563,12 +1623,12 @@ function insertMessage(chatId, senderId, body, opts = {}) {
   const info = db.prepare(
     `INSERT INTO messages
        (chat_id, sender_id, actor_id, type, body, media_mime, media_path, media_size,
-        duration_seconds, reply_to_id, forwarded, delivered_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        duration_seconds, reply_to_id, forwarded, delivered_at, created_at, media_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(chatId, senderId, senderId, opts.type || 'text', body,
     opts.mediaMime || null, opts.mediaPath || null, opts.mediaSize || null,
     opts.durationSeconds || null, opts.replyToId || null,
-    opts.forwarded ? 1 : 0, othersOnline ? t : null, t);
+    opts.forwarded ? 1 : 0, othersOnline ? t : null, t, opts.mediaName || null);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
 }
 function validateReplyTo(chatId, replyToId) {
@@ -1670,7 +1730,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
     }
     opts.forwarded = true;
     if (!body) body = src.body || '';
-    if (src.media_path && (src.type === 'image' || src.type === 'audio')) {
+    if (src.media_path && ['image', 'audio', 'video', 'file'].includes(src.type)) {
       const ext = path.extname(src.media_path) || '';
       copiedFile = `${crypto.randomBytes(16).toString('hex')}${ext}`;
       try {
@@ -1684,6 +1744,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
       opts.mediaPath = copiedFile;
       opts.mediaSize = src.media_size;
       opts.durationSeconds = src.duration_seconds;
+      opts.mediaName = src.media_name || null;
     } else if (src.type === 'call' && !body) {
       body = callMessageBody(src, req.user.id);
     }
@@ -1821,7 +1882,8 @@ function statusView(s, userId) {
     mediaUrl: s.media_path ? `/api/statuses/${s.id}/media` : null,
     mediaMime: s.media_mime || null,
     durationSeconds: s.duration_seconds || null,
-    audience: s.audience || 'public',
+    audience: s.audience || 'public', cardStyle: s.card_style || null,
+    isBot: !!s.is_bot, botCategory: s.bot_category || null,
     closeFriends: (s.audience || 'public') === 'close',
     sticker: stickerView(s, userId),
     createdAt: s.created_at, expiresAt: s.expires_at,
@@ -1832,7 +1894,7 @@ function statusView(s, userId) {
 }
 function getStatusRow(id) {
   return db.prepare(
-    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category
      FROM statuses s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
   ).get(id);
 }
@@ -1935,7 +1997,7 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
   cleanupExpiredStatuses();
   const t = now();
   const rows = db.prepare(
-    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim,
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.is_bot, u.bot_category,
        sv.viewed_at AS seen_at,
        (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id) AS view_count
      FROM statuses s JOIN users u ON u.id = s.user_id
@@ -2116,7 +2178,7 @@ function followCounts(userId) {
 }
 function getPostRow(id) {
   return db.prepare(
-    `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
+    `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?`
   ).get(id);
 }
@@ -2170,6 +2232,7 @@ function postView(p, userId) {
     author: {
       id: p.user_id, name: p.name, username: p.username,
       avatar: avatarUrl(p), verified: verifiedOf(p), badge: badgeOf(p), title: titleOf(p), effects: effectsOf(p),
+      isBot: !!p.is_bot, botCategory: p.bot_category || null,
     },
     mine: p.user_id === userId,
     likeCount: likes, commentCount: comments,
@@ -2177,7 +2240,7 @@ function postView(p, userId) {
     liked: !!db.prepare('SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?').get(p.id, userId),
     saved: !!savedRow,
     savedCollection: savedRow ? (savedRow.collection || null) : null,
-    featured: !!p.featured,
+    featured: !!p.featured, cardStyle: p.card_style || null,
     authorFollowing: p.user_id !== userId && isFollowing(userId, p.user_id),
   };
 }
@@ -2195,7 +2258,7 @@ function deletePostFile(row) {
     try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, path.basename(name))); } catch { /* gayab */ }
   }
 }
-const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
+const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category
   FROM posts p JOIN users u ON u.id = p.user_id`;
 const POST_VISIBLE_SQL = `(p.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
   SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id)
@@ -3163,6 +3226,119 @@ app.post('/api/chats/:id/media', requireAuth, requireProfile, writeLimiter, (req
     throw e;
   }
 });
+// Chat file sending: PDF/doc/zip/audio/video/photo/APK sab, size limit admin setting se.
+const FILE_EXT_TYPES = {
+  pdf: 'file', doc: 'file', docx: 'file', xls: 'file', xlsx: 'file',
+  ppt: 'file', pptx: 'file', txt: 'file', csv: 'file', md: 'file',
+  zip: 'file', rar: 'file', '7z': 'file', tar: 'file', gz: 'file',
+  apk: 'file', exe: 'file', msi: 'file', dmg: 'file', jar: 'file',
+  bat: 'file', sh: 'file', ps1: 'file', vbs: 'file', scr: 'file', com: 'file',
+  mp3: 'audio', wav: 'audio', ogg: 'audio', m4a: 'audio', aac: 'audio', flac: 'audio',
+  mp4: 'video', webm: 'video', mov: 'video', mkv: 'video', avi: 'video',
+  jpg: 'image', jpeg: 'image', png: 'image', webp: 'image', gif: 'image',
+};
+const DANGEROUS_FILE_EXTS = new Set([
+  'apk', 'exe', 'msi', 'dmg', 'jar', 'bat', 'sh', 'ps1', 'vbs', 'scr', 'com',
+]);
+function fileExtOf(name) {
+  const m = /\.([a-z0-9]{1,10})$/i.exec(String(name || '').trim());
+  return m ? m[1].toLowerCase() : '';
+}
+function isDangerousFileName(name) {
+  return DANGEROUS_FILE_EXTS.has(fileExtOf(name));
+}
+function cleanFileName(name) {
+  const base = String(name || 'file').split(/[\\/]/).pop()
+    .replace(/[\u0000-\u001f\u007f"]/g, '').trim().slice(0, 180);
+  return base || 'file';
+}
+function fileSignatureOk(ext, bytes) {
+  const starts = (arr) => arr.every((b, i) => bytes[i] === b);
+  const ascii = (from, to) => bytes.subarray(from, to).toString('ascii');
+  if (ext === 'pdf') return ascii(0, 4) === '%PDF';
+  if (['zip', 'docx', 'xlsx', 'pptx', 'apk', 'jar'].includes(ext)) {
+    return starts([0x50, 0x4b]); // PK
+  }
+  if (ext === 'rar') return ascii(0, 4) === 'Rar!';
+  if (ext === '7z') return starts([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+  if (['exe', 'msi', 'scr', 'com'].includes(ext)) return ascii(0, 2) === 'MZ';
+  if (ext === 'jpg' || ext === 'jpeg') return starts([0xff, 0xd8]);
+  if (ext === 'png') return starts([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (ext === 'gif') return ascii(0, 3) === 'GIF';
+  if (ext === 'webp') return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP';
+  if (['mp4', 'mov', 'm4a'].includes(ext)) return ascii(4, 8) === 'ftyp';
+  if (['webm', 'mkv'].includes(ext)) return starts([0x1a, 0x45, 0xdf, 0xa3]);
+  if (ext === 'mp3') return ascii(0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
+  if (ext === 'wav') return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE';
+  if (ext === 'ogg') return ascii(0, 4) === 'OggS';
+  return true; // doc/xls/ppt/txt/csv/script: signature pakka nahi, ext+size hi check
+}
+app.post('/api/chats/:id/file', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const settings = siteSettings();
+  if (!settings.fileSharingEnabled) {
+    return res.status(403).json({ ok: false, code: 'file_sharing_off', error: 'Admin ne file bhejna band kiya hai.' });
+  }
+  const chatId = Number(req.params.id);
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const caption = String((req.body && req.body.caption) || '').trim();
+  if (caption.length > 4000) {
+    return res.status(400).json({ ok: false, error: 'Caption bahut lamba hai.' });
+  }
+  if (wordFilterHit(caption)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  }
+  const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
+  if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
+  const fileName = cleanFileName(req.body && req.body.fileName);
+  const ext = fileExtOf(fileName);
+  const type = FILE_EXT_TYPES[ext];
+  if (!type) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Ye file type nahi chalega. PDF, doc, zip, audio, video, photo ya APK bhejo.',
+    });
+  }
+  const parsed = parseDataUrl(req.body && req.body.media);
+  if (!parsed || !parsed.bytes || parsed.bytes.length < 10) {
+    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dobara bhejo.' });
+  }
+  const maxBytes = settings.fileMaxMb * 1024 * 1024;
+  if (parsed.bytes.length > maxBytes) {
+    return res.status(413).json({
+      ok: false,
+      error: `File bahut badi hai. ${settings.fileMaxMb} MB se chhoti file bhejo.`,
+    });
+  }
+  if (!fileSignatureOk(ext, parsed.bytes)) {
+    return res.status(400).json({ ok: false, error: 'File ka naam aur andar ka data mel nahi kha raha. Asli file bhejo.' });
+  }
+  const mime = parsed.mime && parsed.mime !== 'application/octet-stream'
+    ? parsed.mime : 'application/octet-stream';
+  const storedName = `${crypto.randomBytes(16).toString('hex')}.${ext}`;
+  const filePath = path.join(CHAT_MEDIA_DIR, storedName);
+  try { fs.writeFileSync(filePath, parsed.bytes); } catch {
+    return res.status(500).json({ ok: false, error: 'File save nahi ho payi. Dobara try karo.' });
+  }
+  try {
+    const m = insertMessage(chatId, req.user.id, caption, {
+      type, mediaMime: mime, mediaPath: storedName, mediaName: fileName,
+      mediaSize: parsed.bytes.length, replyToId: reply.id,
+      durationSeconds: Number(req.body && req.body.durationSeconds) || null,
+    });
+    broadcastMessage(m);
+    res.json({
+      ok: true, message: messageView(m, req.user.id),
+      dangerous: isDangerousFileName(fileName),
+      warning: isDangerousFileName(fileName)
+        ? 'Ye app/program wali file hai. Sirf bharosemand dost ki file hi kholo.'
+        : null,
+    });
+  } catch (e) {
+    unlinkInDir(CHAT_MEDIA_DIR, storedName);
+    throw e;
+  }
+});
 function getMessageForMember(messageId, userId) {
   const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(messageId));
   if (!m || !isMember(m.chat_id, userId)) return null;
@@ -3185,8 +3361,35 @@ app.get('/api/messages/:id/media', requireAuth, requireProfile, (req, res) => {
     return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
   }
   res.setHeader('Cache-Control', 'private, max-age=86400');
-  res.setHeader('Content-Disposition', 'inline');
-  res.type(m.media_mime || 'application/octet-stream');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  const inlineOk = ['image', 'video', 'audio'].includes(m.type)
+    || fileExtOf(m.media_name) === 'pdf';
+  const safeName = cleanFileName(m.media_name || `file.${fileExtOf(m.media_path) || 'bin'}`)
+    .replace(/[^\w.\- ]+/g, '_');
+  res.setHeader('Content-Disposition',
+    `${inlineOk && req.query.download !== '1' ? 'inline' : 'attachment'}; filename="${safeName}"`);
+  res.type(inlineOk ? (m.media_mime || 'application/octet-stream') : 'application/octet-stream');
+  res.sendFile(filePath);
+});
+app.get('/api/messages/:id/download', requireAuth, requireProfile, (req, res) => {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || !m.media_path || m.deleted_everyone) {
+    return res.status(404).json({ ok: false, error: 'File nahi mili.' });
+  }
+  if (m.sender_id && m.sender_id !== req.user.id
+      && isBlockedEither(req.user.id, m.sender_id)) {
+    return res.status(404).json({ ok: false, error: 'File nahi mili.' });
+  }
+  const filePath = path.join(CHAT_MEDIA_DIR, path.basename(m.media_path));
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ ok: false, error: 'File nahi mili.' });
+  }
+  const safeName = cleanFileName(m.media_name || `file.${fileExtOf(m.media_path) || 'bin'}`)
+    .replace(/[^\w.\- ]+/g, '_');
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+  res.type('application/octet-stream');
   res.sendFile(filePath);
 });
 const ALLOWED_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍', '🙏', '🔥', '👏'];
@@ -3539,9 +3742,13 @@ function siteSettings() {
       wordFilter = parsed.map((w) => String(w).trim().toLowerCase()).filter(Boolean).slice(0, 200);
     }
   } catch { wordFilter = []; }
+  const fileMaxMbRaw = Number(getSetting('file_max_mb'));
   return {
     maintenanceMode: getSetting('maintenance_mode') === '1',
     registrationOpen: getSetting('registration_open') !== '0',
+    fileSharingEnabled: getSetting('file_sharing_enabled') !== '0',
+    fileMaxMb: Number.isFinite(fileMaxMbRaw) && fileMaxMbRaw >= 1
+      ? Math.min(25, Math.floor(fileMaxMbRaw)) : 25,
     wordFilter,
   };
 }
@@ -4030,6 +4237,8 @@ function settingsView() {
     maintenance_mode: s.maintenanceMode,
     registration_open: s.registrationOpen,
     word_filter: s.wordFilter,
+    fileSharingEnabled: s.fileSharingEnabled,
+    fileMaxMb: s.fileMaxMb,
   };
 }
 app.get('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
@@ -4059,6 +4268,18 @@ app.patch('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
     const cleaned = [...new Set(wordFilter.map((w) => w.trim().toLowerCase()))];
     setSetting('word_filter', JSON.stringify(cleaned));
     changed.push(`word filter ${cleaned.length} shabd`);
+  }
+  if (body.fileSharingEnabled !== undefined) {
+    setSetting('file_sharing_enabled', body.fileSharingEnabled ? '1' : '0');
+    changed.push(body.fileSharingEnabled ? 'file sharing on' : 'file sharing band');
+  }
+  if (body.fileMaxMb !== undefined) {
+    const mb = Number(body.fileMaxMb);
+    if (!Number.isFinite(mb) || mb < 1 || mb > 25) {
+      return res.status(400).json({ ok: false, error: 'File size limit 1 se 25 MB ke beech rakho.' });
+    }
+    setSetting('file_max_mb', String(Math.floor(mb)));
+    changed.push(`file limit ${Math.floor(mb)} MB`);
   }
   if (!changed.length) {
     return res.status(400).json({ ok: false, error: 'Koi setting nahi bheji gayi.' });
@@ -4108,7 +4329,7 @@ function adminUserView(u) {
   return {
     id: u.id, name: u.name, username: u.username, email: u.email,
     avatar: avatarUrl(u), verified: verifiedOf(u), badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u), grantedEffects: grantedEffectsOf(u), suspended: !!u.suspended,
-    suspendedAt: u.suspended_at, isAdmin: isAdminUser(u),
+    suspendedAt: u.suspended_at, isAdmin: isAdminUser(u), isBot: isBotUser(u), botCategory: u.bot_category || null, about: u.about || '',
     profileComplete: !!(u.name && u.username),
     createdAt: u.created_at, lastSeenAt: u.last_seen_at,
     online: presence.has(u.id) && presence.get(u.id).size > 0,
@@ -4118,6 +4339,632 @@ function istDayStart(t) {
   const IST = 5.5 * 3600 * 1000;
   return Math.floor((t + IST) / 86400000) * 86400000 - IST;
 }
+// ---------------------------------------------------------- original bots
+// Ye bot kisi dusri jagah se reel/video download nahi karte. Saara content
+// yahi likha hua original Hindi content hai, ya owner admin panel se jodta hai.
+const BOT_CARD_STYLES = [
+  'sunset', 'ocean', 'berry', 'forest', 'royal', 'peach', 'sky', 'grape',
+];
+const BOT_FREQUENCIES = {
+  off: null,
+  slow: [12 * 3600 * 1000, 18 * 3600 * 1000],
+  normal: [4 * 3600 * 1000, 6 * 3600 * 1000],
+  fast: [1 * 3600 * 1000, 2 * 3600 * 1000],
+};
+const BOT_DEFS = [
+  {
+    username: 'comedybot', name: 'Comedy Bot', category: 'comedy',
+    about: 'OpenTalk ka official bot — original content. Roz halki-phulki comedy. Bot jawab nahi deta, bas hasata hai.',
+    effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'sunset',
+    tags: '#comedy #hindi #hasna #opentalk',
+    lines: [
+      'मेरी किस्मत भी वाई-फाई जैसी है — जब सबसे ज़्यादा ज़रूरत हो, तभी सिग्नल गायब!',
+      'पढ़ाई में मन लगाने गया था, मन बोला — भाई, मैं तो पहले से कहीं और लगा हूँ!',
+      'मम्मी ने कहा फोन छोड़ दो, मैंने फोन रख दिया… फिर उसी फोन से पूछा, अब क्या करूँ?',
+      'मेरा अलार्म भी मुझसे परेशान है, रोज़ बजता है और रोज़ मैं उसे स्नूज़ करके जीत जाता हूँ।',
+      'जेब में पैसे कम हों तो दुकानदार भी ऐसे देखता है जैसे मैं उधार माँगने आया हूँ।',
+      'दोस्त ने कहा जिम चल, मैं गया… वहाँ की कुर्सी पर बैठकर सबको वर्कआउट करते देखा।',
+      'मेरी नींद इतनी पक्की है कि सपना भी बोला — भाई, थोड़ी जगह मुझे भी दे दे।',
+      'परीक्षा में सवाल आसान था, बस जवाब किसी और अध्याय में छिपा था।',
+      'घर वाले कहते हैं बड़ा हो गया है, और सब्ज़ी लेने भेजते समय पर्ची भी थमा देते हैं।',
+      'मैंने डाइट शुरू की, फ्रिज ने दरवाज़ा खोलकर कहा — पुराने दोस्त को भूल गए?',
+      'मोबाइल की बैटरी 1% पर इतनी देर चलती है, जितनी मेरी पढ़ाई पूरे दिन नहीं चलती।',
+      'दोस्ती में सबसे बड़ा धोखा — “बस पाँच मिनट में पहुँच रहा हूँ” और वो अभी नहाया भी नहीं।',
+      'मेरा कमरा इतना फैला है कि खोई हुई चीज़ भी वहाँ छिपकर आराम कर रही है।',
+      'चाय पीने से नींद भागती है, और नींद भागते ही चाय की फिर याद आती है।',
+      'मैं सुबह जल्दी उठने का प्लान बनाता हूँ, फिर रात को प्लान ही सो जाता है।',
+      'पापा की डाँट में इतनी ताकत है कि बंद पंखा भी धीरे-धीरे घूमने लगता है।',
+      'ऑनलाइन क्लास में कैमरा बंद था, फिर भी टीचर ने कहा — तुम ही सो रहे हो!',
+      'मेरी याददाश्त कमाल है, सब याद रहता है… बस काम की बात ठीक समय पर भूल जाती है।',
+      'बारिश में छाता घर भूलना मेरी पुरानी कला है, भीगना उसका प्रदर्शन।',
+      'दोस्त ने उधार लिया और गायब हो गया, अब वो मेरी संपर्क सूची में “खोज जारी है” है।',
+      'खाना देखते ही भूख बढ़ जाती है, और बिल देखते ही भूख शर्म से घट जाती है।',
+      'मैंने सोचा आज से मोबाइल कम चलाऊँगा, फिर यही सोच मोबाइल पर लिख दी।',
+      'मेरी हँसी इतनी तेज़ है कि पास वाला भी बिना बात समझे हँस देता है।',
+      'सोमवार को देखकर लगता है, छुट्टी भी हमसे नाराज़ होकर चली गई।',
+      'मम्मी का “आखिरी बार कह रही हूँ” कम से कम पाँच बार आता है।',
+      'बस में सीट मिल जाए तो लगता है किस्मत ने आज छोटा-सा इनाम दिया है।',
+      'मैं खाना बनाने गया, रसोई बोली — आज फिर प्रयोग होगा क्या?',
+      'दोस्तों की महफ़िल में चुप रहने वाला ही सबसे खतरनाक मज़ाक सोच रहा होता है।',
+      'मेरा पर्स हल्का है, लेकिन उसमें रखे पुराने बिलों का वजन बहुत भारी है।',
+      'नींद में चलने की आदत नहीं है, पर नींद के लिए चलकर बिस्तर तक ज़रूर जाता हूँ।',
+      'पढ़ने बैठा तो पेन गायब, पेन मिला तो कॉपी गायब, दोनों मिले तो मन गायब!',
+      'हँसते रहो दोस्तों, क्योंकि रोने से भी बिल कम नहीं होता।',
+    ],
+  },
+  {
+    username: 'lovebot', name: 'Love Bot', category: 'love',
+    about: 'OpenTalk ka official bot — original content. Pyar bhari original lines. Bot jawab nahi deta.',
+    effectFrame: 'flame', effectName: 'fire', effectBg: 'sunset',
+    tags: '#love #pyar #hindi #opentalk',
+    lines: [
+      'तुम मिले तो लगा, दुआएँ भी कभी-कभी इंसान बनकर आ जाती हैं।',
+      'तेरी मुस्कान मेरी सुबह है, तेरी बातें मेरी शाम का सुकून।',
+      'मोहब्बत में जीतना नहीं होता, बस किसी के दिल में ठहर जाना होता है।',
+      'तुम पास हो तो खामोशी भी मीठी लगती है।',
+      'तेरा नाम लेते ही दिल की धड़कन थोड़ी शरारती हो जाती है।',
+      'प्यार वो नहीं जो दुनिया को दिखे, प्यार वो है जो दिल को सुकून दे।',
+      'तुम्हारी एक झलक, और दिन की सारी थकान उतर जाती है।',
+      'हमने चाँद से कहा, तुम खूबसूरत हो — चाँद बोला, तुमने उसे देखा ही कहाँ?',
+      'तेरे साथ बिताया हर पल, मेरी ज़िंदगी की सबसे प्यारी कहानी है।',
+      'दिल ने कहा बस एक ही ख्वाहिश है — हर जन्म में तेरा साथ मिले।',
+      'तुम हँस दो तो लगता है, बहार ने मेरा पता ढूँढ लिया।',
+      'मोहब्बत में दूरी सिर्फ़ रास्तों की होती है, दिलों की नहीं।',
+      'तेरी आँखों में वो सुकून है, जो मंदिर की घंटियों में भी नहीं।',
+      'तुम हो तो हर मौसम सुहाना, तुम नहीं तो बहार भी वीराना।',
+      'प्यार में शब्द कम पड़ जाते हैं, बस नज़रें बात कर जाती हैं।',
+      'तेरा हाथ थामकर चलना है, मंज़िल चाहे जहाँ भी हो।',
+      'दिल की हर धड़कन में तेरा नाम लिखा है, मिटाना चाहूँ तो भी नहीं मिटता।',
+      'तुम मेरी वो आदत हो, जिसे छोड़ने का मन ही नहीं करता।',
+      'जब तुम नाराज़ होती हो, तो मनाना भी एक प्यारा-सा त्योहार लगता है।',
+      'तेरी यादें बारिश जैसी हैं — बिन बुलाए आती हैं और भिगो जाती हैं।',
+      'मोहब्बत का मतलब है, किसी की खुशी में अपनी खुशी ढूँढ लेना।',
+      'तुम मिले तो समझा, किस्मत भी कभी-कभी मुस्कुराती है।',
+      'तेरे बिना अधूरी है हर खुशी, तेरे साथ मुकम्मल है हर कमी।',
+      'प्यार सच्चा हो तो वक्त भी झुक जाता है, दूरी भी हार जाती है।',
+      'तुम्हारी आवाज़ सुनकर लगता है, जैसे किसी ने दिल पर मरहम रख दिया।',
+      'हर दुआ में तेरा नाम शामिल है, क्योंकि तू ही मेरी हर दुआ है।',
+      'तेरी मुस्कान की कीमत कोई क्या जाने, वो मेरी दुनिया की सबसे बड़ी दौलत है।',
+      'दिल चाहता है बस तुझे देखता रहूँ, वक्त चाहे थम जाए या चलता रहे।',
+      'मोहब्बत में सबसे खूबसूरत पल वो है, जब वो बिना कहे सब समझ जाए।',
+      'तुम साथ हो तो मुश्किलें भी आसान लगती हैं, क्योंकि हौसला दोगुना हो जाता है।',
+      'तेरा प्यार मेरी ताकत है, और तेरी मुस्कान मेरी जीत।',
+      'ज़िंदगी की किताब में सबसे प्यारा पन्ना, तेरे नाम का है।',
+    ],
+  },
+  {
+    username: 'shayaribot', name: 'Shayari Bot', category: 'shayari',
+    about: 'OpenTalk ka official bot — original content. Khud likhi hui Hindi shayari. Bot jawab nahi deta.',
+    effectFrame: 'vip-shine', effectName: 'gold', effectBg: 'galaxy',
+    tags: '#shayari #hindi #dilse #opentalk',
+    lines: [
+      'चाँदनी रात में तेरा चेहरा याद आया,\nदिल ने चुपके से तेरा नाम दोहराया।',
+      'मुस्कुरा कर जो तुमने देखा मुझे,\nवक़्त ठहरा, और दिल बहक गया मुझे।',
+      'तेरी यादों का मौसम बड़ा सुहाना है,\nहर धड़कन में बस तेरा ही फ़साना है।',
+      'खामोशी में भी तेरी आवाज़ सुनाई देती है,\nमोहब्बत शायद इसी को कहते हैं।',
+      'दिल की गलियों में तेरा बसेरा है,\nहर सुबह तेरा, हर शाम तेरा है।',
+      'तुम जो मिले तो मुकम्मल हुई ज़िंदगी,\nवरना अधूरी-सी थी हर एक बंदगी।',
+      'आँखों में तेरी तस्वीर बसी है,\nदिल की हर धड़कन तुझसे जुड़ी है।',
+      'वफ़ा की राह में हम चलते रहे,\nतेरी यादों के दीप जलते रहे।',
+      'तेरा नाम लबों पर आते ही,\nमुस्कान खुद-ब-खुद आ जाती है।',
+      'मोहब्बत में हार भी जीत लगती है,\nजब सामने वाली सूरत अज़ीज़ लगती है।',
+      'रात भर जागकर तुझे सोचा किया,\nचाँद भी शरमा कर छिपता रहा।',
+      'तेरी एक झलक के लिए तरसते हैं,\nहम वो हैं जो दिल से बरसते हैं।',
+      'दर्द भी मीठा लगता है तेरे नाम से,\nदिल को सुकून मिलता है तेरे पैग़ाम से।',
+      'तुम पास हो तो हर लम्हा हसीन है,\nतुम दूर हो तो हर खुशी ग़मगीन है।',
+      'इश्क़ में हमने खुद को भुला दिया,\nतेरे नाम पर दिल को लुटा दिया।',
+      'तेरी हँसी से रोशन है मेरी दुनिया,\nतू ही मेरी सुबह, तू ही मेरी संध्या।',
+      'किस्मत ने जो तुझे मिलाया है,\nदिल ने हर दुआ में तुझे माँगा है।',
+      'मोहब्बत की किताब का हर पन्ना,\nतेरे नाम से शुरू, तेरे नाम पर ख़त्म।',
+      'तेरी याद आती है तो आँखें नम होती हैं,\nफिर भी ये यादें कितनी प्यारी होती हैं।',
+      'दिल ने कहा तुझे भूल जाऊँ,\nपर हर धड़कन ने कहा — ना, कभी नहीं।',
+      'तुम्हारी मुस्कान पर फ़िदा है दिल,\nयही मेरी दौलत, यही मेरी मंज़िल।',
+      'साँसों में बसी है तेरी खुशबू,\nदिल में बसा है तेरा ही जादू।',
+      'वक़्त बदल गया, लोग बदल गए,\nपर तेरे लिए जज़्बात वही रहे।',
+      'तेरी आँखों का नशा उतरता नहीं,\nये दिल अब किसी और पर मरता नहीं।',
+      'मोहब्बत में सुकून ढूँढा था हमने,\nतेरी बाँहों में वो जहाँ मिला हमें।',
+      'हर ख्वाब में तेरा ही चेहरा है,\nमेरी नींदों पर भी तेरा पहरा है।',
+      'दिल की बात लबों तक आ न सकी,\nआँखों ने मगर सब कह दिया।',
+      'तेरे बिना अधूरी है मेरी कहानी,\nतू ही मेरी मोहब्बत, तू ही मेरी ज़िंदगानी।',
+      'चाहत में तेरी हम इस कदर खो गए,\nखुद से बेगाने, तेरे हो गए।',
+      'तेरा साथ मिले तो हर ग़म छोटा है,\nतेरी मुस्कान से हर दर्द झूठा है।',
+      'इश्क़ सच्चा हो तो दूरी मिट जाती है,\nदो दिलों की कहानी अमर हो जाती है।',
+      'मेरे दिल की हर दुआ में तू है,\nमेरी हर खुशी की वजह भी तू है।',
+    ],
+  },
+  {
+    username: 'factsbot', name: 'Facts Bot', category: 'facts',
+    about: 'OpenTalk ka official bot — original content. Roz ek sahi aur mazedaar jaankari. Bot jawab nahi deta.',
+    effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'ocean',
+    tags: '#facts #jaankari #hindi #opentalk',
+    lines: [
+      'क्या आप जानते हैं? ऑक्टोपस के तीन दिल होते हैं और उसका खून नीला होता है।',
+      'शहद इतना टिकाऊ होता है कि हज़ारों साल पुराना शहद भी खराब नहीं होता।',
+      'वनस्पति विज्ञान में केला बेरी है, लेकिन स्ट्रॉबेरी असली बेरी नहीं मानी जाती।',
+      'समुद्री ऊदबिलाव सोते समय एक-दूसरे का हाथ पकड़ लेते हैं ताकि बह न जाएँ।',
+      'वॉम्बैट का मल घन (क्यूब) के आकार का होता है। प्रकृति भी डिज़ाइनर है!',
+      'गर्मी में एफिल टावर लोहे के फैलने से करीब 15 सेंटीमीटर तक ऊँचा हो जाता है।',
+      'स्कॉटलैंड का राष्ट्रीय पशु यूनिकॉर्न है — एक काल्पनिक जीव!',
+      'ऑक्सफोर्ड विश्वविद्यालय में पढ़ाई एज़्टेक साम्राज्य बनने से भी पहले शुरू हो गई थी।',
+      'क्लियोपैट्रा का समय पिरामिड बनने के समय से ज़्यादा, आज के स्मार्टफोन के करीब है।',
+      'जब मिस्र के पिरामिड बन रहे थे, तब दुनिया में मैमथ (विशाल हाथी) जीवित थे।',
+      'समुद्री खीरा (सी कुकुम्बर) अपने पिछले हिस्से से साँस लेता है।',
+      'रेनडियर की आँखों का रंग मौसम के साथ बदलता है — गर्मी में सुनहरा, सर्दी में नीला।',
+      'फ्लेमिंगो के झुंड को अंग्रेज़ी में “फ्लैम्बॉयन्स” कहते हैं।',
+      'मैंटिस झींगा का मुक्का इतना तेज़ होता है कि पानी में बुलबुले बन जाते हैं।',
+      'शुक्र ग्रह पर एक दिन, वहाँ के एक साल से भी लंबा होता है।',
+      'शनि ग्रह का घनत्व पानी से कम है — काफी बड़ा बाथटब मिले तो वह तैर सकता है!',
+      'चाँद पर छोड़े गए पैरों के निशान लाखों साल तक बने रह सकते हैं, क्योंकि वहाँ हवा नहीं है।',
+      'इंसान के शरीर की करीब 60 प्रतिशत जीन केले से मिलती-जुलती हैं।',
+      'हमारी जीभ के स्वाद-कण हर 10–14 दिन में नए बन जाते हैं।',
+      'दिमाग शरीर की कुल ऊर्जा का करीब 20 प्रतिशत हिस्सा इस्तेमाल करता है।',
+      'हमारा दिल रोज़ लगभग एक लाख बार धड़कता है।',
+      'भारत का डाक नेटवर्क दुनिया के सबसे बड़े डाक नेटवर्कों में से एक है।',
+      'शून्य (0) की अवधारणा भारत से दुनिया भर में फैली।',
+      'शतरंज की शुरुआत भारत के प्राचीन खेल चतुरंग से मानी जाती है।',
+      'पानी जमने पर फैलता है, इसलिए बर्फ पानी पर तैरती है।',
+      'बिजली की चमक सूर्य की सतह से भी ज़्यादा गर्म हो सकती है।',
+      'अंतरिक्ष में आवाज़ नहीं फैलती, क्योंकि वहाँ हवा जैसा माध्यम नहीं है।',
+      'गायों के भी पक्के दोस्त होते हैं और उनके साथ वे ज़्यादा शांत रहती हैं।',
+      'पहले संतरे हरे रंग के होते थे; नारंगी रंग बाद की किस्मों में आया।',
+      'एक चम्मच न्यूट्रॉन तारे का वजन अरबों टन हो सकता है।',
+      'इंसानी नाक एक खरब (ट्रिलियन) तक अलग गंध पहचान सकती है, ऐसा अनुमान है।',
+      'गर्म पानी कभी-कभी ठंडे पानी से जल्दी जम सकता है — इसे म्पेम्बा प्रभाव कहते हैं।',
+    ],
+  },
+  {
+    username: 'motivationbot', name: 'Motivation Bot', category: 'motivation',
+    about: 'OpenTalk ka official bot — original content. Roz ek hausla badhane wali baat. Bot jawab nahi deta.',
+    effectFrame: 'golden-glow', effectName: 'gold', effectBg: 'dark-royal',
+    tags: '#motivation #hausla #hindi #opentalk',
+    lines: [
+      'हार मानना आसान है, लेकिन जीत उन्हीं को मिलती है जो रुकते नहीं।',
+      'आज का छोटा कदम, कल की बड़ी मंज़िल बनता है।',
+      'मुश्किलें तुम्हें तोड़ने नहीं, तुम्हें तराशने आती हैं।',
+      'खुद पर भरोसा रखो, दुनिया बाद में मानेगी।',
+      'वक़्त सबका बदलता है, बस मेहनत जारी रखो।',
+      'सपने बड़े देखो, क्योंकि छोटे सपने किसी को जगाते नहीं।',
+      'गिरना हार नहीं है, गिरकर न उठना हार है।',
+      'तुम्हारी मेहनत एक दिन तुम्हारी पहचान बनेगी।',
+      'धीरे चलो, पर रोज़ चलो — यही सफलता का रहस्य है।',
+      'लोग क्या कहेंगे, ये सोचकर कितने सपने अधूरे रह गए।',
+      'अंधेरा कितना भी गहरा हो, एक दीया काफी होता है।',
+      'अपनी तुलना किसी से मत करो, तुम्हारी कहानी अलग है।',
+      'मौका नहीं मिलता, मौका बनाना पड़ता है।',
+      'थक जाओ तो आराम करो, लेकिन मैदान मत छोड़ो।',
+      'जो आज मुश्किल लगता है, वही कल तुम्हारी ताकत होगा।',
+      'सफलता शोर नहीं करती, वह चुपचाप मेहनत से आती है।',
+      'अपने लक्ष्य को इतना बड़ा बनाओ कि बहाने छोटे लगने लगें।',
+      'हर सुबह एक नया मौका है, कल की हार को भूलने का।',
+      'हौसला रखो, रास्ते खुद बनते चले जाएँगे।',
+      'तुम जितना सोचते हो, उससे कहीं ज़्यादा ताकतवर हो।',
+      'मेहनत का फल देर से मिलता है, पर मीठा ज़रूर होता है।',
+      'डर के आगे ही जीत का दरवाज़ा है।',
+      'खुद को इतना काबिल बनाओ कि किस्मत को भी झुकना पड़े।',
+      'छोटी जीतों का जश्न मनाओ, बड़ी जीत खुद आएगी।',
+      'जो सीखना बंद कर देता है, वो बढ़ना बंद कर देता है।',
+      'तुम्हारा आज का संघर्ष, कल किसी की प्रेरणा बनेगा।',
+      'रास्ता कठिन है तो समझो मंज़िल खास है।',
+      'अपने सपनों की कीमत खुद तय करो, दुनिया नहीं।',
+      'एक दिन तुम्हारी कहानी किसी को हार न मानने की वजह देगी।',
+      'मन में ठान लो तो पहाड़ भी रास्ता दे देता है।',
+      'सफल लोग अलग काम नहीं करते, काम अलग ढंग से करते हैं।',
+      'उठो, जागो और तब तक मत रुको जब तक मंज़िल न मिल जाए — अपने शब्दों में, अपने दम पर।',
+    ],
+  },
+];
+function botDefByCategory(category) {
+  return BOT_DEFS.find((d) => d.category === category) || null;
+}
+function botContentItems(bot) {
+  const custom = db.prepare(
+    'SELECT id, body FROM bot_content WHERE user_id = ? ORDER BY id ASC').all(bot.id);
+  if (custom.length) {
+    return custom.map((row) => ({ key: `custom:${row.id}`, body: row.body }));
+  }
+  const def = botDefByCategory(bot.bot_category);
+  if (!def) return [];
+  return def.lines.map((body, i) => ({ key: `${def.category}:${i}`, body }));
+}
+function botNextDelayMs(frequency) {
+  const range = BOT_FREQUENCIES[frequency];
+  if (!range) return null;
+  return Math.round(range[0] + Math.random() * (range[1] - range[0]));
+}
+function ensureBotState(userId, frequency = 'normal') {
+  const t = now();
+  db.prepare(
+    `INSERT OR IGNORE INTO bot_state
+       (user_id, enabled, frequency, next_post_at, created_at, updated_at)
+     VALUES (?, 1, ?, ?, ?, ?)`
+  ).run(userId, frequency, t + (botNextDelayMs(frequency) || 0), t, t);
+  return db.prepare('SELECT * FROM bot_state WHERE user_id = ?').get(userId);
+}
+function createBotUser({ username, name, category, about, effectFrame, effectName, effectBg }) {
+  const email = `${username}@bots.opentalk.invalid`;
+  const t = now();
+  const info = db.prepare(
+    `INSERT INTO users
+       (email, name, username, about, verified, badge, title, is_bot, bot_category,
+        effect_frame, effect_name, effect_bg, granted_effects, created_at)
+     VALUES (?, ?, ?, ?, 1, 'blue', 'Bot', 1, ?, ?, ?, ?, ?, ?)`
+  ).run(email, name, username, about, category,
+    effectFrame || 'none', effectName || 'none', effectBg || 'none',
+    JSON.stringify([effectFrame, effectName, effectBg].filter((x) => x && x !== 'none')), t);
+  const bot = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(info.lastInsertRowid));
+  ensureBotState(bot.id);
+  return bot;
+}
+// Ek bot content publish karo. kind: 'post' | 'status' (na do to pattern se).
+// Duplicate rotation: bot_content_log me cycle ke saath record rehta hai.
+function publishBotContent(bot, options = {}) {
+  const state = ensureBotState(bot.id);
+  const items = botContentItems(bot);
+  if (!items.length) return { ok: false, error: 'Bot ke paas content nahi hai. Pehle content lines jodo.' };
+  let index = state.content_index || 0;
+  let cycle = state.cycle || 1;
+  if (index >= items.length) { index = 0; cycle += 1; }
+  // Is cycle me jo chhap chuka hai use chhod kar agla dhundho.
+  let chosen = null;
+  for (let step = 0; step < items.length; step++) {
+    const candidate = items[(index + step) % items.length];
+    const seen = db.prepare(
+      'SELECT 1 FROM bot_content_log WHERE user_id = ? AND cycle = ? AND content_key = ?'
+    ).get(bot.id, cycle, candidate.key);
+    if (!seen) { chosen = { ...candidate, at: (index + step) % items.length }; break; }
+  }
+  if (!chosen) {
+    cycle += 1;
+    chosen = { ...items[0], at: 0 };
+  }
+  const total = state.total_posts || 0;
+  const kind = options.kind || (total % 3 === 2 ? 'status' : 'post');
+  const cardStyle = BOT_CARD_STYLES[(bot.id + total) % BOT_CARD_STYLES.length];
+  const def = botDefByCategory(bot.bot_category);
+  const t = options.at || now();
+  let postId = null;
+  let statusId = null;
+  if (kind === 'status') {
+    const body = chosen.body.slice(0, 280);
+    const info = db.prepare(
+      `INSERT INTO statuses (user_id, body, type, audience, card_style, created_at, expires_at)
+       VALUES (?, ?, 'text', 'public', ?, ?, ?)`
+    ).run(bot.id, body, cardStyle, t, t + 24 * 3600 * 1000);
+    statusId = Number(info.lastInsertRowid);
+  } else {
+    const caption = def && !chosen.key.startsWith('custom:')
+      ? `${chosen.body}\n\n${def.tags}` : chosen.body;
+    const info = db.prepare(
+      "INSERT INTO posts (user_id, type, caption, card_style, created_at) VALUES (?, 'text', ?, ?, ?)"
+    ).run(bot.id, caption.slice(0, 2200), cardStyle, t);
+    postId = Number(info.lastInsertRowid);
+    for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
+      emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
+    }
+  }
+  db.prepare(
+    `INSERT OR IGNORE INTO bot_content_log
+       (user_id, content_key, cycle, kind, post_id, status_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(bot.id, chosen.key, cycle, kind, postId, statusId, t);
+  const nextIndex = chosen.at + 1;
+  const delay = botNextDelayMs(state.frequency);
+  db.prepare(
+    `UPDATE bot_state SET content_index = ?, cycle = ?, total_posts = total_posts + 1,
+       last_post_at = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?`
+  ).run(nextIndex >= items.length ? 0 : nextIndex,
+    nextIndex >= items.length ? cycle + 1 : cycle,
+    t, delay ? t + delay : null, now(), bot.id);
+  return { ok: true, kind, postId, statusId, body: chosen.body };
+}
+function seedBots() {
+  if (getSetting('bots_seeded_v1') === '1') {
+    // State gayab ho to dobara banao (bot delete hua ho to nahi banega).
+    for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1').all()) {
+      ensureBotState(bot.id);
+    }
+    return;
+  }
+  const t = now();
+  BOT_DEFS.forEach((def, botIndex) => {
+    const existing = db.prepare('SELECT * FROM users WHERE username = ?').get(def.username);
+    if (existing && !existing.is_bot) return; // username kisi asal user ka hai, chhedo mat
+    const bot = existing || createBotUser(def);
+    ensureBotState(bot.id);
+    const already = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?').get(bot.id).c;
+    if (!already) {
+      // Pehle din feed bhara lage: 3 post (pichhle ghanton me bikhre hue) + 1 status.
+      for (let i = 0; i < 3; i++) {
+        publishBotContent(bot, { kind: 'post', at: t - (2 - i) * 3 * 3600 * 1000 - botIndex * 37 * 60 * 1000 });
+      }
+      publishBotContent(bot, { kind: 'status', at: t - botIndex * 11 * 60 * 1000 });
+    }
+  });
+  setSetting('bots_seeded_v1', '1');
+}
+let botSchedulerTimer = null;
+function runBotScheduler() {
+  try {
+    const due = db.prepare(
+      `SELECT u.* FROM bot_state bs JOIN users u ON u.id = bs.user_id
+       WHERE bs.enabled = 1 AND bs.frequency != 'off' AND u.suspended = 0
+         AND bs.next_post_at IS NOT NULL AND bs.next_post_at <= ?`
+    ).all(now());
+    for (const bot of due) {
+      const result = publishBotContent(bot);
+      if (!result.ok) {
+        // Content na ho to baar-baar try mat karo; agla samay aage badha do.
+        const state = ensureBotState(bot.id);
+        const delay = botNextDelayMs(state.frequency) || 6 * 3600 * 1000;
+        db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
+          .run(now() + delay, now(), bot.id);
+      }
+    }
+  } catch (e) { console.error('bot scheduler fail', e); }
+}
+function startBotScheduler() {
+  if (botSchedulerTimer || NODE_ENV === 'test' || process.env.BOTS_SCHEDULER === 'off') return;
+  // Server band rehne ke baad jo due hai, uski ek post turant (catch-up ek hi).
+  runBotScheduler();
+  botSchedulerTimer = setInterval(runBotScheduler, 60 * 1000);
+  if (botSchedulerTimer.unref) botSchedulerTimer.unref();
+}
+function botAdminView(bot) {
+  const state = ensureBotState(bot.id);
+  const customCount = db.prepare(
+    'SELECT COUNT(*) AS c FROM bot_content WHERE user_id = ?').get(bot.id).c;
+  const def = botDefByCategory(bot.bot_category);
+  return {
+    ...adminUserView(bot),
+    category: bot.bot_category || 'custom',
+    enabled: !!state.enabled,
+    frequency: state.frequency,
+    lastPostAt: state.last_post_at,
+    nextPostAt: state.next_post_at,
+    totalPosts: state.total_posts,
+    postCount: db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?').get(bot.id).c,
+    statusCount: db.prepare(
+      'SELECT COUNT(*) AS c FROM statuses WHERE user_id = ? AND expires_at > ?').get(bot.id, now()).c,
+    followersCount: db.prepare(
+      'SELECT COUNT(*) AS c FROM follows WHERE following_id = ?').get(bot.id).c,
+    contentCount: customCount || (def ? def.lines.length : 0),
+    customContentCount: customCount,
+    contentSource: customCount ? 'custom' : (def ? 'library' : 'none'),
+  };
+}
+function getBotOr404(req, res) {
+  const bot = db.prepare('SELECT * FROM users WHERE id = ? AND is_bot = 1')
+    .get(Number(req.params.id));
+  if (!bot) {
+    res.status(404).json({ ok: false, error: 'Bot nahi mila.' });
+    return null;
+  }
+  return bot;
+}
+app.get('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
+  const bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
+  res.json({ ok: true, bots: bots.map(botAdminView) });
+});
+app.post('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const name = String(body.name || '').trim();
+  const username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
+  const category = String(body.category || 'custom').trim().toLowerCase().slice(0, 30) || 'custom';
+  const about = String(body.about || '').trim().slice(0, 140)
+    || 'OpenTalk ka official bot — original content. Bot jawab nahi deta.';
+  if (name.length < 1 || name.length > 50) {
+    return res.status(400).json({ ok: false, error: 'Bot ka naam 1-50 akshar ka rakho.' });
+  }
+  if (!USERNAME_RE.test(username)) {
+    return res.status(400).json({ ok: false, error: 'Username 3-20 akshar ka ho, sirf chhote akshar, number aur _ chalega.' });
+  }
+  if (db.prepare('SELECT id FROM users WHERE username = ?').get(username)) {
+    return res.status(409).json({ ok: false, error: 'Ye @username pehle se liya hua hai. Dusra rakho.' });
+  }
+  const lines = Array.isArray(body.lines)
+    ? body.lines.map((x) => String(x).trim()).filter(Boolean).slice(0, 200)
+    : String(body.lines || '').split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 200);
+  if (lines.some((x) => x.length > 1000)) {
+    return res.status(400).json({ ok: false, error: 'Har content line 1000 akshar se chhoti rakho.' });
+  }
+  const def = botDefByCategory(category);
+  const bot = createBotUser({
+    username, name, category, about,
+    effectFrame: def ? def.effectFrame : 'blue-gradient',
+    effectName: def ? def.effectName : 'neon-blue',
+    effectBg: def ? def.effectBg : 'ocean',
+  });
+  const ins = db.prepare(
+    'INSERT INTO bot_content (user_id, body, created_at) VALUES (?, ?, ?)');
+  for (const line of lines) ins.run(bot.id, line, now());
+  if (body.frequency && BOT_FREQUENCIES[body.frequency] !== undefined) {
+    const delay = botNextDelayMs(body.frequency);
+    db.prepare('UPDATE bot_state SET frequency = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?')
+      .run(body.frequency, delay ? now() + delay : null, now(), bot.id);
+  }
+  auditAdmin(req, 'bot.create', 'user', bot.id, `@${username} (${category}, ${lines.length} lines)`);
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  res.json({ ok: true, bot: botAdminView(fresh), message: 'Naya bot ban gaya.' });
+});
+app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const body = req.body || {};
+  const changes = [];
+  if (body.enabled !== undefined || body.frequency !== undefined) {
+    const state = ensureBotState(bot.id);
+    const enabled = body.enabled !== undefined ? !!body.enabled : !!state.enabled;
+    const frequency = body.frequency !== undefined
+      ? String(body.frequency).trim().toLowerCase() : state.frequency;
+    if (!Object.prototype.hasOwnProperty.call(BOT_FREQUENCIES, frequency)) {
+      return res.status(400).json({ ok: false, error: 'Frequency off, slow, normal ya fast rakho.' });
+    }
+    const delay = enabled ? botNextDelayMs(frequency) : null;
+    db.prepare(
+      'UPDATE bot_state SET enabled = ?, frequency = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?'
+    ).run(enabled ? 1 : 0, frequency, delay ? now() + delay : null, now(), bot.id);
+    changes.push(enabled ? 'Bot chalu' : 'Bot band');
+    auditAdmin(req, enabled ? 'bot.enable' : 'bot.disable', 'user', bot.id,
+      `@${bot.username}: frequency=${frequency}`);
+  }
+  if (body.name !== undefined || body.about !== undefined || body.category !== undefined) {
+    const name = body.name !== undefined ? String(body.name).trim() : bot.name;
+    const about = body.about !== undefined ? String(body.about).trim() : (bot.about || '');
+    const category = body.category !== undefined
+      ? String(body.category).trim().toLowerCase().slice(0, 30) : bot.bot_category;
+    if (name.length < 1 || name.length > 50) {
+      return res.status(400).json({ ok: false, error: 'Bot ka naam 1-50 akshar ka rakho.' });
+    }
+    if (about.length > 140) {
+      return res.status(400).json({ ok: false, error: 'Bio 140 akshar se chhoti rakho.' });
+    }
+    if (!category) {
+      return res.status(400).json({ ok: false, error: 'Category khaali nahi ho sakti.' });
+    }
+    db.prepare('UPDATE users SET name = ?, about = ?, bot_category = ? WHERE id = ?')
+      .run(name, about, category, bot.id);
+    changes.push('Naam/bio/category badla');
+    auditAdmin(req, 'bot.profile', 'user', bot.id, `@${bot.username}: ${name} (${category})`);
+  }
+  if (body.avatar !== undefined) {
+    if (body.avatar === null || body.avatar === '') {
+      db.prepare('UPDATE users SET avatar = NULL, avatar_updated_at = ? WHERE id = ?')
+        .run(now(), bot.id);
+      changes.push('Photo hatayi');
+      auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo hatayi`);
+    } else {
+      const match = typeof body.avatar === 'string'
+        ? /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.avatar.trim()) : null;
+      if (!match) {
+        return res.status(400).json({ ok: false, error: 'Photo JPEG, PNG ya WebP honi chahiye.' });
+      }
+      const bytes = Buffer.from(match[2], 'base64');
+      const sigOk = match[1] === 'jpeg' ? (bytes[0] === 0xff && bytes[1] === 0xd8)
+        : match[1] === 'png'
+          ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+          : (bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+            && bytes.subarray(8, 12).toString('ascii') === 'WEBP');
+      if (!sigOk || bytes.length < 50 || bytes.length > 300 * 1024) {
+        return res.status(400).json({ ok: false, error: 'Photo asal aur 300 KB se chhoti rakho.' });
+      }
+      db.prepare('UPDATE users SET avatar = ?, avatar_updated_at = ? WHERE id = ?')
+        .run(`data:image/${match[1]};base64,${match[2]}`, now(), bot.id);
+      changes.push('Photo badli');
+      auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo badli`);
+    }
+  }
+  if (!changes.length) {
+    return res.status(400).json({ ok: false, error: 'Koi badlav nahi bheja gaya.' });
+  }
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  res.json({ ok: true, bot: botAdminView(fresh), message: changes.join(', ') + '.' });
+});
+app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  if (bot.suspended) {
+    return res.status(403).json({ ok: false, error: 'Bot suspend hai. Pehle suspend hatao.' });
+  }
+  const state = ensureBotState(bot.id);
+  if (state.last_post_at && now() - state.last_post_at < 30 * 1000 && NODE_ENV !== 'test') {
+    return res.status(429).json({ ok: false, error: 'Abhi-abhi post hui hai. 30 second ruk kar dabao, spam na lage.' });
+  }
+  const kind = ['post', 'status'].includes(req.body && req.body.kind) ? req.body.kind : undefined;
+  const result = publishBotContent(bot, { kind });
+  if (!result.ok) return res.status(400).json({ ok: false, error: result.error });
+  auditAdmin(req, 'bot.post_now', 'user', bot.id,
+    `@${bot.username}: ${result.kind} ${result.postId || result.statusId}`);
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  res.json({
+    ok: true, bot: botAdminView(fresh), kind: result.kind,
+    postId: result.postId, statusId: result.statusId,
+    message: result.kind === 'status' ? 'Bot ka status lag gaya.' : 'Bot ki post lag gayi.',
+  });
+});
+app.get('/api/admin/bots/:id/content', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const custom = db.prepare(
+    'SELECT id, body, created_at FROM bot_content WHERE user_id = ? ORDER BY id ASC').all(bot.id);
+  const def = botDefByCategory(bot.bot_category);
+  res.json({
+    ok: true,
+    source: custom.length ? 'custom' : (def ? 'library' : 'none'),
+    lines: custom.length
+      ? custom.map((r) => ({ id: r.id, body: r.body, createdAt: r.created_at }))
+      : (def ? def.lines.map((body) => ({ id: null, body })) : []),
+  });
+});
+app.post('/api/admin/bots/:id/content', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const lines = Array.isArray(req.body && req.body.lines)
+    ? req.body.lines.map((x) => String(x).trim()).filter(Boolean).slice(0, 200)
+    : String((req.body && req.body.lines) || '').split('\n')
+      .map((x) => x.trim()).filter(Boolean).slice(0, 200);
+  if (!lines.length) {
+    return res.status(400).json({ ok: false, error: 'Kam se kam ek content line likho.' });
+  }
+  if (lines.some((x) => x.length > 1000)) {
+    return res.status(400).json({ ok: false, error: 'Har line 1000 akshar se chhoti rakho.' });
+  }
+  const ins = db.prepare(
+    'INSERT INTO bot_content (user_id, body, created_at) VALUES (?, ?, ?)');
+  for (const line of lines) ins.run(bot.id, line, now());
+  auditAdmin(req, 'bot.content_add', 'user', bot.id, `@${bot.username}: ${lines.length} lines`);
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  res.json({ ok: true, bot: botAdminView(fresh), message: `${lines.length} content line jud gayi.` });
+});
+app.delete('/api/admin/bots/:id/content/:contentId', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const row = db.prepare('SELECT * FROM bot_content WHERE id = ? AND user_id = ?')
+    .get(Number(req.params.contentId), bot.id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Content line nahi mili.' });
+  db.prepare('DELETE FROM bot_content WHERE id = ?').run(row.id);
+  auditAdmin(req, 'bot.content_delete', 'user', bot.id, `@${bot.username}: ${row.body.slice(0, 80)}`);
+  res.json({ ok: true, message: 'Content line hat gayi.' });
+});
+app.get('/api/admin/bots/:id/posts', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  const posts = db.prepare(
+    `${POST_SELECT} WHERE p.user_id = ? ORDER BY p.id DESC LIMIT ?`).all(bot.id, limit);
+  const statuses = db.prepare(
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title,
+       u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category
+     FROM statuses s JOIN users u ON u.id = s.user_id
+     WHERE s.user_id = ? ORDER BY s.id DESC LIMIT ?`).all(bot.id, limit);
+  res.json({
+    ok: true,
+    posts: posts.map((p) => postView(p, req.user.id)),
+    statuses: statuses.map((s) => statusView(s, req.user.id)),
+  });
+});
+app.delete('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
+  const bot = getBotOr404(req, res);
+  if (!bot) return;
+  const keepPosts = !!(req.body && req.body.keepPosts);
+  if (keepPosts) {
+    // Bot retire karo: scheduler band, lekin purani post feed me dikhti rahe.
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(bot.id);
+    db.prepare(
+      "UPDATE bot_state SET enabled = 0, frequency = 'off', next_post_at = NULL, updated_at = ? WHERE user_id = ?"
+    ).run(now(), bot.id);
+    auditAdmin(req, 'bot.delete_keep_posts', 'user', bot.id, `@${bot.username}: bot band, post rakhi`);
+    return res.json({
+      ok: true, keptPosts: true,
+      message: 'Bot band (retire) ho gaya, uski purani post feed me dikhti rahengi. Admin chahe to wapas chalu kar sakta hai.',
+    });
+  }
+  cleanupUserMediaFiles(bot.id);
+  db.prepare('DELETE FROM messages WHERE sender_id = ?').run(bot.id);
+  db.prepare('DELETE FROM users WHERE id = ?').run(bot.id);
+  auditAdmin(req, 'bot.delete', 'user', bot.id, `@${bot.username}: bot aur post delete`);
+  res.json({ ok: true, keptPosts: false, message: 'Bot aur uski saari post delete ho gayi.' });
+});
+
 app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
   const t = now();
   const dayStart = istDayStart(t);
@@ -4777,6 +5624,8 @@ io.on('connection', (socket) => {
   });
 });
 
+seedBots();
+startBotScheduler();
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`OpenTalk chal raha hai: http://localhost:${PORT}`);
