@@ -11,6 +11,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
@@ -490,7 +491,30 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     UNIQUE (user_id, cycle, content_key)
   );
   CREATE INDEX IF NOT EXISTS idx_bot_log_user ON bot_content_log(user_id, id);
+  CREATE TABLE IF NOT EXISTS bot_generation_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('image','video','reel','status-image')),
+    status TEXT NOT NULL DEFAULT 'queued'
+      CHECK (status IN ('queued','running','done','failed')),
+    body TEXT NOT NULL DEFAULT '',
+    log_id INTEGER REFERENCES bot_content_log(id) ON DELETE SET NULL,
+    post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
+    status_id INTEGER REFERENCES statuses(id) ON DELETE SET NULL,
+    reel_id INTEGER REFERENCES reels(id) ON DELETE SET NULL,
+    error TEXT,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_bot_jobs_status ON bot_generation_jobs(status, id);
+  CREATE INDEX IF NOT EXISTS idx_bot_jobs_user ON bot_generation_jobs(user_id, id);
   `);
+  // AI Bot Factory: persona + content types + generated media ka record.
+  addCol('bot_state', 'persona', "persona TEXT NOT NULL DEFAULT 'friendly'");
+  addCol('bot_state', 'content_types', "content_types TEXT NOT NULL DEFAULT 'text,status'");
+  addCol('bot_content_log', 'media_type', 'media_type TEXT');
+  addCol('bot_content_log', 'reel_id', 'reel_id INTEGER REFERENCES reels(id) ON DELETE SET NULL');
 }
 
 // ---------------------------------------------------------------- helpers
@@ -4553,8 +4577,257 @@ const BOT_DEFS = [
     ],
   },
 ];
+// AI Bot Factory ki nayi categories — saari lines yahi likhi hui original hain.
+const BOT_EXTRA_DEFS = [
+  {
+    username: 'studybot', name: 'Study Bot', category: 'study',
+    about: 'OpenTalk ka official bot — original content. Padhai ki chhoti-chhoti kaam ki baatein. Bot jawab nahi deta.',
+    effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
+    tags: '#study #padhai #student #opentalk',
+    lines: [
+      'रोज़ 25 मिनट ध्यान से पढ़ना, एक दिन में 5 घंटे बेमन पढ़ने से बेहतर है।',
+      'पढ़ा हुआ याद रखने का सबसे आसान तरीका — उसी दिन सोने से पहले दोहरा लो।',
+      'मुश्किल सवाल से भागो मत, उसे छोटे-छोटे हिस्सों में तोड़कर हल करो।',
+      'नोट्स अपने शब्दों में बनाओ, किताब की भाषा रटने से याद नहीं रहती।',
+      'परीक्षा से पहले नया अध्याय नहीं, पुराना दोहराना ज़्यादा काम आता है।',
+      'मोबाइल दूसरे कमरे में रखकर पढ़ो, ध्यान अपने आप लगेगा।',
+      'हर दिन का छोटा लक्ष्य रखो — आज बस दो पेज, लेकिन पूरे ध्यान से।',
+      'गलती वाली कॉपी अलग बनाओ, परीक्षा से पहले वही सबसे काम आएगी।',
+      'समझकर पढ़ा हुआ सालों याद रहता है, रटा हुआ परीक्षा तक भी नहीं।',
+      'पढ़ाई की जगह तय रखो, दिमाग उस जगह को पढ़ाई से जोड़ लेता है।',
+      'सवाल हल करते समय पहले खुद कोशिश करो, उत्तर बाद में देखो।',
+      'नींद पूरी न हो तो याददाश्त कमज़ोर पड़ती है — सोना भी पढ़ाई का हिस्सा है।',
+      'कठिन विषय सुबह पढ़ो, जब दिमाग सबसे ताज़ा होता है।',
+      'दोस्त को समझाकर पढ़ाओ, खुद की समझ दोगुनी हो जाएगी।',
+      'परीक्षा में पहले आसान सवाल करो, आत्मविश्वास अपने आप बढ़ेगा।',
+      'एक ही किताब को तीन बार पढ़ना, तीन किताबों को एक बार पढ़ने से बेहतर है।',
+      'पढ़ते समय पानी पास रखो, छोटी-छोटी बातें ध्यान बनाए रखती हैं।',
+      'आज का काम कल पर मत टालो, कल का बोझ दोगुना हो जाता है।',
+      'फॉर्मूले दीवार पर लिखकर लगाओ, रोज़ दिखेंगे तो याद हो जाएँगे।',
+      'अंक कम आएँ तो हार मत मानो, तरीका बदलो — मेहनत नहीं।',
+      'पढ़ाई में नियमितता ही असली जादू है, एक दिन की तेज़ी नहीं।',
+      'अपने आप से मुकाबला करो, कल से थोड़ा बेहतर बनो।',
+    ],
+  },
+  {
+    username: 'techbot', name: 'Tech Bot', category: 'tech',
+    about: 'OpenTalk ka official bot — original content. Mobile aur internet ki kaam ki jaankari. Bot jawab nahi deta.',
+    effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'galaxy',
+    tags: '#tech #mobile #internet #opentalk',
+    lines: [
+      'फोन का पासवर्ड हर जगह एक जैसा मत रखो, एक जगह लीक हुआ तो सब खतरे में।',
+      'अनजान लिंक पर क्लिक करने से पहले भेजने वाले का नाम ध्यान से देखो।',
+      'OTP किसी को मत बताओ — बैंक या कंपनी कभी OTP नहीं माँगती।',
+      'फोन की बैटरी 20 से 80 प्रतिशत के बीच रखो, उम्र लंबी रहेगी।',
+      'मुफ्त वाई-फाई पर बैंक का काम मत करो, जानकारी चोरी हो सकती है।',
+      'फोटो का बैकअप चालू रखो, फोन खो जाए तो यादें नहीं खोएँगी।',
+      'ऐप डाउनलोड करते समय उसकी अनुमति देखो — टॉर्च ऐप को संपर्क क्यों चाहिए?',
+      'फोन धीमा हो तो पहले बेकार ऐप हटाओ, फिर कैश साफ करो।',
+      'दो-चरण सत्यापन (2FA) चालू करो, खाता दोगुना सुरक्षित होगा।',
+      'चार्जर हमेशा अच्छा वाला लो, सस्ता चार्जर बैटरी खराब करता है।',
+      'स्क्रीन की चमक ज़रूरत भर रखो, आँखें और बैटरी दोनों बचेंगी।',
+      'पासवर्ड में नाम और जन्मतिथि मत रखो, अंदाज़ा आसान होता है।',
+      'फोन अपडेट समय पर करो, सुरक्षा की कमियाँ उसी से भरती हैं।',
+      'अनजान नंबर से आया इनाम वाला संदेश लगभग हमेशा धोखा होता है।',
+      'कैमरा और माइक की अनुमति सिर्फ़ ज़रूरी ऐप को दो।',
+      'पुराना फोन बेचने से पहले सारा डेटा मिटाकर फैक्टरी रीसेट करो।',
+      'इंटरनेट पर अपनी निजी जानकारी सोच-समझकर ही साझा करो।',
+      'फोन गर्म हो तो कवर हटाकर थोड़ी देर आराम दो।',
+      'बड़े अक्षरों वाला पासवर्ड नहीं, लंबा पासवर्ड ज़्यादा सुरक्षित होता है।',
+      'QR कोड स्कैन करके पैसे माँगे जाएँ तो रुक जाओ — पैसे लेने के लिए PIN नहीं लगता।',
+      'बच्चों के फोन में स्क्रीन समय की सीमा लगाओ, आदत शुरू से बनेगी।',
+      'तकनीक का सही उपयोग वही है जो समय बचाए, समय खाए नहीं।',
+    ],
+  },
+  {
+    username: 'sportsbot', name: 'Sports Bot', category: 'sports',
+    about: 'OpenTalk ka official bot — original content. Khel aur sehat ki baatein. Bot jawab nahi deta.',
+    effectFrame: 'flame', effectName: 'fire', effectBg: 'forest',
+    tags: '#sports #khel #sehat #opentalk',
+    lines: [
+      'रोज़ 30 मिनट तेज़ चलना दिल के लिए सबसे सस्ती दवा है।',
+      'खेल में हार भी सिखाती है, बस सीखने वाला मन चाहिए।',
+      'मैदान पर पसीना बहाने वाला ही एक दिन तालियाँ सुनता है।',
+      'टीम का खेल सिखाता है — अकेले तेज़, साथ में दूर तक।',
+      'सुबह की दौड़ से दिन भर मन हल्का रहता है।',
+      'चोट से बचने के लिए खेल से पहले शरीर गर्म करना ज़रूरी है।',
+      'पानी खेल के दौरान थोड़ा-थोड़ा पीते रहो, एक साथ बहुत नहीं।',
+      'अच्छा खिलाड़ी वही जो हार के बाद भी अभ्यास पर लौट आए।',
+      'क्रिकेट हो या कबड्डी, धैर्य ही असली ताकत है।',
+      'बच्चों को रोज़ मैदान भेजो, मोबाइल से बेहतर दोस्त वहीं मिलेंगे।',
+      'शरीर जितना चलता है, उतना ही जवान रहता है।',
+      'जीत का जश्न मनाओ, पर हारने वाले का सम्मान भी रखो।',
+      'अभ्यास में किया गया हर छोटा सुधार मैच में काम आता है।',
+      'नींद और खाना खिलाड़ी की असली ताकत हैं, सिर्फ़ मेहनत नहीं।',
+      'खेल भावना मतलब — नियम मानो, विरोधी का आदर करो।',
+      'एक घंटा खेल, दिन भर की थकान और तनाव दोनों दूर।',
+      'मैदान में गिरकर उठना ही ज़िंदगी की सबसे बड़ी सीख है।',
+      'अपनी सीमा को रोज़ थोड़ा-थोड़ा आगे बढ़ाओ।',
+      'दर्शक बनकर तालियाँ बजाना आसान है, खिलाड़ी बनना साहस है।',
+      'सेहत सबसे बड़ी दौलत है, खेल उसका सबसे मज़ेदार रास्ता।',
+      'हार मानने से पहले एक बार और कोशिश — कई मैच वहीं पलटते हैं।',
+      'खेलो, हँसो, स्वस्थ रहो — यही असली जीत है।',
+    ],
+  },
+  {
+    username: 'foodbot', name: 'Food Bot', category: 'food',
+    about: 'OpenTalk ka official bot — original content. Khane-peene ki mazedaar baatein. Bot jawab nahi deta.',
+    effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'peach',
+    tags: '#food #khana #swad #opentalk',
+    lines: [
+      'गरम रोटी पर घी की खुशबू, घर की सबसे प्यारी पहचान है।',
+      'खाना धीरे-धीरे चबाकर खाओ, स्वाद भी बढ़ेगा, सेहत भी।',
+      'माँ के हाथ के खाने का कोई मुकाबला नहीं, होटल भी हार जाता है।',
+      'मौसम के फल खाओ, शरीर को वही सबसे ज़्यादा सूट करता है।',
+      'चाय में अदरक डालो, सर्दी की सुबह अपने आप अच्छी हो जाएगी।',
+      'थाली में रंग जितने ज़्यादा, पोषण उतना ही भरपूर।',
+      'भूख से थोड़ा कम खाओ, नींद भी अच्छी आएगी, पेट भी हल्का रहेगा।',
+      'दाल-चावल सादा है, पर सुकून सबसे ज़्यादा उसी में है।',
+      'बाज़ार की चाट मज़ेदार है, पर रोज़ की आदत मत बनाओ।',
+      'पानी खाना खाने के आधे घंटे बाद पियो, पाचन आसान होगा।',
+      'घर का खाना ही असली दवा है, बस तेल-नमक संतुलन में रखो।',
+      'नाश्ता कभी मत छोड़ो, दिन की ऊर्जा वहीं से आती है।',
+      'मिठास रिश्तों में रखो, चीनी खाने में कम रखो।',
+      'हरी सब्ज़ी रोज़ की थाली में हो तो डॉक्टर दूर रहता है।',
+      'खाना बनाना सीखना भी एक कला है, हर किसी को आनी चाहिए।',
+      'बारिश और पकौड़े — ये जोड़ी कभी पुरानी नहीं होती।',
+      'दही गर्मी में शरीर को ठंडक देता है, रोज़ खाओ।',
+      'खाना बर्बाद मत करो, किसी की थाली में वही खाना सपना है।',
+      'मसाले स्वाद बढ़ाते हैं, पर संतुलन ही असली स्वाद है।',
+      'साथ बैठकर खाया खाना, अकेले खाए खाने से दोगुना मीठा होता है।',
+      'फल काटकर तुरंत खाओ, रखे रहने से पोषण घटता है।',
+      'पेट भरा हो तो मन भी शांत रहता है — अच्छा खाओ, खुश रहो।',
+    ],
+  },
+  {
+    username: 'travelbot', name: 'Travel Bot', category: 'travel',
+    about: 'OpenTalk ka official bot — original content. Ghumne-phirne ki baatein. Bot jawab nahi deta.',
+    effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
+    tags: '#travel #ghumna #safar #opentalk',
+    lines: [
+      'सफ़र में मंज़िल से ज़्यादा खूबसूरत रास्ता होता है।',
+      'पहाड़ों की हवा शहर की सारी थकान उतार देती है।',
+      'घूमने जाओ तो वहाँ के लोगों से बात करो, असली कहानी वहीं मिलती है।',
+      'हल्का सामान, लंबा सफ़र — यही समझदार यात्री की पहचान है।',
+      'नदी किनारे बैठकर चाय पीना भी एक छोटी-सी छुट्टी है।',
+      'हर शहर की अपनी खुशबू होती है, बस महसूस करने वाला चाहिए।',
+      'फोटो ज़रूर लो, पर आँखों से देखना मत भूलो।',
+      'अनजान रास्ते ही सबसे यादगार कहानियाँ देते हैं।',
+      'गाँव की सुबह शहर की सौ शामों पर भारी है।',
+      'यात्रा में धैर्य रखो, देरी भी सफ़र का हिस्सा है।',
+      'जहाँ जाओ, वहाँ की सफ़ाई का ध्यान रखो — जगह तुम्हारी मेहमान है।',
+      'समुद्र के सामने खड़े होकर इंसान अपनी छोटाई समझता है।',
+      'छोटी जगहें बड़े सुकून देती हैं, भीड़ हमेशा अच्छा नहीं होती।',
+      'सफ़र के लिए पैसे बचाना, खुद को दिया सबसे अच्छा तोहफ़ा है।',
+      'ट्रेन की खिड़की से बदलते नज़ारे, चलती हुई फिल्म जैसे हैं।',
+      'नक्शा रास्ता दिखाता है, अनुभव मंज़िल तक ले जाता है।',
+      'पहली बार किसी जगह जाना, किताब का पहला पन्ना खोलने जैसा है।',
+      'घर लौटने की खुशी भी सफ़र का ही हिस्सा है।',
+      'मौसम देखकर कपड़े रखो, सफ़र आधा आसान हो जाएगा।',
+      'स्थानीय खाना ज़रूर चखो, स्वाद में वहाँ की संस्कृति होती है।',
+      'दुनिया बहुत बड़ी है, एक ही जगह बैठकर उसे मत समझो।',
+      'सफ़र करो, क्योंकि यादें ही असली कमाई हैं।',
+    ],
+  },
+  {
+    username: 'quotesbot', name: 'Quotes Bot', category: 'quotes',
+    about: 'OpenTalk ka official bot — original content. Roz ek gehri baat, apne shabdon me. Bot jawab nahi deta.',
+    effectFrame: 'vip-shine', effectName: 'gold', effectBg: 'dark-royal',
+    tags: '#quotes #soch #zindagi #opentalk',
+    lines: [
+      'समय सबसे बड़ा शिक्षक है, बस उसकी फीस अनुभव में देनी पड़ती है।',
+      'जो खुद को जीत ले, उसे दुनिया जीतने की ज़रूरत नहीं पड़ती।',
+      'खामोशी भी एक जवाब है, हर बात पर बोलना ज़रूरी नहीं।',
+      'रिश्ते शब्दों से नहीं, समय देने से बनते हैं।',
+      'गलती मान लेना कमज़ोरी नहीं, समझदारी की निशानी है।',
+      'जितना कम दिखावा, उतना ज़्यादा सुकून।',
+      'लोग तुम्हें तुम्हारे काम से याद रखेंगे, बातों से नहीं।',
+      'धैर्य का फल हमेशा मीठा होता है, बस इंतज़ार कठिन होता है।',
+      'अपनी कीमत खुद तय करो, दुनिया तो हमेशा कम लगाएगी।',
+      'जो बीत गया वो सीख है, जो आएगा वो मौका है।',
+      'मन शांत हो तो छोटी खुशियाँ भी बड़ी लगती हैं।',
+      'सच्चाई धीरे चलती है, पर पहुँचती ज़रूर है।',
+      'दूसरों की खुशी में खुश होना ही असली बड़प्पन है।',
+      'हर इंसान की लड़ाई अलग है, किसी को कम मत आँको।',
+      'शब्द तीर जैसे हैं, सोचकर चलाओ।',
+      'जो अपने आज को सुधार ले, उसका कल अपने आप सुधर जाता है।',
+      'मुस्कान सबसे सस्ता और सबसे कीमती तोहफ़ा है।',
+      'अकेलापन सज़ा नहीं, खुद से मिलने का मौका है।',
+      'जितना ज़्यादा जानोगे, उतना कम बोलोगे।',
+      'किस्मत उन्हीं का साथ देती है जो मेहनत का साथ नहीं छोड़ते।',
+      'दिल साफ रखो, रास्ते अपने आप साफ होते जाएँगे।',
+      'ज़िंदगी छोटी है, उसे शिकायतों में मत गँवाओ।',
+    ],
+  },
+];
+const BOT_ALL_DEFS = [...BOT_DEFS, ...BOT_EXTRA_DEFS];
+const BOT_CATEGORIES = [
+  { id: 'comedy', label: 'Comedy 😂' }, { id: 'love', label: 'Love ❤️' },
+  { id: 'shayari', label: 'Shayari ✍️' }, { id: 'facts', label: 'Facts 🧠' },
+  { id: 'motivation', label: 'Motivation 🔥' }, { id: 'study', label: 'Study 📚' },
+  { id: 'tech', label: 'Tech 📱' }, { id: 'sports', label: 'Sports 🏏' },
+  { id: 'food', label: 'Food 🍲' }, { id: 'travel', label: 'Travel 🧳' },
+  { id: 'quotes', label: 'Quotes 💭' },
+];
+const BOT_PERSONAS = [
+  { id: 'friendly', label: 'Dost jaisa (friendly)', intro: '' },
+  { id: 'funny', label: 'Mazedaar (funny)', intro: '😄 ' },
+  { id: 'poetic', label: 'Shayarana (poetic)', intro: '✨ ' },
+  { id: 'teacher', label: 'Teacher jaisa', intro: '📌 ' },
+  { id: 'energetic', label: 'Josh bhara (energetic)', intro: '🔥 ' },
+  { id: 'calm', label: 'Shant (calm)', intro: '🌿 ' },
+];
+const BOT_CONTENT_TYPES = [
+  { id: 'text', label: 'Text post' }, { id: 'image', label: 'Image post (AI card)' },
+  { id: 'video', label: 'Video post' }, { id: 'reel', label: 'Reel' },
+  { id: 'status', label: 'Status' },
+];
+const BOT_NAME_POOLS = {
+  comedy: ['Hasi Bot', 'Comedy Dost', 'Hasna Mana Hai', 'Joke Junction', 'Hasi Ka Pitara'],
+  love: ['Pyar Bot', 'Dil Ki Baat', 'Mohabbat Bot', 'Love Dost', 'Dil Se Bot'],
+  shayari: ['Shayari Dost', 'Dil Ki Shayari', 'Alfaaz Bot', 'Shayar Bot', 'Mehfil Bot'],
+  facts: ['Gyaan Bot', 'Facts Dost', 'Jaankari Bot', 'Dimag Kholo', 'Sach Bot'],
+  motivation: ['Josh Bot', 'Hausla Bot', 'Udaan Bot', 'Jeet Bot', 'Aag Bot'],
+  study: ['Padhai Bot', 'Study Dost', 'Exam Bot', 'Topper Bot', 'Class Bot'],
+  tech: ['Tech Dost', 'Mobile Gyaan', 'Internet Bot', 'Gadget Bot', 'Digital Bot'],
+  sports: ['Khel Bot', 'Cricket Dost', 'Maidan Bot', 'Champion Bot', 'Sehat Bot'],
+  food: ['Swad Bot', 'Khana Dost', 'Rasoi Bot', 'Chatori Bot', 'Thali Bot'],
+  travel: ['Safar Bot', 'Ghumakkad Bot', 'Yatra Dost', 'Musafir Bot', 'Raahi Bot'],
+  quotes: ['Soch Bot', 'Gehri Baat', 'Zindagi Bot', 'Sukoon Bot', 'Sachchi Baat'],
+};
+// Har category ke apne gradient template (ffmpeg/SVG dono me yahi rang).
+const BOT_TEMPLATES = {
+  comedy: [['#f59e0b', '#ef4444', '#db2777', '#7c3aed'], ['#f97316', '#facc15', '#22c55e', '#0ea5e9']],
+  love: [['#db2777', '#e11d48', '#7c3aed', '#312e81'], ['#f43f5e', '#fb7185', '#f59e0b', '#db2777']],
+  shayari: [['#312e81', '#6d28d9', '#db2777', '#f59e0b'], ['#111827', '#4c1d95', '#9d174d', '#b45309']],
+  facts: [['#0ea5e9', '#2563eb', '#7c3aed', '#db2777'], ['#0891b2', '#0f766e', '#65a30d', '#f59e0b']],
+  motivation: [['#7f1d1d', '#dc2626', '#f59e0b', '#facc15'], ['#111827', '#b91c1c', '#ea580c', '#facc15']],
+  study: [['#1d4ed8', '#0ea5e9', '#14b8a6', '#a3e635'], ['#312e81', '#2563eb', '#06b6d4', '#34d399']],
+  tech: [['#020617', '#1e3a8a', '#0891b2', '#22d3ee'], ['#111827', '#6d28d9', '#2563eb', '#06b6d4']],
+  sports: [['#14532d', '#16a34a', '#84cc16', '#facc15'], ['#052e16', '#15803d', '#0ea5e9', '#f59e0b']],
+  food: [['#7c2d12', '#ea580c', '#f59e0b', '#facc15'], ['#831843', '#db2777', '#f97316', '#fde68a']],
+  travel: [['#0c4a6e', '#0284c7', '#2dd4bf', '#fde68a'], ['#1e3a8a', '#7c3aed', '#db2777', '#fb923c']],
+  quotes: [['#111827', '#374151', '#92400e', '#f59e0b'], ['#1c1917', '#44403c', '#b45309', '#fde68a']],
+  custom: [['#1d4ed8', '#7c3aed', '#db2777', '#f59e0b']],
+};
+function botPersonaOf(bot) {
+  const state = ensureBotState(bot.id);
+  return BOT_PERSONAS.find((p) => p.id === state.persona) || BOT_PERSONAS[0];
+}
+function botContentTypesOf(bot) {
+  const state = ensureBotState(bot.id);
+  const list = String(state.content_types || 'text,status').split(',')
+    .map((x) => x.trim()).filter((x) => BOT_CONTENT_TYPES.some((t) => t.id === x));
+  return list.length ? list : ['text'];
+}
+function parseBotContentTypes(input) {
+  const raw = Array.isArray(input) ? input : String(input || '').split(',');
+  const list = [...new Set(raw.map((x) => String(x).trim().toLowerCase())
+    .filter((x) => BOT_CONTENT_TYPES.some((t) => t.id === x)))];
+  return list;
+}
 function botDefByCategory(category) {
-  return BOT_DEFS.find((d) => d.category === category) || null;
+  return BOT_ALL_DEFS.find((d) => d.category === category) || null;
 }
 function botContentItems(bot) {
   const custom = db.prepare(
@@ -4580,7 +4853,7 @@ function ensureBotState(userId, frequency = 'normal') {
   ).run(userId, frequency, t + (botNextDelayMs(frequency) || 0), t, t);
   return db.prepare('SELECT * FROM bot_state WHERE user_id = ?').get(userId);
 }
-function createBotUser({ username, name, category, about, effectFrame, effectName, effectBg }) {
+function createBotUser({ username, name, category, about, effectFrame, effectName, effectBg, persona, contentTypes, frequency, nextPostAt }) {
   const email = `${username}@bots.opentalk.invalid`;
   const t = now();
   const info = db.prepare(
@@ -4592,19 +4865,295 @@ function createBotUser({ username, name, category, about, effectFrame, effectNam
     effectFrame || 'none', effectName || 'none', effectBg || 'none',
     JSON.stringify([effectFrame, effectName, effectBg].filter((x) => x && x !== 'none')), t);
   const bot = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(info.lastInsertRowid));
-  ensureBotState(bot.id);
+  ensureBotState(bot.id, frequency || 'normal');
+  const types = parseBotContentTypes(contentTypes);
+  db.prepare('UPDATE bot_state SET persona = ?, content_types = ?, next_post_at = ? WHERE user_id = ?')
+    .run(BOT_PERSONAS.some((x) => x.id === persona) ? persona : 'friendly',
+      types.length ? types.join(',') : 'text,status',
+      nextPostAt || null, bot.id);
+  if (!nextPostAt) {
+    const delay = botNextDelayMs(frequency || 'normal');
+    db.prepare('UPDATE bot_state SET next_post_at = ? WHERE user_id = ?')
+      .run(delay ? now() + delay : null, bot.id);
+  }
   return bot;
 }
-// Ek bot content publish karo. kind: 'post' | 'status' (na do to pattern se).
-// Duplicate rotation: bot_content_log me cycle ke saath record rehta hai.
-function publishBotContent(bot, options = {}) {
+// ------------------------------------------------ AI Bot Factory: media generation
+// Bot khud original image/video banata hai (gradient art + Hindi text).
+// Dusri website se kuch download nahi hota. ffmpeg ho to PNG/MP4, na ho to
+// image ke liye SVG fallback aur video ke liye image post fallback (honest note).
+function findFfmpeg() {
+  const candidates = [process.env.FFMPEG_PATH, 'ffmpeg',
+    '/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'].filter(Boolean);
+  for (const c of candidates) {
+    if (c.includes('/')) { if (fs.existsSync(c)) return c; continue; }
+    for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
+      if (dir && fs.existsSync(path.join(dir, c))) return path.join(dir, c);
+    }
+  }
+  return null;
+}
+const FFMPEG_BIN = findFfmpeg();
+function findBotFont() {
+  const candidates = [
+    process.env.BOT_FONT_PATH,
+    '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+    '/usr/share/fonts/NotoSansDevanagari-Bold.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+  ].filter(Boolean);
+  return candidates.find((f) => fs.existsSync(f)) || null;
+}
+const BOT_FONT = findBotFont();
+function runFfmpeg(args, timeoutMs = 120000) {
+  return new Promise((resolve, reject) => {
+    if (!FFMPEG_BIN) {
+      const err = new Error('Server par ffmpeg nahi hai');
+      err.code = 'FFMPEG_MISSING';
+      reject(err);
+      return;
+    }
+    execFile(FFMPEG_BIN, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          err.message = `ffmpeg fail: ${String(stderr || err.message).slice(-400)}`;
+          reject(err);
+        } else resolve(stdout);
+      });
+  });
+}
+function botTemplateColors(bot, seed = 0) {
+  const list = BOT_TEMPLATES[bot.bot_category] || BOT_TEMPLATES.custom;
+  return list[Math.abs(bot.id + seed) % list.length];
+}
+function wrapBotText(body, maxChars) {
+  const words = String(body || '').replace(/\s+/g, ' ').trim().split(' ');
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    if (line && (line + ' ' + word).length > maxChars) { lines.push(line); line = word; }
+    else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 8);
+}
+function escapeXml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function botSvgCard(bot, body, width, height, seed = 0) {
+  const colors = botTemplateColors(bot, seed);
+  const fontSize = width >= 1000 ? 58 : 46;
+  const lines = wrapBotText(body, width >= 1000 ? 24 : 20);
+  const lineHeight = Math.round(fontSize * 1.45);
+  const startY = Math.round(height / 2 - ((lines.length - 1) * lineHeight) / 2);
+  const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'OpenTalk';
+  const tspans = lines.map((l, i) =>
+    `<tspan x="${width / 2}" y="${startY + i * lineHeight}">${escapeXml(l)}</tspan>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="${colors[0]}"/><stop offset="0.38" stop-color="${colors[1]}"/>
+<stop offset="0.72" stop-color="${colors[2]}"/><stop offset="1" stop-color="${colors[3]}"/>
+</linearGradient></defs>
+<rect width="${width}" height="${height}" fill="url(#g)"/>
+<circle cx="${width * 0.88}" cy="${height * 0.1}" r="${width * 0.24}" fill="#ffffff" opacity="0.14"/>
+<circle cx="${width * 0.08}" cy="${height * 0.92}" r="${width * 0.3}" fill="#000000" opacity="0.16"/>
+<text x="${width / 2}" y="92" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="bold" fill="#ffffff" opacity="0.92">${escapeXml(cat)}</text>
+<text text-anchor="middle" font-family="sans-serif" font-size="${fontSize}" font-weight="bold" fill="#ffffff" style="text-shadow:2px 2px 6px rgba(0,0,0,.45)">${tspans}</text>
+<text x="${width / 2}" y="${height - 64}" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#ffffff" opacity="0.9">@${escapeXml(bot.username)} · OpenTalk</text>
+</svg>`;
+}
+async function generateBotImage(bot, body, width, height, dir, seed = 0) {
+  const base = crypto.randomBytes(16).toString('hex');
+  if (FFMPEG_BIN && BOT_FONT) {
+    const colors = botTemplateColors(bot, seed)
+      .map((c, i) => `c${i}=0x${c.slice(1)}`).join(':');
+    const fontSize = width >= 1000 ? 58 : 46;
+    const lines = wrapBotText(body, width >= 1000 ? 24 : 20);
+    const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'OpenTalk';
+    const tmpDir = fs.mkdtempSync(path.join(dir, '.gen-'));
+    try {
+      const textFile = path.join(tmpDir, 'text.txt');
+      const catFile = path.join(tmpDir, 'cat.txt');
+      const footFile = path.join(tmpDir, 'foot.txt');
+      fs.writeFileSync(textFile, lines.join('\n'));
+      fs.writeFileSync(catFile, cat);
+      fs.writeFileSync(footFile, `@${bot.username} · OpenTalk`);
+      const out = path.join(dir, `${base}.png`);
+      const vf = [
+        `drawbox=x=48:y=${Math.round(height / 2 - (lines.length * fontSize * 0.95))}:w=${width - 96}:h=${Math.round(lines.length * fontSize * 1.9)}:color=black@0.22:t=fill`,
+        `drawtext=fontfile=${BOT_FONT}:textfile=${catFile}:fontsize=34:fontcolor=white@0.92:x=(w-text_w)/2:y=64:shadowcolor=black@0.4:shadowx=2:shadowy=2`,
+        `drawtext=fontfile=${BOT_FONT}:textfile=${textFile}:fontsize=${fontSize}:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=16:shadowcolor=black@0.5:shadowx=3:shadowy=3`,
+        `drawtext=fontfile=${BOT_FONT}:textfile=${footFile}:fontsize=32:fontcolor=white@0.9:x=(w-text_w)/2:y=h-96:shadowcolor=black@0.4:shadowx=2:shadowy=2`,
+      ].join(',');
+      await runFfmpeg(['-y', '-v', 'error', '-f', 'lavfi',
+        '-i', `gradients=s=${width}x${height}:${colors}:nb_colors=4:speed=0.01`,
+        '-frames:v', '1', '-vf', vf, out], 60000);
+      const size = fs.statSync(out).size;
+      if (size > 1000) return { fileName: `${base}.png`, mime: 'image/png', size };
+      try { fs.unlinkSync(out); } catch { /* ignore */ }
+    } catch { /* SVG fallback neeche */ } finally {
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+    }
+  }
+  const svg = botSvgCard(bot, body, width, height, seed);
+  fs.writeFileSync(path.join(dir, `${base}.svg`), svg);
+  return { fileName: `${base}.svg`, mime: 'image/svg+xml', size: Buffer.byteLength(svg) };
+}
+async function generateBotVideo(bot, body, dir, seed = 0) {
+  if (!FFMPEG_BIN || !BOT_FONT) {
+    const err = new Error('Server par ffmpeg/font nahi hai, video nahi ban sakta');
+    err.code = 'FFMPEG_MISSING';
+    throw err;
+  }
+  const base = crypto.randomBytes(16).toString('hex');
+  const colors = botTemplateColors(bot, seed)
+    .map((c, i) => `c${i}=0x${c.slice(1)}`).join(':');
+  const lines = wrapBotText(body, 20);
+  const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'OpenTalk';
+  const tmpDir = fs.mkdtempSync(path.join(dir, '.gen-'));
+  try {
+    const textFile = path.join(tmpDir, 'text.txt');
+    const catFile = path.join(tmpDir, 'cat.txt');
+    const footFile = path.join(tmpDir, 'foot.txt');
+    fs.writeFileSync(textFile, lines.join('\n'));
+    fs.writeFileSync(catFile, cat);
+    fs.writeFileSync(footFile, `@${bot.username} · OpenTalk`);
+    const out = path.join(dir, `${base}.mp4`);
+    const alpha = "if(lt(t,0.7),t/0.7,if(gt(t,6.1),(7-t)/0.9,1))";
+    const vf = [
+      'scale=720:1280:flags=bilinear',
+      `drawbox=x=36:y=${Math.round(640 - lines.length * 44)}:w=648:h=${Math.round(lines.length * 88)}:color=black@0.22:t=fill`,
+      `drawtext=fontfile=${BOT_FONT}:textfile=${catFile}:fontsize=34:fontcolor=white@0.92:x=(w-text_w)/2:y=110:shadowcolor=black@0.4:shadowx=2:shadowy=2`,
+      `drawtext=fontfile=${BOT_FONT}:textfile=${textFile}:fontsize=46:fontcolor=white:x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=14:shadowcolor=black@0.5:shadowx=2:shadowy=2:alpha='${alpha}'`,
+      `drawtext=fontfile=${BOT_FONT}:textfile=${footFile}:fontsize=30:fontcolor=white@0.9:x=(w-text_w)/2:y=h-150:shadowcolor=black@0.4:shadowx=2:shadowy=2`,
+      'fade=t=in:st=0:d=0.5', 'fade=t=out:st=6.4:d=0.6', 'format=yuv420p',
+    ].join(',');
+    await runFfmpeg(['-y', '-v', 'error',
+      '-f', 'lavfi', '-i', `gradients=s=360x640:${colors}:nb_colors=4:speed=0.02:d=7:r=24`,
+      '-f', 'lavfi', '-i', 'anullsrc=cl=stereo:r=44100',
+      '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '24',
+      '-c:a', 'aac', '-shortest', '-movflags', '+faststart', out], 180000);
+    const size = fs.statSync(out).size;
+    if (size < 5000) throw new Error('Video bahut chhota bana, generation fail');
+    return { fileName: `${base}.mp4`, mime: 'video/mp4', size, duration: 7 };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+// Generation queue: ek samay par ek hi video/image banta hai, server par bojh
+// limit me rehta hai. Jobs DB me rehte hain, restart par queued jobs dobara chalte hain.
+let botJobChain = Promise.resolve();
+function enqueueBotJob(jobId) {
+  botJobChain = botJobChain
+    .then(() => processBotGenerationJob(jobId))
+    .catch((e) => console.error('bot generation job fail', jobId, e));
+  return botJobChain;
+}
+async function processBotGenerationJob(jobId) {
+  const job = db.prepare('SELECT * FROM bot_generation_jobs WHERE id = ?').get(jobId);
+  if (!job || job.status === 'done' || job.status === 'running') return;
+  const bot = db.prepare('SELECT * FROM users WHERE id = ? AND is_bot = 1').get(job.user_id);
+  if (!bot || bot.suspended) {
+    db.prepare("UPDATE bot_generation_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?")
+      .run('Bot nahi mila ya suspend hai', now(), jobId);
+    return;
+  }
+  db.prepare("UPDATE bot_generation_jobs SET status = 'running', started_at = ? WHERE id = ?")
+    .run(now(), jobId);
+  const def = botDefByCategory(bot.bot_category);
+  const persona = botPersonaOf(bot);
+  const caption = `${persona.intro}${job.body}${def ? `\n\n${def.tags}` : ''}`.slice(0, 2200);
+  const t = now();
+  try {
+    let postId = null; let statusId = null; let reelId = null; let note = null;
+    if (job.kind === 'image') {
+      const media = await generateBotImage(bot, job.body, 1080, 1080, POSTS_MEDIA_DIR, job.id);
+      const info = db.prepare(
+        `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, card_style, created_at)
+         VALUES (?, 'image', ?, ?, ?, ?, ?, ?)`
+      ).run(bot.id, caption, media.mime, media.fileName, media.size,
+        BOT_CARD_STYLES[(bot.id + job.id) % BOT_CARD_STYLES.length], t);
+      postId = Number(info.lastInsertRowid);
+    } else if (job.kind === 'status-image') {
+      const media = await generateBotImage(bot, job.body, 1080, 1920, STATUS_MEDIA_DIR, job.id);
+      const info = db.prepare(
+        `INSERT INTO statuses (user_id, body, type, media_mime, media_path, media_size, audience, card_style, created_at, expires_at)
+         VALUES (?, ?, 'image', ?, ?, ?, 'public', ?, ?, ?)`
+      ).run(bot.id, job.body.slice(0, 280), media.mime, media.fileName, media.size,
+        BOT_CARD_STYLES[(bot.id + job.id) % BOT_CARD_STYLES.length], t, t + 24 * 3600 * 1000);
+      statusId = Number(info.lastInsertRowid);
+    } else {
+      // video post ya reel — ffmpeg na ho to image post fallback, note ke saath.
+      try {
+        const dir = job.kind === 'reel' ? REELS_MEDIA_DIR : POSTS_MEDIA_DIR;
+        const media = await generateBotVideo(bot, job.body, dir, job.id);
+        if (job.kind === 'reel') {
+          const info = db.prepare(
+            `INSERT INTO reels (user_id, caption, media_mime, media_path, media_size, duration_seconds, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`
+          ).run(bot.id, caption, media.mime, media.fileName, media.size, media.duration, t);
+          reelId = Number(info.lastInsertRowid);
+        } else {
+          const info = db.prepare(
+            `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, duration_seconds, card_style, created_at)
+             VALUES (?, 'video', ?, ?, ?, ?, ?, ?, ?)`
+          ).run(bot.id, caption, media.mime, media.fileName, media.size, media.duration,
+            BOT_CARD_STYLES[(bot.id + job.id) % BOT_CARD_STYLES.length], t);
+          postId = Number(info.lastInsertRowid);
+        }
+      } catch (e) {
+        if (e.code !== 'FFMPEG_MISSING') throw e;
+        note = 'ffmpeg nahi mila, isliye video ki jagah image post lagayi gayi';
+        const media = await generateBotImage(bot, job.body, 1080, 1350, POSTS_MEDIA_DIR, job.id);
+        const info = db.prepare(
+          `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, card_style, created_at)
+           VALUES (?, 'image', ?, ?, ?, ?, ?, ?)`
+        ).run(bot.id, caption, media.mime, media.fileName, media.size,
+          BOT_CARD_STYLES[(bot.id + job.id) % BOT_CARD_STYLES.length], t);
+        postId = Number(info.lastInsertRowid);
+      }
+    }
+    if (job.log_id) {
+      db.prepare('UPDATE bot_content_log SET post_id = ?, status_id = ?, reel_id = ? WHERE id = ?')
+        .run(postId, statusId, reelId, job.log_id);
+    }
+    db.prepare(
+      `UPDATE bot_generation_jobs SET status = 'done', post_id = ?, status_id = ?,
+         reel_id = ?, error = ?, finished_at = ? WHERE id = ?`
+    ).run(postId, statusId, reelId, note, now(), jobId);
+    if (postId) {
+      for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
+        emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
+      }
+    }
+    if (reelId) {
+      for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
+        emitToUser(f.follower_id, 'reel:new', { reelId, username: bot.username });
+      }
+    }
+  } catch (e) {
+    db.prepare("UPDATE bot_generation_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?")
+      .run(String(e.message || e).slice(0, 400), now(), jobId);
+  }
+}
+function resumeBotJobs() {
+  // Restart ke baad: aadhe bane (running) jobs dobara line me, queued bhi chalein.
+  db.prepare("UPDATE bot_generation_jobs SET status = 'queued' WHERE status = 'running'").run();
+  const queued = db.prepare(
+    "SELECT id FROM bot_generation_jobs WHERE status = 'queued' ORDER BY id ASC LIMIT 50").all();
+  for (const j of queued) enqueueBotJob(j.id);
+}
+// Ek bot content chuno aur reserve karo (duplicate rotation ke saath).
+// Log pehle ban jata hai taaki generation queue me bhi wahi line dobara na aaye.
+function prepareBotContent(bot, options, logKind, mediaType) {
   const state = ensureBotState(bot.id);
   const items = botContentItems(bot);
   if (!items.length) return { ok: false, error: 'Bot ke paas content nahi hai. Pehle content lines jodo.' };
   let index = state.content_index || 0;
   let cycle = state.cycle || 1;
   if (index >= items.length) { index = 0; cycle += 1; }
-  // Is cycle me jo chhap chuka hai use chhod kar agla dhundho.
   let chosen = null;
   for (let step = 0; step < items.length; step++) {
     const candidate = items[(index + step) % items.length];
@@ -4618,14 +5167,81 @@ function publishBotContent(bot, options = {}) {
     chosen = { ...items[0], at: 0 };
   }
   const total = state.total_posts || 0;
-  const kind = options.kind || (total % 3 === 2 ? 'status' : 'post');
   const cardStyle = BOT_CARD_STYLES[(bot.id + total) % BOT_CARD_STYLES.length];
-  const def = botDefByCategory(bot.bot_category);
   const t = options.at || now();
+  const logInfo = db.prepare(
+    `INSERT OR IGNORE INTO bot_content_log
+       (user_id, content_key, cycle, kind, media_type, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(bot.id, chosen.key, cycle, logKind, mediaType, t);
+  const nextIndex = chosen.at + 1;
+  const delay = botNextDelayMs(state.frequency);
+  // Agli post ka samay random rakho taaki saare bot ek saath na marein (stagger).
+  const jitter = delay ? Math.round((Math.random() - 0.5) * 0.4 * delay) : 0;
+  db.prepare(
+    `UPDATE bot_state SET content_index = ?, cycle = ?, total_posts = total_posts + 1,
+       last_post_at = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?`
+  ).run(nextIndex >= items.length ? 0 : nextIndex,
+    nextIndex >= items.length ? cycle + 1 : cycle,
+    t, delay ? t + delay + jitter : null, now(), bot.id);
+  return {
+    ok: true, chosen, cardStyle, t, total,
+    logId: Number(logInfo.lastInsertRowid) || null,
+  };
+}
+// Bot content publish karo. kind: 'post'|'text'|'status'|'image'|'video'|'reel'
+// Na do to bot ke contentTypes ke hisaab se rotation chalega.
+// Image/video/reel generation queue me jata hai (ek samay par ek).
+function publishBotContent(bot, options = {}) {
+  const state = ensureBotState(bot.id);
+  const total = state.total_posts || 0;
+  let kind = options.kind;
+  if (kind === 'post') kind = 'text';
+  if (!kind) {
+    const types = botContentTypesOf(bot);
+    if (types.length === 2 && types.includes('text') && types.includes('status')) {
+      kind = total % 3 === 2 ? 'status' : 'text';
+    } else {
+      kind = types[total % types.length];
+    }
+  }
+  if (!['text', 'status', 'image', 'video', 'reel'].includes(kind)) kind = 'text';
+  const isMedia = ['image', 'video', 'reel'].includes(kind);
+  const prep = prepareBotContent(bot, options, kind === 'status' ? 'status' : 'post', kind);
+  if (!prep.ok) return prep;
+  const { chosen, cardStyle, t } = prep;
+  const def = botDefByCategory(bot.bot_category);
+  const persona = botPersonaOf(bot);
+  if (isMedia) {
+    // Queue full ho to spam/bojh roko: 30 se zyada pending job par text post.
+    const pending = db.prepare(
+      "SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE status IN ('queued','running')").get().c;
+    if (pending < 30) {
+      const jobInfo = db.prepare(
+        `INSERT INTO bot_generation_jobs (user_id, kind, body, log_id, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(bot.id, kind, chosen.body, prep.logId, now());
+      const jobId = Number(jobInfo.lastInsertRowid);
+      enqueueBotJob(jobId);
+      return { ok: true, kind, queued: true, jobId, body: chosen.body };
+    }
+    kind = 'text';
+  }
   let postId = null;
   let statusId = null;
   if (kind === 'status') {
-    const body = chosen.body.slice(0, 280);
+    // Status bhi kabhi-kabhi image wala lage agar bot ke types me image hai.
+    const wantImage = !options.kind && botContentTypesOf(bot).includes('image') && total % 2 === 1;
+    if (wantImage) {
+      const jobInfo = db.prepare(
+        `INSERT INTO bot_generation_jobs (user_id, kind, body, log_id, created_at)
+         VALUES (?, 'status-image', ?, ?, ?)`
+      ).run(bot.id, chosen.body, prep.logId, now());
+      const jobId = Number(jobInfo.lastInsertRowid);
+      enqueueBotJob(jobId);
+      return { ok: true, kind: 'status', queued: true, jobId, body: chosen.body };
+    }
+    const body = `${persona.intro}${chosen.body}`.slice(0, 280);
     const info = db.prepare(
       `INSERT INTO statuses (user_id, body, type, audience, card_style, created_at, expires_at)
        VALUES (?, ?, 'text', 'public', ?, ?, ?)`
@@ -4633,7 +5249,7 @@ function publishBotContent(bot, options = {}) {
     statusId = Number(info.lastInsertRowid);
   } else {
     const caption = def && !chosen.key.startsWith('custom:')
-      ? `${chosen.body}\n\n${def.tags}` : chosen.body;
+      ? `${persona.intro}${chosen.body}\n\n${def.tags}` : `${persona.intro}${chosen.body}`;
     const info = db.prepare(
       "INSERT INTO posts (user_id, type, caption, card_style, created_at) VALUES (?, 'text', ?, ?, ?)"
     ).run(bot.id, caption.slice(0, 2200), cardStyle, t);
@@ -4642,24 +5258,17 @@ function publishBotContent(bot, options = {}) {
       emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
     }
   }
-  db.prepare(
-    `INSERT OR IGNORE INTO bot_content_log
-       (user_id, content_key, cycle, kind, post_id, status_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(bot.id, chosen.key, cycle, kind, postId, statusId, t);
-  const nextIndex = chosen.at + 1;
-  const delay = botNextDelayMs(state.frequency);
-  db.prepare(
-    `UPDATE bot_state SET content_index = ?, cycle = ?, total_posts = total_posts + 1,
-       last_post_at = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?`
-  ).run(nextIndex >= items.length ? 0 : nextIndex,
-    nextIndex >= items.length ? cycle + 1 : cycle,
-    t, delay ? t + delay : null, now(), bot.id);
-  return { ok: true, kind, postId, statusId, body: chosen.body };
+  if (prep.logId) {
+    db.prepare('UPDATE bot_content_log SET post_id = ?, status_id = ? WHERE id = ?')
+      .run(postId, statusId, prep.logId);
+  }
+  return {
+    ok: true, kind: kind === 'text' ? 'post' : kind,
+    postId, statusId, body: chosen.body,
+  };
 }
 function seedBots() {
   if (getSetting('bots_seeded_v1') === '1') {
-    // State gayab ho to dobara banao (bot delete hua ho to nahi banega).
     for (const bot of db.prepare('SELECT * FROM users WHERE is_bot = 1').all()) {
       ensureBotState(bot.id);
     }
@@ -4668,32 +5277,70 @@ function seedBots() {
   const t = now();
   BOT_DEFS.forEach((def, botIndex) => {
     const existing = db.prepare('SELECT * FROM users WHERE username = ?').get(def.username);
-    if (existing && !existing.is_bot) return; // username kisi asal user ka hai, chhedo mat
+    if (existing && !existing.is_bot) return;
     const bot = existing || createBotUser(def);
     ensureBotState(bot.id);
     const already = db.prepare('SELECT COUNT(*) AS c FROM posts WHERE user_id = ?').get(bot.id).c;
     if (!already) {
-      // Pehle din feed bhara lage: 3 post (pichhle ghanton me bikhre hue) + 1 status.
       for (let i = 0; i < 3; i++) {
         publishBotContent(bot, { kind: 'post', at: t - (2 - i) * 3 * 3600 * 1000 - botIndex * 37 * 60 * 1000 });
       }
       publishBotContent(bot, { kind: 'status', at: t - botIndex * 11 * 60 * 1000 });
     }
+    // Seed ke baad har bot alag samay par post kare (stagger).
+    db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
+      .run(t + (botIndex + 1) * 47 * 60 * 1000 + Math.round(Math.random() * 20 * 60 * 1000), t, bot.id);
   });
   setSetting('bots_seeded_v1', '1');
+}
+// ---------------------------------------------------------- traffic mode + scheduler
+// Owner ek saath sab bot ki raftaar tay karta hai. Har bot alag-alag samay par
+// post karta hai (stagger + random jitter), feed hamesha taaza lagti hai,
+// spam jaisa nahi lagta.
+const BOT_TRAFFIC_MODES = {
+  slow: { frequency: 'slow', windowMs: 12 * 3600 * 1000, perTick: 2, label: 'Dheere' },
+  normal: { frequency: 'normal', windowMs: 5 * 3600 * 1000, perTick: 3, label: 'Normal' },
+  fast: { frequency: 'fast', windowMs: 90 * 60 * 1000, perTick: 5, label: 'Tez' },
+};
+function botTrafficMode() {
+  const mode = getSetting('bot_traffic_mode');
+  return BOT_TRAFFIC_MODES[mode] ? mode : 'normal';
+}
+function staggerBotNextPosts(mode, onlyEnabled = true) {
+  const cfg = BOT_TRAFFIC_MODES[mode] || BOT_TRAFFIC_MODES.normal;
+  const bots = db.prepare(
+    `SELECT u.id FROM users u JOIN bot_state bs ON bs.user_id = u.id
+     WHERE u.is_bot = 1 AND u.suspended = 0 ${onlyEnabled ? 'AND bs.enabled = 1' : ''}
+     ORDER BY u.id ASC`).all();
+  const t = now();
+  bots.forEach((bot, i) => {
+    const slot = bots.length ? (i + Math.random()) / bots.length : 0;
+    const next = t + Math.max(60 * 1000, Math.round(slot * cfg.windowMs));
+    db.prepare(
+      'UPDATE bot_state SET frequency = ?, next_post_at = ?, updated_at = ? WHERE user_id = ?'
+    ).run(cfg.frequency, next, t, bot.id);
+  });
+  return bots.length;
 }
 let botSchedulerTimer = null;
 function runBotScheduler() {
   try {
+    const cfg = BOT_TRAFFIC_MODES[botTrafficMode()];
     const due = db.prepare(
       `SELECT u.* FROM bot_state bs JOIN users u ON u.id = bs.user_id
        WHERE bs.enabled = 1 AND bs.frequency != 'off' AND u.suspended = 0
-         AND bs.next_post_at IS NOT NULL AND bs.next_post_at <= ?`
+         AND bs.next_post_at IS NOT NULL AND bs.next_post_at <= ?
+       ORDER BY bs.next_post_at ASC`
     ).all(now());
-    for (const bot of due) {
+    // Ek minute me seemit bot hi post karein, baaki thoda aage khisak jayein.
+    const batch = due.slice(0, cfg.perTick);
+    for (const bot of due.slice(cfg.perTick)) {
+      db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
+        .run(now() + (3 + Math.random() * 12) * 60 * 1000, now(), bot.id);
+    }
+    for (const bot of batch) {
       const result = publishBotContent(bot);
       if (!result.ok) {
-        // Content na ho to baar-baar try mat karo; agla samay aage badha do.
         const state = ensureBotState(bot.id);
         const delay = botNextDelayMs(state.frequency) || 6 * 3600 * 1000;
         db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
@@ -4704,7 +5351,24 @@ function runBotScheduler() {
 }
 function startBotScheduler() {
   if (botSchedulerTimer || NODE_ENV === 'test' || process.env.BOTS_SCHEDULER === 'off') return;
-  // Server band rehne ke baad jo due hai, uski ek post turant (catch-up ek hi).
+  resumeBotJobs();
+  // Restart ke baad: jo bot due hain unhe ek saath mat maro — pehle kuch abhi,
+  // baaki agle kuch ghanton me bikhre hue (catch-up stagger).
+  try {
+    const cfg = BOT_TRAFFIC_MODES[botTrafficMode()];
+    const due = db.prepare(
+      `SELECT u.id FROM bot_state bs JOIN users u ON u.id = bs.user_id
+       WHERE bs.enabled = 1 AND bs.frequency != 'off' AND u.suspended = 0
+         AND bs.next_post_at IS NOT NULL AND bs.next_post_at <= ?
+       ORDER BY bs.next_post_at ASC`).all(now());
+    due.slice(cfg.perTick).forEach((bot, i) => {
+      const spread = Math.min(cfg.windowMs / 2, 3 * 3600 * 1000);
+      const next = now() + Math.round(((i + Math.random()) / Math.max(1, due.length)) * spread)
+        + 5 * 60 * 1000;
+      db.prepare('UPDATE bot_state SET next_post_at = ?, updated_at = ? WHERE user_id = ?')
+        .run(next, now(), bot.id);
+    });
+  } catch (e) { console.error('bot catch-up stagger fail', e); }
   runBotScheduler();
   botSchedulerTimer = setInterval(runBotScheduler, 60 * 1000);
   if (botSchedulerTimer.unref) botSchedulerTimer.unref();
@@ -4727,6 +5391,18 @@ function botAdminView(bot) {
       'SELECT COUNT(*) AS c FROM statuses WHERE user_id = ? AND expires_at > ?').get(bot.id, now()).c,
     followersCount: db.prepare(
       'SELECT COUNT(*) AS c FROM follows WHERE following_id = ?').get(bot.id).c,
+    persona: state.persona || 'friendly',
+    contentTypes: botContentTypesOf(bot),
+    mediaCounts: {
+      image: db.prepare("SELECT COUNT(*) AS c FROM posts WHERE user_id = ? AND type = 'image'").get(bot.id).c,
+      video: db.prepare("SELECT COUNT(*) AS c FROM posts WHERE user_id = ? AND type = 'video'").get(bot.id).c,
+      reel: db.prepare('SELECT COUNT(*) AS c FROM reels WHERE user_id = ?').get(bot.id).c,
+    },
+    jobs: {
+      queued: db.prepare("SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND status IN ('queued','running')").get(bot.id).c,
+      done: db.prepare("SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND status = 'done'").get(bot.id).c,
+      failed: db.prepare("SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE user_id = ? AND status = 'failed'").get(bot.id).c,
+    },
     contentCount: customCount || (def ? def.lines.length : 0),
     customContentCount: customCount,
     contentSource: customCount ? 'custom' : (def ? 'library' : 'none'),
@@ -4741,6 +5417,129 @@ function getBotOr404(req, res) {
   }
   return bot;
 }
+// ---------------------------------------------------------- AI Bot Factory
+// Owner ek tap me jitne chahe bot bana sakta hai (ek baar me 20 tak), har bot
+// alag category/persona/content-type wala. Bot khud original image/video/reel
+// generate karke upload karta hai — kahin se kuch download nahi hota.
+function botJobView(job) {
+  const mediaUrl = job.reel_id ? `/api/reels/${job.reel_id}/media`
+    : job.post_id ? `/api/posts/${job.post_id}/media`
+      : job.status_id ? `/api/statuses/${job.status_id}/media` : null;
+  return {
+    id: job.id, botId: job.user_id, botUsername: job.username, botName: job.name,
+    kind: job.kind, status: job.status, body: job.body, mediaUrl,
+    postId: job.post_id, statusId: job.status_id, reelId: job.reel_id,
+    error: job.error || null, createdAt: job.created_at,
+    startedAt: job.started_at, finishedAt: job.finished_at,
+  };
+}
+app.get('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
+  const count = (sql, ...args) => db.prepare(sql).get(...args).c;
+  const jobs = db.prepare(
+    `SELECT j.*, u.username, u.name FROM bot_generation_jobs j
+     JOIN users u ON u.id = j.user_id ORDER BY j.id DESC LIMIT 30`).all();
+  res.json({
+    ok: true,
+    categories: BOT_CATEGORIES,
+    personas: BOT_PERSONAS.map(({ id, label }) => ({ id, label })),
+    contentTypes: BOT_CONTENT_TYPES,
+    trafficMode: botTrafficMode(),
+    ffmpegAvailable: !!(FFMPEG_BIN && BOT_FONT),
+    stats: {
+      totalBots: count('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1'),
+      enabledBots: count(
+        `SELECT COUNT(*) AS c FROM users u JOIN bot_state bs ON bs.user_id = u.id
+         WHERE u.is_bot = 1 AND bs.enabled = 1 AND u.suspended = 0`),
+      postsToday: count(
+        `SELECT COUNT(*) AS c FROM posts p JOIN users u ON u.id = p.user_id
+         WHERE u.is_bot = 1 AND p.created_at >= ?`, istDayStart(now())),
+      jobsQueued: count(
+        "SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE status IN ('queued','running')"),
+      jobsDone: count("SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE status = 'done'"),
+      jobsFailed: count("SELECT COUNT(*) AS c FROM bot_generation_jobs WHERE status = 'failed'"),
+    },
+    jobs: jobs.map(botJobView),
+  });
+});
+app.post('/api/admin/bots/factory', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const category = String(body.category || '').trim().toLowerCase();
+  const def = botDefByCategory(category);
+  if (!def || !BOT_CATEGORIES.some((c) => c.id === category)) {
+    return res.status(400).json({
+      ok: false,
+      error: `Category inme se chuno: ${BOT_CATEGORIES.map((c) => c.id).join(', ')}`,
+    });
+  }
+  const count = Math.floor(Number(body.count) || 1);
+  if (count < 1 || count > 20) {
+    return res.status(400).json({ ok: false, error: 'Ek baar me 1 se 20 bot banao.' });
+  }
+  const persona = BOT_PERSONAS.some((p) => p.id === body.persona) ? body.persona : 'friendly';
+  const frequency = BOT_FREQUENCIES[body.frequency] !== undefined && body.frequency !== 'off'
+    ? body.frequency : 'normal';
+  let contentTypes = parseBotContentTypes(body.contentTypes);
+  if (!contentTypes.length) contentTypes = ['text', 'image', 'status'];
+  const totalBots = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c;
+  if (totalBots + count > 200) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Bot ki seema 200 hai. Pehle kuch purane bot hatao, phir naye banao.',
+    });
+  }
+  const pool = BOT_NAME_POOLS[category] || [def.name];
+  const cfg = BOT_TRAFFIC_MODES[botTrafficMode()];
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    // Username auto: category + number, khaali wala dhundho.
+    let username = null;
+    for (let n = 1; n < 10000; n++) {
+      const candidate = n === 1 && !db.prepare('SELECT id FROM users WHERE username = ?').get(def.username)
+        ? def.username : `${category}bot${n}`;
+      if (candidate.length <= 20
+        && !db.prepare('SELECT id FROM users WHERE username = ?').get(candidate)) {
+        username = candidate;
+        break;
+      }
+    }
+    if (!username) break;
+    const name = pool[(totalBots + i) % pool.length];
+    // Naye bot bhi alag-alag samay par pehli post karein (stagger).
+    const nextPostAt = now() + Math.round(((i + Math.random()) / count) * cfg.windowMs)
+      + 2 * 60 * 1000;
+    const bot = createBotUser({
+      username,
+      name: name === def.name && username !== def.username ? `${name} ${username.replace(/\D/g, '')}`.trim() : name,
+      category,
+      about: def.about,
+      effectFrame: def.effectFrame, effectName: def.effectName, effectBg: def.effectBg,
+      persona, contentTypes, frequency, nextPostAt,
+    });
+    created.push(bot);
+  }
+  auditAdmin(req, 'bot.factory_create', 'user', created.length ? created[0].id : null,
+    `${created.length} bot (${category}, persona=${persona}, types=${contentTypes.join('+')}, frequency=${frequency}): ${created.map((b) => '@' + b.username).join(' ')}`);
+  res.json({
+    ok: true,
+    bots: created.map((b) => botAdminView(
+      db.prepare('SELECT * FROM users WHERE id = ?').get(b.id))),
+    message: `${created.length} naya bot ban gaya. Har bot alag samay par post karega.`,
+  });
+});
+app.post('/api/admin/bots/traffic', requireAuth, requireAdmin, (req, res) => {
+  const mode = String((req.body && req.body.mode) || '').trim().toLowerCase();
+  if (!BOT_TRAFFIC_MODES[mode]) {
+    return res.status(400).json({ ok: false, error: 'Traffic mode slow, normal ya fast rakho.' });
+  }
+  setSetting('bot_traffic_mode', mode);
+  const affected = staggerBotNextPosts(mode);
+  auditAdmin(req, 'bot.traffic_mode', 'settings', null,
+    `mode=${mode}, ${affected} bot stagger hue`);
+  res.json({
+    ok: true, trafficMode: mode, affected,
+    message: `Traffic mode ${BOT_TRAFFIC_MODES[mode].label} ho gaya. ${affected} bot alag-alag samay par post karenge.`,
+  });
+});
 app.get('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
   const bots = db.prepare('SELECT * FROM users WHERE is_bot = 1 ORDER BY id ASC').all();
   res.json({ ok: true, bots: bots.map(botAdminView) });
@@ -4853,6 +5652,31 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo badli`);
     }
   }
+  if (body.persona !== undefined || body.contentTypes !== undefined) {
+    const state = ensureBotState(bot.id);
+    const persona = body.persona !== undefined ? String(body.persona).trim().toLowerCase() : state.persona;
+    if (!BOT_PERSONAS.some((x) => x.id === persona)) {
+      return res.status(400).json({
+        ok: false,
+        error: `Persona inme se chuno: ${BOT_PERSONAS.map((x) => x.id).join(', ')}`,
+      });
+    }
+    let types = botContentTypesOf(bot);
+    if (body.contentTypes !== undefined) {
+      types = parseBotContentTypes(body.contentTypes);
+      if (!types.length) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Kam se kam ek content type chuno: text, image, video, reel, status.',
+        });
+      }
+    }
+    db.prepare('UPDATE bot_state SET persona = ?, content_types = ?, updated_at = ? WHERE user_id = ?')
+      .run(persona, types.join(','), now(), bot.id);
+    changes.push('Persona/content type badla');
+    auditAdmin(req, 'bot.persona', 'user', bot.id,
+      `@${bot.username}: persona=${persona}, types=${types.join('+')}`);
+  }
   if (!changes.length) {
     return res.status(400).json({ ok: false, error: 'Koi badlav nahi bheja gaya.' });
   }
@@ -4869,16 +5693,26 @@ app.post('/api/admin/bots/:id/post-now', requireAuth, requireAdmin, (req, res) =
   if (state.last_post_at && now() - state.last_post_at < 30 * 1000 && NODE_ENV !== 'test') {
     return res.status(429).json({ ok: false, error: 'Abhi-abhi post hui hai. 30 second ruk kar dabao, spam na lage.' });
   }
-  const kind = ['post', 'status'].includes(req.body && req.body.kind) ? req.body.kind : undefined;
+  const kind = ['post', 'status', 'image', 'video', 'reel'].includes(req.body && req.body.kind)
+    ? req.body.kind : undefined;
   const result = publishBotContent(bot, { kind });
   if (!result.ok) return res.status(400).json({ ok: false, error: result.error });
   auditAdmin(req, 'bot.post_now', 'user', bot.id,
-    `@${bot.username}: ${result.kind} ${result.postId || result.statusId}`);
+    `@${bot.username}: ${result.kind} ${result.jobId ? 'job ' + result.jobId : (result.postId || result.statusId)}`);
   const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(bot.id);
+  const messages = {
+    status: 'Bot ka status lag gaya.', post: 'Bot ki post lag gayi.',
+    image: 'Bot image bana raha hai, thodi der me post lag jayegi.',
+    video: 'Bot video bana raha hai, thodi der me post lag jayegi.',
+    reel: 'Bot reel bana raha hai, thodi der me lag jayegi.',
+  };
   res.json({
     ok: true, bot: botAdminView(fresh), kind: result.kind,
-    postId: result.postId, statusId: result.statusId,
-    message: result.kind === 'status' ? 'Bot ka status lag gaya.' : 'Bot ki post lag gayi.',
+    queued: !!result.queued, jobId: result.jobId || null,
+    postId: result.postId || null, statusId: result.statusId || null,
+    message: result.queued && result.kind === 'status'
+      ? 'Bot status image bana raha hai, thodi der me lag jayega.'
+      : (messages[result.kind] || 'Bot ki post lag gayi.'),
   });
 });
 app.get('/api/admin/bots/:id/content', requireAuth, requireAdmin, (req, res) => {
