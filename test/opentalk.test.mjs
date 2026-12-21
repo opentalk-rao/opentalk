@@ -11,6 +11,7 @@ process.env.NODE_ENV = 'test';
 process.env.MAILER = 'stub';
 process.env.DB_PATH = tmpDb;
 process.env.SESSION_SECRET = 'test-secret';
+process.env.ADMIN_EMAIL = 'admin@example.com';
 delete process.env.RESEND_API_KEY;
 
 const { server, db } = await import('../server.js');
@@ -545,4 +546,171 @@ test('status photo/video, seen, reply, privacy, block aur expiry', async () => {
   assert.equal(delByOther.status, 404);
   const del = await a.call(`/api/statuses/${photoId}`, { method: 'DELETE' });
   assert.equal(del.status, 200);
+});
+
+
+test('admin panel: non-admin 403, stats, blue tick, feedback, report, announcement, suspend, audit', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const user = await loginUser('sadharan@example.com', 'Sadharan', 'sadharan_user');
+  const bad = await loginUser('badmash@example.com', 'Badmash', 'badmash_user');
+
+  // Non-admin ko admin data bilkul nahi mile
+  for (const pathName of ['/api/admin/stats', '/api/admin/users', '/api/admin/reports', '/api/admin/feedback', '/api/admin/audit']) {
+    const denied = await user.call(pathName);
+    assert.equal(denied.status, 403, pathName);
+    assert.match(denied.data.error, /Admin access nahi hai/);
+  }
+  const noLogin = await client().call('/api/admin/stats');
+  assert.equal(noLogin.status, 401);
+  // Admin page khulta hai
+  const adminPage = await fetch(`${base}/admin`);
+  assert.equal(adminPage.status, 200);
+  assert.match(await adminPage.text(), /Admin Panel/);
+
+  // Stats
+  const stats = await admin.call('/api/admin/stats');
+  assert.equal(stats.status, 200);
+  assert.ok(stats.data.stats.totalUsers >= 3);
+  assert.ok(stats.data.stats.newToday >= 3);
+  assert.ok(Array.isArray(stats.data.recentSignups));
+  assert.equal(stats.data.admin.email, 'admin@example.com');
+
+  // Users list me email dikhe, search chale
+  const users = await admin.call('/api/admin/users?q=badmash');
+  assert.equal(users.data.users.length, 1);
+  const badId = users.data.users[0].id;
+  assert.equal(users.data.users[0].email, 'badmash@example.com');
+  assert.equal(users.data.users[0].verified, false);
+
+  // Blue tick do -> search + me me verified dikhe
+  const verify = await admin.call(`/api/admin/users/${badId}`, {
+    method: 'PATCH', body: { verified: true },
+  });
+  assert.equal(verify.status, 200);
+  assert.equal(verify.data.user.verified, true);
+  const search = await user.call('/api/users/search?q=badmash');
+  assert.equal(search.data.users[0].verified, true);
+  const badMe = await bad.call('/api/me');
+  assert.equal(badMe.data.user.verified, true);
+  assert.equal(badMe.data.user.isAdmin, false);
+  const adminMe = await admin.call('/api/me');
+  assert.equal(adminMe.data.user.isAdmin, true);
+
+  // Feedback: user bheje, admin list + reply chat me + resolve
+  const fb = await user.call('/api/feedback', {
+    method: 'POST', body: { category: 'bug', message: 'Video call me awaaz kat rahi hai' },
+  });
+  assert.equal(fb.status, 200);
+  const fbList = await admin.call('/api/admin/feedback?status=new');
+  const fbRow = fbList.data.feedback.find((f) => f.id === fb.data.id);
+  assert.ok(fbRow, 'feedback admin ko dikha');
+  assert.equal(fbRow.user.username, 'sadharan_user');
+  const fbReply = await admin.call(`/api/admin/feedback/${fb.data.id}`, {
+    method: 'PATCH', body: { reply: 'Dhanyavaad, hum theek kar rahe hain.' },
+  });
+  assert.equal(fbReply.status, 200);
+  const userChats = await user.call('/api/chats');
+  const adminChat = userChats.data.chats.find((c) => c.other && c.other.username === 'owner_admin');
+  assert.ok(adminChat, 'admin reply ki chat bani');
+  const adminHist = await user.call(`/api/chats/${adminChat.id}/messages`);
+  assert.ok(adminHist.data.messages.some((m) => /OpenTalk Team: Dhanyavaad/.test(m.body)));
+  const fbResolve = await admin.call(`/api/admin/feedback/${fb.data.id}`, {
+    method: 'PATCH', body: { status: 'resolved' },
+  });
+  assert.equal(fbResolve.status, 200);
+
+  // Report: user report kare, admin resolve kare
+  const report = await user.call('/api/users/badmash_user/report', {
+    method: 'POST', body: { reason: 'Spam bhej raha hai' },
+  });
+  assert.equal(report.status, 200);
+  const reports = await admin.call('/api/admin/reports?status=pending');
+  const reportRow = reports.data.reports.find((r) => r.reported.username === 'badmash_user');
+  assert.ok(reportRow, 'report admin ko dikhi');
+  const resolve = await admin.call(`/api/admin/reports/${reportRow.id}`, {
+    method: 'PATCH', body: { status: 'resolved' },
+  });
+  assert.equal(resolve.status, 200);
+  const reportsAfter = await admin.call('/api/admin/reports?status=pending');
+  assert.equal(reportsAfter.data.reports.some((r) => r.id === reportRow.id), false);
+
+  // Announcement: admin lagaye, user ko dikhe, band karne par na dikhe
+  const ann = await admin.call('/api/admin/announcements', {
+    method: 'POST', body: { title: 'Naya feature', body: 'Blue tick aa gaya hai!', expiresInDays: 7 },
+  });
+  assert.equal(ann.status, 200);
+  const annList = await user.call('/api/announcements');
+  assert.ok(annList.data.announcements.some((a) => a.id === ann.data.id));
+  await admin.call(`/api/admin/announcements/${ann.data.id}`, {
+    method: 'PATCH', body: { active: false },
+  });
+  const annList2 = await user.call('/api/announcements');
+  assert.equal(annList2.data.announcements.some((a) => a.id === ann.data.id), false);
+
+  // Suspend: purana session band, message band, dobara login band
+  const dm = await bad.call('/api/chats/dm', { method: 'POST', body: { username: 'sadharan_user' } });
+  assert.equal(dm.status, 200);
+  const suspend = await admin.call(`/api/admin/users/${badId}`, {
+    method: 'PATCH', body: { suspended: true },
+  });
+  assert.equal(suspend.status, 200);
+  const badMeAfter = await bad.call('/api/me');
+  // suspend par sessions delete ho jate hain, isliye 401 (ya 403) — dono band hain
+  assert.ok([401, 403].includes(badMeAfter.status), `suspended session band: ${badMeAfter.status}`);
+  const badSend = await bad.call(`/api/chats/${dm.data.chat.id}/messages`, {
+    method: 'POST', body: { body: 'spam' },
+  });
+  assert.ok([401, 403].includes(badSend.status), `suspended message band: ${badSend.status}`);
+  // dusra user bhi suspended ko message nahi bhej sakta
+  const userSend = await user.call(`/api/chats/${dm.data.chat.id}/messages`, {
+    method: 'POST', body: { body: 'hello' },
+  });
+  assert.equal(userSend.status, 403);
+  // dobara OTP login bhi band (cooldown bypass test DB se)
+  db.prepare('UPDATE otp_codes SET last_sent_at = 0 WHERE email = ?').run('badmash@example.com');
+  const relogin = client();
+  await relogin.call('/api/auth/request-otp', { method: 'POST', body: { email: 'badmash@example.com' } });
+  const { code } = await (await fetch(`${base}/api/test/last-code?email=badmash@example.com`)).json();
+  const reloginVerify = await relogin.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'badmash@example.com', code },
+  });
+  assert.equal(reloginVerify.status, 403);
+  assert.match(reloginVerify.data.error, /suspend/);
+
+  // Admin khud ko suspend/delete nahi kar sakta
+  const adminRow = (await admin.call('/api/admin/users?q=owner_admin')).data.users[0];
+  const selfSuspend = await admin.call(`/api/admin/users/${adminRow.id}`, {
+    method: 'PATCH', body: { suspended: true },
+  });
+  assert.equal(selfSuspend.status, 400);
+  const selfDelete = await admin.call(`/api/admin/users/${adminRow.id}`, { method: 'DELETE' });
+  assert.equal(selfDelete.status, 400);
+
+  // Unsuspend -> login phir chale
+  await admin.call(`/api/admin/users/${badId}`, { method: 'PATCH', body: { suspended: false } });
+  db.prepare('UPDATE otp_codes SET last_sent_at = 0 WHERE email = ?').run('badmash@example.com');
+  const relogin2 = client();
+  await relogin2.call('/api/auth/request-otp', { method: 'POST', body: { email: 'badmash@example.com' } });
+  const code2 = (await (await fetch(`${base}/api/test/last-code?email=badmash@example.com`)).json()).code;
+  const relogin2Verify = await relogin2.call('/api/auth/verify-otp', {
+    method: 'POST', body: { email: 'badmash@example.com', code: code2 },
+  });
+  assert.equal(relogin2Verify.status, 200);
+
+  // Audit log me actions record hain
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  for (const expected of ['user.verify', 'user.suspend', 'user.unsuspend', 'report.resolved', 'feedback.reply', 'announcement.create']) {
+    assert.ok(actions.includes(expected), `audit me ${expected}`);
+  }
+
+  // Delete user
+  const victim = await loginUser('mitane@example.com', 'Mitane', 'mitane_user');
+  const victimId = (await admin.call('/api/admin/users?q=mitane_user')).data.users[0].id;
+  const del = await admin.call(`/api/admin/users/${victimId}`, { method: 'DELETE' });
+  assert.equal(del.status, 200);
+  const victimMe = await victim.call('/api/me');
+  assert.equal(victimMe.status, 401);
+  const searchAfter = await user.call('/api/users/search?q=mitane');
+  assert.equal(searchAfter.data.users.length, 0);
 });
