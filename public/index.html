@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222l">
+<link rel="stylesheet" href="/style.css?v=20261222m">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -178,7 +178,7 @@
             </div>
             <span class="reels-topbar-spacer"></span>
             <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Shorts khojo"><span class="icon" data-icon="search"></span></button>
-            <button id="btn-shorts-category" class="shorts-category-btn" type="button" aria-label="Category badlo" title="Category badlo"><span class="icon" data-icon="menu"></span></button>
+            <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Login karo</button>
           </div>
           <div id="shorts-search-bar" class="shorts-search-bar" hidden>
             <form id="shorts-search-form" class="shorts-search-form">
@@ -187,15 +187,6 @@
               <button class="shorts-search-go" type="submit">Khojo</button>
             </form>
             <div id="shorts-search-suggestions" class="shorts-search-suggestions"></div>
-          </div>
-          <div id="shorts-category-picker" class="shorts-category-picker" hidden>
-            <div class="shorts-category-card">
-              <h3>Kaisi Shorts dekhni hain?</h3>
-              <p class="muted small">Ek category chuno, usi se judi Shorts aayengi.</p>
-              <div id="shorts-category-grid" class="shorts-category-grid"></div>
-              <button id="btn-shorts-search-picker" class="shorts-search-picker-btn" type="button">🔍 Shorts khojo</button>
-              <button id="btn-guest-login" class="guest-login-btn shorts-picker-login" type="button" hidden>Login karo</button>
-            </div>
           </div>
           <div id="reel-feed" class="reel-feed" hidden></div>
           <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed"></div>
@@ -671,6 +662,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222l"></script>
+<script src="/app.js?v=20261222m"></script>
 </body>
 </html>

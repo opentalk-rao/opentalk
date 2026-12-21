@@ -2155,32 +2155,6 @@ body.guest-mode .chat-placeholder { display: none !important; }
 .embed-actions .yt-short-action-btn .icon svg { width: 24px; height: 24px; }
 .ig-item .embed-actions { z-index: 7; }
 
-.shorts-category-btn {
-  pointer-events: auto; border: 1px solid rgba(255,255,255,.28); cursor: pointer;
-  background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 12.5px;
-  font-weight: 750; padding: 7px 11px; border-radius: 999px; white-space: nowrap;
-  backdrop-filter: blur(6px);
-}
-.shorts-category-picker {
-  position: absolute; inset: 0; z-index: 8; display: flex;
-  align-items: center; justify-content: center; padding: 18px;
-  background: rgba(0,0,0,.72); backdrop-filter: blur(4px);
-}
-.shorts-category-picker[hidden] { display: none; }
-.shorts-category-card {
-  width: min(420px, 100%); background: var(--surface, #16181d); color: var(--text, #fff);
-  border-radius: 20px; padding: 20px 18px; text-align: center;
-}
-.shorts-category-card h3 { margin: 0 0 6px; font-size: 19px; }
-.shorts-category-grid {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 6px;
-}
-.shorts-category-option {
-  border: 1px solid rgba(127,127,127,.35); cursor: pointer; font: inherit;
-  font-size: 15px; font-weight: 750; padding: 15px 8px; border-radius: 14px;
-  background: rgba(127,127,127,.12); color: inherit;
-}
-.shorts-category-option.active { background: #fff; color: #111; }
 
 /* Shorts search */
 .shorts-search-btn {
@@ -2218,16 +2192,9 @@ body.guest-mode .chat-placeholder { display: none !important; }
   font-size: 12.5px; font-weight: 750; padding: 6px 10px; border-radius: 999px;
   background: rgba(255,255,255,.1); color: #fff;
 }
-.shorts-search-picker-btn {
-  width: 100%; margin-top: 12px; border: 1px solid rgba(127,127,127,.35);
-  cursor: pointer; font: inherit; font-size: 15px; font-weight: 750;
-  padding: 13px 8px; border-radius: 14px;
-  background: rgba(127,127,127,.12); color: inherit;
-}
 #yt-shorts-empty .shorts-search-suggestions { justify-content: center; }
 @media (max-width: 400px) {
   .shorts-search-btn { width: 33px; height: 33px; font-size: 14px; }
-  .shorts-category-btn { font-size: 11.5px; padding: 6px 8px; }
   .shorts-search-go { padding: 10px 11px; }
 }
 
@@ -2244,17 +2211,16 @@ body.guest-mode .chat-placeholder { display: none !important; }
 }
 .reels-switch-btn { padding: 6px 10px; font-size: 12.5px; }
 .reels-topbar-spacer { flex: 1; }
-.shorts-search-btn, .shorts-category-btn {
+.shorts-search-btn {
   width: 42px; height: 42px; min-width: 42px; padding: 0;
   display: flex; align-items: center; justify-content: center;
   border: 0; border-radius: 0; background: transparent; color: #fff;
   backdrop-filter: none; text-shadow: 0 1px 7px rgba(0,0,0,.75);
 }
-.shorts-search-btn .icon svg, .shorts-category-btn .icon svg {
+.shorts-search-btn .icon svg {
   width: 29px; height: 29px; stroke-width: 2.1;
   filter: drop-shadow(0 1px 5px rgba(0,0,0,.65));
 }
-.shorts-picker-login { width: 100%; margin-top: 10px; padding: 13px 8px; border-radius: 14px; }
 
 /* Dayein kinare: bade gole ghere nahi, sirf patle safed icon + chhota naam/ginti */
 .yt-short-actions, .reel-rail {
@@ -2352,7 +2318,7 @@ body.reels-active .tab.active .avatar.mini {
 }
 @media (max-width: 400px) {
   .reels-switch-btn { padding: 6px 7px; font-size: 11.5px; }
-  .shorts-search-btn, .shorts-category-btn { width: 38px; min-width: 38px; }
+  .shorts-search-btn { width: 38px; min-width: 38px; }
   .yt-short-actions, .reel-rail { right: 4px; bottom: 100px; gap: 17px; }
   .embed-creator-bottom, .reel-bottom { right: 60px; padding-left: 12px; }
   .embed-progress { right: -60px; }

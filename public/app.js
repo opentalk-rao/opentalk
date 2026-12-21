@@ -433,7 +433,6 @@ async function restoreGuestReturn() {
     || (ret.embedId && x.dataset.embedId === String(ret.embedId)));
   item = findItem();
   if (!item) {
-    if (!state.ytCategory) state.ytCategory = 'mix';
     await loadReels(true);
     item = findItem();
   }
@@ -759,7 +758,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'chats') loadNotes();
     if (name === 'you') { loadMySocial(); loadCloseFriends(); }
     if (name === 'communities') { renderGroupList(); loadChannels(); loadLifeVerse(); }
-    if (name === 'reels') { if (state.reelsMode === 'youtube') showShortsCategoryPicker(); else loadReels(true); }
+    if (name === 'reels') loadReels(true);
     if (name === 'calls') loadCallHistory();
   });
 });
@@ -5079,15 +5078,10 @@ state.igScriptPromise = null;
 state.ytShorts = [];
 state.ytShortsLoadedAt = 0;
 state.ytShortsMuted = true;
-state.ytCategory = null; // null = pehle category chunni hai
+state.ytCategory = 'mix'; // filter screen nahi — seedha mix feed (comedy 40% andar ka niyam)
 state.ytSearchQuery = '';
 state.ytSearchSuggestions = [];
 state.ytSearchTimer = null;
-const YT_CATEGORY_OPTIONS = [
-  ['comedy', '😂 Comedy'], ['facts', '🧠 Facts'], ['news', '📰 News'],
-  ['tech', '💻 Tech'], ['study', '📚 Study'], ['sports', '🏏 Sports'],
-  ['motivation', '🔥 Motivation'], ['mix', '🎲 Sab (mix)'],
-];
 state.ytObserver = null;
 
 function pauseAllReels() {
@@ -5106,36 +5100,8 @@ function unloadYtShorts(exceptItem) {
 async function loadReels() {
   // Reels tab me sirf YouTube Shorts / Instagram embed chalte hain.
   if (state.reelsMode === 'instagram') return loadIgEmbeds();
-  if (!state.ytCategory && !state.ytSearchQuery) { showShortsCategoryPicker(); return; }
   return loadYtShorts();
 }
-function showShortsCategoryPicker() {
-  const picker = $('shorts-category-picker');
-  const grid = $('shorts-category-grid');
-  grid.textContent = '';
-  for (const [id, label] of YT_CATEGORY_OPTIONS) {
-    const btn = el('button', 'shorts-category-option', label);
-    btn.type = 'button';
-    btn.dataset.category = id;
-    if (state.ytCategory === id) btn.classList.add('active');
-    btn.addEventListener('click', () => chooseShortsCategory(id));
-    grid.appendChild(btn);
-  }
-  if (state.reelsMode !== 'youtube') hideShortsCategoryPicker();
-  picker.hidden = false;
-  unloadYtShorts();
-}
-function hideShortsCategoryPicker() { $('shorts-category-picker').hidden = true; }
-function chooseShortsCategory(id) {
-  clearShortsSearch(false);
-  state.ytCategory = id;
-  const found = YT_CATEGORY_OPTIONS.find(([c]) => c === id);
-  $('btn-shorts-category').setAttribute('aria-label', `Category: ${found ? found[1] : 'Sab'} — badlo`);
-  $('btn-shorts-category').title = `Category: ${found ? found[1] : 'Sab'}`;
-  hideShortsCategoryPicker();
-  if (state.reelsMode === 'youtube') loadYtShorts();
-}
-$('btn-shorts-category').addEventListener('click', showShortsCategoryPicker);
 
 // Shorts search: title/channel/category se, guest bhi khoj sakta hai.
 function renderShortsSearchSuggestions(box, suggestions) {
@@ -5143,13 +5109,16 @@ function renderShortsSearchSuggestions(box, suggestions) {
   for (const s of suggestions || []) {
     const chip = el('button', 'shorts-search-chip', `${s.label} (${s.count})`);
     chip.type = 'button';
-    chip.addEventListener('click', () => chooseShortsCategory(s.id));
+    chip.addEventListener('click', () => {
+      $('shorts-search-input').value = s.id;
+      $('shorts-search-bar').hidden = false;
+      runShortsSearch();
+    });
     box.appendChild(chip);
   }
 }
 function openShortsSearch() {
   if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
-  hideShortsCategoryPicker();
   $('shorts-search-bar').hidden = false;
   renderShortsSearchSuggestions($('shorts-search-suggestions'), state.ytSearchSuggestions);
   setTimeout(() => $('shorts-search-input').focus(), 30);
@@ -5158,9 +5127,7 @@ function clearShortsSearch(reload = true) {
   state.ytSearchQuery = '';
   $('shorts-search-input').value = '';
   $('btn-shorts-search-clear').hidden = true;
-  if (reload && state.reelsMode === 'youtube') {
-    if (state.ytCategory) loadYtShorts(); else showShortsCategoryPicker();
-  }
+  if (reload && state.reelsMode === 'youtube') loadYtShorts();
 }
 function runShortsSearch() {
   const q = $('shorts-search-input').value.trim().slice(0, 80);
@@ -5168,11 +5135,9 @@ function runShortsSearch() {
   if (!q) { clearShortsSearch(); return; }
   if (q.length < 2) { showToast('Kam se kam 2 akshar likho.'); return; }
   state.ytSearchQuery = q;
-  hideShortsCategoryPicker();
   loadYtShorts();
 }
 $('btn-shorts-search').addEventListener('click', openShortsSearch);
-$('btn-shorts-search-picker').addEventListener('click', openShortsSearch);
 $('shorts-search-form').addEventListener('submit', (e) => {
   e.preventDefault();
   clearTimeout(state.ytSearchTimer);
@@ -5270,7 +5235,7 @@ function renderYtShorts() {
   if (!state.ytShorts.length) {
     if (state.ytSearchQuery) {
       $('yt-shorts-empty-title').textContent = `“${state.ytSearchQuery}” se koi Short nahi mili`;
-      $('yt-shorts-empty-text').textContent = 'Doosra shabd likho, ya neeche se category chuno:';
+      $('yt-shorts-empty-text').textContent = 'Doosra shabd likho, ya neeche wale sujhav chuno:';
       renderShortsSearchSuggestions($('yt-shorts-empty-suggestions'), state.ytSearchSuggestions);
     } else {
       $('yt-shorts-empty-title').textContent = 'Abhi koi YouTube Short nahi hai';
