@@ -2870,3 +2870,243 @@ test('Social Intelligence Engine: AI engagement alag, duplicate/spam rok, person
   assert.ok(audit.data.audit.some((e) => e.action === 'lifeverse.engine_settings'));
   assert.ok(audit.data.audit.some((e) => e.action === 'lifeverse.engine_run'));
 });
+
+test('bot hide: dusre user se chhupao to kahin na dikhe, admin ko dikhe, bulk hide/show, delete-all confirm', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const user = await loginUser('chhupauser@example.com', 'Chhupa User', 'chhupa_user');
+
+  // Ek khaas bot banao, post + status + reel lagao
+  const made = await admin.call('/api/admin/bots', {
+    method: 'POST',
+    body: {
+      name: 'Chhupa Bot', username: 'chhupabot', category: 'chhupatest',
+      lines: 'Chhupa bot ki khaas line ek.\nChhupa bot ki khaas line do.',
+    },
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const botId = made.data.bot.id;
+  assert.equal(made.data.bot.hiddenFromUsers, false);
+  const postNow = await admin.call(`/api/admin/bots/${botId}/post-now`,
+    { method: 'POST', body: { kind: 'post' } });
+  assert.equal(postNow.status, 200, JSON.stringify(postNow.data));
+  const botPostId = postNow.data.postId;
+  assert.ok(botPostId, 'bot post lagi');
+  const statusNow = await admin.call(`/api/admin/bots/${botId}/post-now`,
+    { method: 'POST', body: { kind: 'status' } });
+  assert.equal(statusNow.status, 200, JSON.stringify(statusNow.data));
+  const reelInfo = db.prepare(
+    "INSERT INTO reels (user_id, caption, created_at) VALUES (?, 'Chhupa bot reel', ?)"
+  ).run(botId, Date.now());
+  const botReelId = Number(reelInfo.lastInsertRowid);
+  // Insaan ki post par is bot ki AI pratikriya bhi rakho (chhupne par na dikhe)
+  const humanPost = await user.call('/api/posts', {
+    method: 'POST', body: { caption: 'Meri nayi post, sab dekho!' },
+  });
+  db.prepare(
+    `INSERT OR IGNORE INTO citizen_ai_reactions
+       (citizen_id, target_type, target_id, kind, body, created_at)
+     VALUES (?, 'post', ?, 'comment', 'Chhupe bot ka AI comment', ?)`
+  ).run(botId, humanPost.data.post.id, Date.now());
+  db.prepare(
+    `INSERT OR IGNORE INTO citizen_ai_reactions
+       (citizen_id, target_type, target_id, kind, created_at)
+     VALUES (?, 'post', ?, 'react', ?)`
+  ).run(botId, humanPost.data.post.id, Date.now());
+
+  // Chhupane se pehle user ko dikhta hai
+  assert.ok((await user.call('/api/users/search?q=chhupabot')).data.users
+    .some((u) => u.username === 'chhupabot'), 'pehle search me dikha');
+  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 200);
+
+  // Non-admin hide nahi kar sakta
+  assert.equal((await user.call(`/api/admin/bots/${botId}`,
+    { method: 'PATCH', body: { hiddenFromUsers: true } })).status, 403);
+  assert.equal((await user.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'hide' } })).status, 403);
+
+  // Admin chhupaye
+  const hid = await admin.call(`/api/admin/bots/${botId}`,
+    { method: 'PATCH', body: { hiddenFromUsers: true } });
+  assert.equal(hid.status, 200, JSON.stringify(hid.data));
+  assert.equal(hid.data.bot.hiddenFromUsers, true);
+
+  // Aam user ko kahin na dikhe: search, profile, feed, explore, post, status, reels, LifeVerse
+  assert.equal((await user.call('/api/users/search?q=chhupabot')).data.users.length, 0, 'search me nahi');
+  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 404, 'profile nahi');
+  assert.equal((await user.call('/api/users/chhupabot/followers')).status, 404);
+  assert.equal((await user.call(`/api/posts/${botPostId}`)).status, 404, 'post seedha nahi');
+  assert.equal((await user.call(`/api/reels/${botReelId}`)).status, 404, 'reel seedha nahi');
+  const feed = await user.call('/api/feed?limit=50');
+  assert.ok(!feed.data.posts.some((p) => p.author.username === 'chhupabot'), 'feed me nahi');
+  const explore = await user.call('/api/explore?q=chhupabot');
+  assert.ok(!explore.data.posts.some((p) => p.author.username === 'chhupabot'), 'explore post me nahi');
+  assert.ok(!explore.data.reels.some((r) => r.author.username === 'chhupabot'), 'explore reel me nahi');
+  const statuses = await user.call('/api/status');
+  assert.ok(!statuses.data.statuses.some((st) => st.username === 'chhupabot'), 'status me nahi');
+  const reels = await user.call('/api/reels?limit=50');
+  assert.ok(!reels.data.reels.some((r) => r.author.username === 'chhupabot'), 'reels me nahi');
+  const lv = await user.call('/api/lifeverse');
+  assert.ok(!lv.data.citizens.some((c) => c.username === 'chhupabot'), 'LifeVerse me nahi');
+  assert.equal((await user.call('/api/lifeverse/citizens/chhupabot')).status, 404);
+  assert.equal((await user.call('/api/lifeverse/citizens/chhupabot/chat',
+    { method: 'POST', body: {} })).status, 404);
+  assert.equal((await user.call('/api/chats/dm',
+    { method: 'POST', body: { username: 'chhupabot' } })).status, 404, 'DM nahi banta');
+  assert.equal((await user.call('/api/users/chhupabot/follow',
+    { method: 'POST' })).status, 404, 'follow nahi hota');
+  const sugg = await user.call('/api/suggestions?limit=50');
+  assert.ok(!sugg.data.users.some((u) => u.username === 'chhupabot'), 'suggestions me nahi');
+  // AI pratikriya bhi chhupi: comment aur ginti dono
+  const comments = await user.call(`/api/posts/${humanPost.data.post.id}/comments`);
+  assert.ok(!comments.data.comments.some((c) => /Chhupe bot ka AI comment/.test(c.body)),
+    'AI comment nahi dikha');
+  assert.equal(comments.data.aiCommentCount, 0, 'AI comment ginti me nahi');
+  assert.equal(comments.data.aiReactionCount, 0, 'AI reaction ginti me nahi');
+
+  // Admin ko sab dikhe
+  const adminBots = await admin.call('/api/admin/bots?q=chhupabot');
+  assert.equal(adminBots.data.bots.length, 1, 'admin bot list me dikha');
+  assert.equal(adminBots.data.bots[0].hiddenFromUsers, true);
+  assert.equal((await admin.call('/api/users/chhupabot/profile')).status, 200, 'admin ko profile dikhi');
+  assert.equal((await admin.call(`/api/posts/${botPostId}`)).status, 200, 'admin ko post dikhi');
+  assert.equal((await admin.call(`/api/reels/${botReelId}`)).status, 200, 'admin ko reel dikhi');
+  const adminFeed = await admin.call('/api/feed?limit=50');
+  assert.ok(adminFeed.data.posts.some((p) => p.id === botPostId), 'admin feed me post dikhi');
+  const adminLv = await admin.call('/api/lifeverse');
+  const adminCitizen = adminLv.data.citizens.find((c) => c.username === 'chhupabot');
+  assert.ok(adminCitizen, 'admin ko LifeVerse me citizen dikha');
+  assert.equal(adminCitizen.hiddenFromUsers, true);
+  const adminComments = await admin.call(`/api/posts/${humanPost.data.post.id}/comments`);
+  assert.ok(adminComments.data.comments.some((c) => /Chhupe bot ka AI comment/.test(c.body)),
+    'admin ko AI comment dikha');
+
+  // Chhupa bot post karta rahe (admin post-now chale, user ko phir bhi na dikhe)
+  const again = await admin.call(`/api/admin/bots/${botId}/post-now`,
+    { method: 'POST', body: { kind: 'post' } });
+  assert.equal(again.status, 200, 'chhupa bot post karta raha');
+  assert.equal((await user.call(`/api/posts/${again.data.postId}`)).status, 404);
+
+  // Bulk show (category) -> user ko phir dikhe; bulk hide (category) -> phir chhupe
+  const shown = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'show', category: 'chhupatest' } });
+  assert.equal(shown.status, 200, JSON.stringify(shown.data));
+  assert.equal(shown.data.done, 1);
+  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 200, 'dikhaane par profile wapas');
+  const hiddenAgain = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'hide', category: 'chhupatest' } });
+  assert.equal(hiddenAgain.data.done, 1);
+  assert.equal((await user.call('/api/users/chhupabot/profile')).status, 404, 'bulk hide se phir chhupa');
+
+  // Delete-all: bina confirm 400, confirm ke saath category saaf
+  assert.equal((await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'delete', category: 'chhupatest' } })).status, 400,
+    'bina confirm delete-all nahi');
+  const delAll = await admin.call('/api/admin/bots/bulk',
+    { method: 'POST', body: { action: 'delete', category: 'chhupatest', confirm: true } });
+  assert.equal(delAll.status, 200, JSON.stringify(delAll.data));
+  assert.equal(delAll.data.done, 1);
+  assert.equal((await admin.call('/api/users/chhupabot/profile')).status, 404, 'bot delete ho gaya');
+  assert.equal((await admin.call('/api/admin/bots?q=chhupabot')).data.bots.length, 0);
+
+  // Audit me hide/show/bulk record
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  for (const expected of ['bot.hide', 'bot.bulk_show', 'bot.bulk_hide', 'bot.bulk_delete']) {
+    assert.ok(actions.includes(expected), `audit me ${expected}`);
+  }
+});
+
+test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat link, CSP', async () => {
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+  const user = await loginUser('ytviewer@example.com', 'Viewer', 'ytviewer');
+
+  // Seed: Rao ke 3 gyat Short, official embed URL ke saath
+  const seeded = await user.call('/api/youtube-shorts');
+  assert.equal(seeded.status, 200);
+  const seedIds = seeded.data.shorts.map((x) => x.videoId);
+  for (const id of ['q6P3XK6z1q0', 'qhytsqcyp64', '_5zuQ78NasQ']) {
+    assert.ok(seedIds.includes(id), `seed me ${id}`);
+  }
+  const first = seeded.data.shorts.find((x) => x.videoId === 'q6P3XK6z1q0');
+  assert.equal(first.embedUrl, 'https://www.youtube-nocookie.com/embed/q6P3XK6z1q0');
+  assert.equal(first.watchUrl, 'https://youtube.com/shorts/q6P3XK6z1q0');
+  assert.equal(first.channelHandle, '@MuseCreat');
+
+  // Non-admin admin list/add nahi kar sakta
+  assert.equal((await user.call('/api/admin/youtube-shorts')).status, 403);
+  assert.equal((await user.call('/api/admin/youtube-shorts',
+    { method: 'POST', body: { url: 'https://youtube.com/shorts/abcdefghijk' } })).status, 403);
+  assert.equal((await user.call('/api/admin/instagram-embeds')).status, 403);
+
+  // Admin link se jode (watch link se ID nikle), duplicate 409, galat 400
+  const added = await admin.call('/api/admin/youtube-shorts', {
+    method: 'POST',
+    body: {
+      url: 'https://www.youtube.com/watch?v=abcdefghijk&t=3',
+      title: 'Test Short', channelName: 'Test Channel', channelHandle: '@test',
+    },
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.data));
+  assert.equal(added.data.short.videoId, 'abcdefghijk');
+  assert.equal((await admin.call('/api/admin/youtube-shorts',
+    { method: 'POST', body: { url: 'https://youtu.be/abcdefghijk' } })).status, 409);
+  assert.equal((await admin.call('/api/admin/youtube-shorts',
+    { method: 'POST', body: { url: 'https://example.com/shorts/abcdefghijk' } })).status, 400);
+  assert.equal((await admin.call('/api/admin/youtube-shorts',
+    { method: 'POST', body: { url: 'chhota' } })).status, 400);
+
+  // Order: naya Short upar le jao, list me pehle ke paas aaye
+  const before = (await admin.call('/api/admin/youtube-shorts')).data.shorts;
+  assert.equal(before[before.length - 1].videoId, 'abcdefghijk');
+  const moved = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
+    { method: 'PATCH', body: { direction: 'up' } });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.data.shorts[moved.data.shorts.length - 2].videoId, 'abcdefghijk');
+
+  // Delete
+  const removed = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
+    { method: 'DELETE' });
+  assert.equal(removed.status, 200);
+  assert.ok(!removed.data.shorts.some((x) => x.videoId === 'abcdefghijk'));
+  assert.equal((await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
+    { method: 'DELETE' })).status, 404);
+
+  // Instagram: reel link jodo, permalink saaf bane, duplicate/galat rok
+  const ig = await admin.call('/api/admin/instagram-embeds', {
+    method: 'POST',
+    body: {
+      url: 'https://www.instagram.com/someuser/reel/Cabc123XYZ_/?igsh=xyz',
+      title: 'Comedy reel', accountName: 'Some User',
+    },
+  });
+  assert.equal(ig.status, 201, JSON.stringify(ig.data));
+  assert.equal(ig.data.embed.permalink, 'https://www.instagram.com/reel/Cabc123XYZ_/');
+  assert.equal(ig.data.embed.kind, 'reel');
+  assert.equal(ig.data.embed.accountHandle, '@someuser', 'handle link se nikla');
+  const igList = await user.call('/api/instagram-embeds');
+  assert.equal(igList.status, 200);
+  assert.ok(igList.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
+  assert.equal((await admin.call('/api/admin/instagram-embeds',
+    { method: 'POST', body: { url: 'https://www.instagram.com/p/Cabc123XYZ_/' } })).status, 409);
+  assert.equal((await admin.call('/api/admin/instagram-embeds',
+    { method: 'POST', body: { url: 'https://example.com/reel/Cabc123XYZ_/' } })).status, 400);
+  const igRemoved = await admin.call(`/api/admin/instagram-embeds/${ig.data.embed.id}`,
+    { method: 'DELETE' });
+  assert.equal(igRemoved.status, 200);
+  assert.ok(!igRemoved.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
+
+  // CSP me official embed ki ijazat, app page me teeno hisse
+  const home = await fetch(`${base}/`);
+  const csp = home.headers.get('content-security-policy') || '';
+  assert.match(csp, /frame-src[^;]*youtube-nocookie\.com/);
+  assert.match(csp, /frame-src[^;]*instagram\.com/);
+  assert.match(csp, /script-src[^;]*instagram\.com/);
+  const html = await home.text();
+  for (const marker of ['reels-mode-opentalk', 'reels-mode-youtube', 'reels-mode-instagram',
+    'yt-shorts-feed', 'ig-feed']) {
+    assert.ok(html.includes(marker), `page me ${marker}`);
+  }
+  const appJs = await (await fetch(`${base}/app.js`)).text();
+  assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
+  assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
+});
