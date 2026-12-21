@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OpenTalk — Email se login, bina SIM ke chat</title>
+<meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- Login -->
+<section id="view-login" class="view center-view">
+  <div class="card">
+    <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
+    <h1 class="brand">OpenTalk</h1>
+    <p class="muted">Email se login karo. SIM ya number ki zaroorat nahi, pehchan tumhara @username hoga.</p>
+    <div id="login-step-email">
+      <label for="login-email">Tumhara email</label>
+      <input id="login-email" type="email" autocomplete="email" placeholder="naam@example.com">
+      <button id="btn-send-code" class="btn primary">Code bhejo</button>
+    </div>
+    <div id="login-step-code" hidden>
+      <p class="muted" id="code-sent-msg"></p>
+      <label for="login-code">6-digit code</label>
+      <input id="login-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
+      <button id="btn-verify-code" class="btn primary">Login karo</button>
+      <button id="btn-resend-code" class="btn ghost">Code dobara bhejo</button>
+      <button id="btn-change-email" class="btn ghost">Email badlo</button>
+    </div>
+    <p id="login-error" class="error" role="alert"></p>
+    <p class="small muted">Login karke tum <a href="/terms">Terms</a> aur <a href="/privacy">Privacy Policy</a> se sahmat hote ho.</p>
+  </div>
+</section>
+
+<!-- Profile setup -->
+<section id="view-profile" class="view center-view" hidden>
+  <div class="card">
+    <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
+    <h1 class="brand">Apni pehchan banao</h1>
+    <p class="muted">Dost tumhe tumhare @username se dhundhenge. Number kahin nahi dikhega.</p>
+    <label for="profile-name">Naam</label>
+    <input id="profile-name" type="text" maxlength="50" placeholder="Tumhara naam">
+    <label for="profile-username">@username</label>
+    <input id="profile-username" type="text" maxlength="20" placeholder="rao_kumar">
+    <label for="profile-about">About (chaaho to)</label>
+    <input id="profile-about" type="text" maxlength="140" placeholder="Namaste! Main OpenTalk par hu.">
+    <button id="btn-save-profile" class="btn primary">Shuru karo</button>
+    <p id="profile-error" class="error" role="alert"></p>
+  </div>
+</section>
+
+<!-- Main app -->
+<section id="view-main" class="view" hidden>
+  <div class="layout">
+    <aside class="sidebar">
+      <header class="app-header">
+        <span class="app-title">OpenTalk</span>
+        <div class="header-actions">
+          <button id="btn-menu" class="icon-btn" aria-label="Menu">⋮</button>
+          <div id="menu-dropdown" class="dropdown" hidden>
+            <button id="menu-dark">Dark mode</button>
+            <button id="menu-privacy">Privacy Policy</button>
+            <button id="menu-terms">Terms</button>
+            <button id="menu-logout">Logout</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="search-wrap">
+        <input id="search-input" type="search" placeholder="Search karo ya @username likho">
+      </div>
+      <div id="search-results" hidden></div>
+
+      <main class="tab-panes">
+        <div id="pane-chats" class="pane">
+          <div id="chat-list"></div>
+          <div id="chats-empty" class="empty" hidden>
+            <div class="logo-plate small"><img src="/logo.png" alt="" class="logo-img"></div>
+            <p><strong>Abhi koi chat nahi hai</strong></p>
+            <p class="muted">Neeche wale neele button se dost ka @username daalkar pehli chat shuru karo.</p>
+          </div>
+        </div>
+
+        <div id="pane-updates" class="pane" hidden>
+          <div class="status-compose">
+            <input id="status-input" type="text" maxlength="280" placeholder="Apna status likho (24 ghante)">
+            <button id="btn-post-status" class="btn primary small-btn">Lagao</button>
+          </div>
+          <div id="status-list"></div>
+          <p id="status-empty" class="empty muted" hidden>Abhi koi status nahi hai. Pehla status tum lagao!</p>
+        </div>
+
+        <div id="pane-communities" class="pane" hidden>
+          <button id="btn-new-group" class="btn primary block">+ Naya group banao</button>
+          <div id="group-list"></div>
+          <p id="groups-empty" class="empty muted" hidden>Abhi koi group nahi hai.</p>
+        </div>
+
+        <div id="pane-calls" class="pane" hidden>
+          <div class="empty">
+            <p class="big-icon">📞</p>
+            <p><strong>Voice aur video call jald aa raha hai</strong></p>
+            <p class="muted">Abhi chat ka maza lo. Call wala feature taiyaar hote hi yahin dikhega.</p>
+          </div>
+        </div>
+
+        <div id="pane-you" class="pane" hidden>
+          <div class="you-head">
+            <div class="avatar big" id="you-avatar">?</div>
+            <div>
+              <p id="you-name" class="you-name"></p>
+              <p id="you-username" class="muted"></p>
+              <p id="you-about" class="muted small"></p>
+            </div>
+          </div>
+          <h3>Profile</h3>
+          <label for="you-edit-name">Naam</label>
+          <input id="you-edit-name" type="text" maxlength="50">
+          <label for="you-edit-about">About</label>
+          <input id="you-edit-about" type="text" maxlength="140">
+          <button id="btn-save-you" class="btn primary block">Save karo</button>
+          <h3>Privacy 🔏</h3>
+          <label class="switch-row"><span>Last seen dikhao</span><input id="set-last-seen" type="checkbox"></label>
+          <label class="switch-row"><span>Read receipts (neele tick)</span><input id="set-read-receipts" type="checkbox"></label>
+          <label class="switch-row"><span>Dark mode</span><input id="set-dark" type="checkbox"></label>
+          <h3>Suraksha</h3>
+          <p class="muted small">Tumhara number kahin nahi dikhta. Pehchan sirf @username hai. Kisi ko block ya report chat kholkar upar wale menu se kar sakte ho.</p>
+          <p><a href="/privacy">Privacy Policy</a> · <a href="/terms">Terms</a></p>
+          <button id="btn-logout" class="btn ghost block">Logout</button>
+          <button id="btn-delete-account" class="btn danger block">Account delete karo</button>
+          <p id="you-msg" class="muted small"></p>
+        </div>
+      </main>
+
+      <button id="btn-new-chat" class="fab" aria-label="Nayi chat">✎</button>
+
+      <nav class="tab-bar">
+        <button class="tab active" data-tab="chats"><span class="tab-icon">💬</span>Chats</button>
+        <button class="tab" data-tab="updates"><span class="tab-icon">◎</span>Updates</button>
+        <button class="tab" data-tab="communities"><span class="tab-icon">👥</span>Communities</button>
+        <button class="tab" data-tab="calls"><span class="tab-icon">📞</span>Calls</button>
+        <button class="tab" data-tab="you"><span class="tab-icon avatar mini" id="tab-avatar">?</span>You</button>
+      </nav>
+    </aside>
+
+    <section id="chat-view" class="chat-view" hidden>
+      <header class="chat-header">
+        <button id="btn-back" class="icon-btn" aria-label="Wapas">←</button>
+        <div class="avatar" id="chat-avatar">?</div>
+        <div class="chat-head-text">
+          <p id="chat-title"></p>
+          <p id="chat-subtitle" class="muted small"></p>
+        </div>
+        <div class="header-actions">
+          <button id="btn-chat-menu" class="icon-btn" aria-label="Chat menu">⋮</button>
+          <div id="chat-dropdown" class="dropdown" hidden>
+            <button id="chat-block">Block karo</button>
+            <button id="chat-report">Report karo</button>
+          </div>
+        </div>
+      </header>
+      <div id="messages" class="messages"></div>
+      <p id="typing-line" class="typing muted small" hidden></p>
+      <form id="composer" class="composer">
+        <input id="composer-input" type="text" placeholder="Message likho" autocomplete="off" maxlength="4000">
+        <button type="submit" class="btn primary send-btn" aria-label="Bhejo">➤</button>
+      </form>
+    </section>
+
+    <section id="chat-placeholder" class="chat-placeholder">
+      <div class="logo-plate"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
+      <p><strong>OpenTalk par swagat hai</strong></p>
+      <p class="muted">Baayein taraf se koi chat chuno, ya nayi chat shuru karo.</p>
+    </section>
+  </div>
+</section>
+
+<!-- New chat / group sheet -->
+<div id="sheet-backdrop" class="sheet-backdrop" hidden>
+  <div class="sheet">
+    <h2 id="sheet-title">Nayi chat</h2>
+    <div id="sheet-new-chat">
+      <label for="sheet-username">Dost ka @username</label>
+      <input id="sheet-username" type="text" placeholder="dost_ka_username">
+      <div id="sheet-search-results"></div>
+      <button id="btn-start-chat" class="btn primary block">Chat shuru karo</button>
+    </div>
+    <div id="sheet-new-group" hidden>
+      <label for="sheet-group-name">Group ka naam</label>
+      <input id="sheet-group-name" type="text" maxlength="60" placeholder="Dost log">
+      <label for="sheet-group-members">Members ke @username (comma se alag karo)</label>
+      <input id="sheet-group-members" type="text" placeholder="amit, priya_k, rohit">
+      <button id="btn-create-group" class="btn primary block">Group banao</button>
+    </div>
+    <p id="sheet-error" class="error" role="alert"></p>
+    <button id="btn-close-sheet" class="btn ghost block">Band karo</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
