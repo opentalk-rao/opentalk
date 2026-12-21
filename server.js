@@ -4415,6 +4415,7 @@ function youtubeShortView(row) {
     title: row.title || '',
     channelName: row.channel_name || '',
     channelHandle: row.channel_handle || '',
+    channelId: row.channel_id || '',
     channelUrl: row.channel_handle
       ? `https://www.youtube.com/@${String(row.channel_handle).replace(/^@/, '')}`
       : (row.channel_id ? `https://www.youtube.com/channel/${row.channel_id}` : ''),
@@ -4755,9 +4756,13 @@ async function refreshYouTubeAutoFeed(force = false) {
     }
     // Bahut purani auto video pool se hatao taaki taaza creator ki jagah
     // bani rahe. Haath se jodi (manual) video kabhi nahi hat ti.
+    // Shorts 120 din, lambi video 730 din tak rakho — home/long hisse
+    // ke liye purani lambi video pool me bani rahe, prune na ho.
     db.prepare(
-      "DELETE FROM youtube_shorts WHERE source='auto' AND published_at>0 AND published_at<?"
-    ).run(now() - 120 * 24 * 60 * 60 * 1000);
+      `DELETE FROM youtube_shorts WHERE source='auto' AND published_at>0
+       AND ((video_kind<>'long' AND published_at<?)
+         OR (video_kind='long' AND published_at<?))`
+    ).run(now() - 120 * 24 * 60 * 60 * 1000, now() - 730 * 24 * 60 * 60 * 1000);
     return { added, channels: channels.length };
   })();
   try { return await ytAutoRefreshing; } finally { ytAutoRefreshing = null; }
@@ -4804,9 +4809,10 @@ function allYouTubeShortRows() {
      UNION ALL
      SELECT ${cols} FROM (
        SELECT *, ROW_NUMBER() OVER (
-         PARTITION BY channel_id ORDER BY published_at DESC, id DESC
+         PARTITION BY channel_id, video_kind
+         ORDER BY published_at DESC, id DESC
        ) AS rn FROM youtube_shorts WHERE source='auto'
-     ) WHERE rn <= 10`
+     ) WHERE rn <= CASE WHEN video_kind='long' THEN 15 ELSE 10 END`
   ).all();
 }
 const YT_CREATOR_GAP = 10;
@@ -4986,10 +4992,10 @@ function normalizeSearchText(v) {
     .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0900-\u097f]+/g, ' ')
     .trim().replace(/\s+/g, ' ');
 }
-function searchYouTubeShorts(query) {
+function searchYouTubeShorts(query, poolRows = null) {
   ensureYouTubeColumns();
   const q = normalizeSearchText(String(query || '').slice(0, 80));
-  const rows = allYouTubeShortRows();
+  const rows = poolRows || allYouTubeShortRows();
   const counts = {};
   for (const r of rows) {
     const c = normalizeYtCategory(r.category);
@@ -5034,6 +5040,233 @@ function searchYouTubeShorts(query) {
     suggestions,
   };
 }
+
+// ---- Poori YouTube-jaisi jagah OpenTalk ke andar ----
+// youtube.com ko seedha iframe me nahi dal sakte (YouTube khud rokta
+// hai), isliye andar apni home/watch/channel/search jagah hai. Video
+// hamesha official embed player se chalti hai, koi tap bahar nahi jata.
+function ytPoolRows(category = 'mix') {
+  ensureYouTubeColumns();
+  const cat = normalizeYtCategory(category);
+  let rows = allYouTubeShortRows();
+  if (cat !== 'mix') rows = rows.filter((r) => normalizeYtCategory(r.category) === cat);
+  return rows;
+}
+// Home kram: taaza pehle, lekin ek hi creator lagatar na aaye.
+function ytHomeOrder(rows) {
+  const sorted = rows.slice().sort((a, b) =>
+    (b.published_at || 0) - (a.published_at || 0) || b.id - a.id);
+  const out = [];
+  const used = new Map();
+  const pool = sorted.slice();
+  while (pool.length && out.length < 120) {
+    let idx = pool.findIndex((r) => {
+      const last = out[out.length - 1];
+      return !last || ytCreatorKey(last) !== ytCreatorKey(r);
+    });
+    if (idx < 0) idx = 0;
+    // Ek creator home par zyada se zyada 4 baar, jab dusre bache hon.
+    if ((used.get(ytCreatorKey(pool[idx])) || 0) >= 4) {
+      const alt = pool.findIndex((r) => (used.get(ytCreatorKey(r)) || 0) < 4);
+      if (alt >= 0) idx = alt;
+    }
+    const [picked] = pool.splice(idx, 1);
+    used.set(ytCreatorKey(picked), (used.get(ytCreatorKey(picked)) || 0) + 1);
+    out.push(picked);
+  }
+  return out;
+}
+function youtubeHomeFeed(category = 'mix') {
+  const rows = ytPoolRows(category);
+  const longs = ytHomeOrder(rows.filter((r) => normalizeVideoKind(r.video_kind) === 'long'));
+  const shorts = shuffledYouTubeShorts(category)
+    .filter((v) => v.videoKind === 'short');
+  const items = [];
+  let li = 0; let si = 0; let round = 0;
+  while (li < longs.length || si < shorts.length) {
+    const takeLong = round === 0 ? 2 : 3;
+    for (let i = 0; i < takeLong && li < longs.length; i++, li++) {
+      items.push({ type: 'long', video: youtubeShortView(longs[li]) });
+    }
+    if (si < shorts.length) {
+      items.push({ type: 'shorts', videos: shorts.slice(si, si + 8) });
+      si += 8;
+    }
+    round += 1;
+    if (items.length > 80) break;
+  }
+  return {
+    items,
+    counts: {
+      long: rows.filter((r) => normalizeVideoKind(r.video_kind) === 'long').length,
+      short: rows.filter((r) => normalizeVideoKind(r.video_kind) === 'short').length,
+      channels: new Set(rows.map(ytCreatorKey)).size,
+    },
+  };
+}
+function ytRelated(video, rows) {
+  const others = rows.filter((r) => r.video_id !== video.videoId);
+  const sameCat = others.filter((r) => normalizeYtCategory(r.category) === video.category);
+  const rest = others.filter((r) => normalizeYtCategory(r.category) !== video.category);
+  const longs = ytHomeOrder([...sameCat, ...rest]
+    .filter((r) => normalizeVideoKind(r.video_kind) === 'long')).slice(0, 20);
+  const shorts = ytHomeOrder([...sameCat, ...rest]
+    .filter((r) => normalizeVideoKind(r.video_kind) === 'short')).slice(0, 12);
+  return { longs: longs.map(youtubeShortView), shorts: shorts.map(youtubeShortView) };
+}
+function youtubeWatch(videoId) {
+  ensureYouTubeColumns();
+  const rows = allYouTubeShortRows();
+  const row = rows.find((r) => r.video_id === videoId)
+    || db.prepare('SELECT * FROM youtube_shorts WHERE video_id=?').get(videoId);
+  const video = row ? youtubeShortView(row) : {
+    id: 0, videoId, title: 'YouTube video', channelName: '', channelHandle: '',
+    channelId: '', channelUrl: '', sortOrder: 0, source: 'link', category: 'mix',
+    creatorSize: 'medium', videoKind: 'long', publishedAt: 0, isFresh: false,
+    embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+    watchUrl: `https://youtube.com/watch?v=${videoId}`,
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+  };
+  return { video, related: ytRelated(video, rows) };
+}
+function youtubeChannelPage({ channelId = '', handle = '', name = '' } = {}) {
+  ensureYouTubeColumns();
+  const rows = allYouTubeShortRows();
+  const wantId = String(channelId || '').trim();
+  const wantHandle = String(handle || '').trim().toLowerCase().replace(/^@/, '');
+  const wantName = normalizeSearchText(name);
+  const mine = rows.filter((r) =>
+    (wantId && r.channel_id === wantId)
+    || (wantHandle && String(r.channel_handle || '').toLowerCase().replace(/^@/, '') === wantHandle)
+    || (wantName && normalizeSearchText(r.channel_name) === wantName));
+  if (!mine.length) return null;
+  const first = mine[0];
+  const byDate = (a, b) => (b.published_at || 0) - (a.published_at || 0) || b.id - a.id;
+  return {
+    channel: {
+      channelId: first.channel_id || '', name: first.channel_name || '',
+      handle: first.channel_handle || '',
+      category: normalizeYtCategory(first.category),
+      creatorSize: normalizeCreatorSize(first.creator_size),
+    },
+    shorts: mine.filter((r) => normalizeVideoKind(r.video_kind) === 'short')
+      .sort(byDate).map(youtubeShortView),
+    longs: mine.filter((r) => normalizeVideoKind(r.video_kind) === 'long')
+      .sort(byDate).map(youtubeShortView),
+  };
+}
+// Official YouTube Data API search — sirf tab jab YOUTUBE_API_KEY env
+// me ho. Key kabhi code/GitHub me nahi, jawab me bhi nahi dikhti.
+function youtubeApiKey() {
+  return String(process.env.YOUTUBE_API_KEY || '').trim();
+}
+function parseIsoDuration(iso) {
+  const m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(iso || ''));
+  if (!m) return 0;
+  return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+}
+async function youtubeApiSearch(query) {
+  const key = youtubeApiKey();
+  if (!key) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const params = new URLSearchParams({
+      part: 'snippet', type: 'video', maxResults: '25', q: query,
+      regionCode: 'IN', relevanceLanguage: 'hi', safeSearch: 'moderate', key,
+    });
+    const resp = await trendFetch(
+      `https://www.googleapis.com/youtube/v3/search?${params.toString()}`,
+      { signal: controller.signal, headers: { Accept: 'application/json' } });
+    if (!resp || !resp.ok) throw new Error(`YouTube API jawab nahi de raha (${resp ? resp.status : 'network'})`);
+    const data = JSON.parse(await resp.text());
+    const found = (Array.isArray(data.items) ? data.items : [])
+      .filter((it) => it && it.id && YT_VIDEO_ID_RE.test(it.id.videoId || ''));
+    const durations = new Map();
+    if (found.length) {
+      const dParams = new URLSearchParams({
+        part: 'contentDetails', id: found.map((it) => it.id.videoId).join(','), key,
+      });
+      const dResp = await trendFetch(
+        `https://www.googleapis.com/youtube/v3/videos?${dParams.toString()}`,
+        { signal: controller.signal, headers: { Accept: 'application/json' } });
+      if (dResp && dResp.ok) {
+        const dData = JSON.parse(await dResp.text());
+        for (const v of (Array.isArray(dData.items) ? dData.items : [])) {
+          durations.set(v.id, parseIsoDuration(v.contentDetails && v.contentDetails.duration));
+        }
+      }
+    }
+    return found.map((it) => {
+      const sn = it.snippet || {};
+      const secs = durations.get(it.id.videoId) || 0;
+      return {
+        id: 0, videoId: it.id.videoId,
+        title: String(sn.title || '').slice(0, 160),
+        channelName: String(sn.channelTitle || '').slice(0, 80),
+        channelHandle: '', channelId: String(sn.channelId || ''),
+        channelUrl: '', sortOrder: 0, source: 'youtube-api', category: 'mix',
+        creatorSize: 'medium',
+        videoKind: secs > 0 && secs <= 60 ? 'short' : 'long',
+        durationSec: secs,
+        publishedAt: Date.parse(sn.publishedAt || '') || 0,
+        isFresh: false,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${it.id.videoId}`,
+        watchUrl: `https://youtube.com/watch?v=${it.id.videoId}`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${it.id.videoId}/hqdefault.jpg`,
+      };
+    });
+  } finally { clearTimeout(timer); }
+}
+const YT_HOME_CATEGORIES = () => YT_CATEGORIES.map((c) => ({ id: c, label: YT_CATEGORY_LABELS[c] }));
+app.get('/api/youtube-home', guestFeedLimiter, async (req, res) => {
+  await refreshYouTubeAutoFeed(false).catch(() => {});
+  const category = normalizeYtCategory(req.query.category);
+  const home = youtubeHomeFeed(category);
+  res.json({ ok: true, guest: !userFromRequest(req), category,
+    categories: YT_HOME_CATEGORIES(), items: home.items, counts: home.counts,
+    searchScope: youtubeApiKey() ? 'youtube' : 'pool',
+    autoEnabled: youtubeAutoEnabled() });
+});
+app.get('/api/youtube-watch/:videoId', guestFeedLimiter, (req, res) => {
+  const videoId = parseYouTubeVideoId(req.params.videoId);
+  if (!videoId) return res.status(400).json({ ok: false, error: 'Video link sahi nahi hai.' });
+  const watch = youtubeWatch(videoId);
+  res.json({ ok: true, guest: !userFromRequest(req), ...watch });
+});
+app.get('/api/youtube-channel', guestFeedLimiter, (req, res) => {
+  const page = youtubeChannelPage({
+    channelId: req.query.channelId, handle: req.query.handle, name: req.query.name,
+  });
+  if (!page) return res.status(404).json({ ok: false,
+    error: 'Ye channel OpenTalk ke pool me nahi mila.' });
+  res.json({ ok: true, guest: !userFromRequest(req), ...page });
+});
+app.get('/api/youtube-search', guestFeedLimiter, async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (q.length < 2) return res.status(400).json({ ok: false,
+    error: 'Kam se kam 2 akshar likho.' });
+  const found = searchYouTubeShorts(q);
+  const poolVideos = found.shorts;
+  let apiVideos = null; let apiError = '';
+  if (youtubeApiKey()) {
+    try { apiVideos = await youtubeApiSearch(q); }
+    catch (e) { apiError = String(e.message || e).slice(0, 160); }
+  }
+  const seen = new Set(poolVideos.map((v) => v.videoId));
+  const extra = (apiVideos || []).filter((v) => !seen.has(v.videoId));
+  const videos = [...poolVideos, ...extra];
+  res.json({ ok: true, guest: !userFromRequest(req), query: found.query,
+    videos,
+    longs: videos.filter((v) => v.videoKind === 'long'),
+    shorts: videos.filter((v) => v.videoKind === 'short'),
+    suggestions: found.suggestions,
+    searchScope: youtubeApiKey() ? 'youtube' : 'pool',
+    scopeNote: youtubeApiKey()
+      ? 'Poori YouTube me khoj ho rahi hai (official API).'
+      : 'Abhi khoj OpenTalk ke channel pool me hi hoti hai. Poori YouTube khoj ke liye server me YOUTUBE_API_KEY lagana hoga.',
+    apiError });
+});
 app.get('/api/youtube-shorts', guestFeedLimiter, async (req, res) => {
   await refreshYouTubeAutoFeed(false).catch(() => {});
   const category = normalizeYtCategory(req.query.category);
