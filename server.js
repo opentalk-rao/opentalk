@@ -526,6 +526,9 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('bot_state', 'avatar_variant', 'avatar_variant INTEGER NOT NULL DEFAULT 0');
   addCol('bot_state', 'avatar_generated_at', 'avatar_generated_at INTEGER');
   addCol('bot_state', 'avatar_next_change_at', 'avatar_next_change_at INTEGER');
+  // Owner bot ko dusre users se chhupa sakta hai: bot post karta rahega,
+  // par aam user ko kahin nahi dikhega; admin ko sab dikhega.
+  addCol('bot_state', 'hidden_from_users', 'hidden_from_users INTEGER NOT NULL DEFAULT 0');
   db.exec(`
   CREATE TABLE IF NOT EXISTS bot_trend_seen (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -638,6 +641,30 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (citizen_id, creator_id, topic)
   );
+  CREATE TABLE IF NOT EXISTS youtube_shorts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL DEFAULT '',
+    channel_name TEXT NOT NULL DEFAULT '',
+    channel_handle TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_youtube_shorts_order
+    ON youtube_shorts(sort_order, id);
+  CREATE TABLE IF NOT EXISTS instagram_embeds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shortcode TEXT NOT NULL UNIQUE,
+    permalink TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'reel',
+    title TEXT NOT NULL DEFAULT '',
+    account_name TEXT NOT NULL DEFAULT '',
+    account_handle TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_instagram_embeds_order
+    ON instagram_embeds(sort_order, id);
   `);
 }
 
@@ -677,6 +704,40 @@ function avatarUrl(u) {
 }
 function isAdminUser(u) { return !!u && !u.is_bot && String(u.email || '').toLowerCase() === ADMIN_EMAIL; }
 function isBotUser(u) { return !!u && !!u.is_bot; }
+function isHiddenBotId(userId) {
+  if (!userId) return false;
+  try {
+    return !!db.prepare(
+      `SELECT 1 FROM users u JOIN bot_state bs ON bs.user_id = u.id
+       WHERE u.id = ? AND u.is_bot = 1 AND COALESCE(bs.hidden_from_users, 0) = 1`
+    ).get(userId);
+  } catch { return false; }
+}
+function isAdminViewerId(userId) {
+  if (!userId) return false;
+  const row = db.prepare('SELECT email, is_bot FROM users WHERE id = ?').get(userId);
+  return isAdminUser(row);
+}
+// Chhupa bot sirf admin ko dikhe; aam user ke liye woh hai hi nahi.
+function botHiddenFromViewer(target, viewer) {
+  const targetId = target && typeof target === 'object' ? target.id : target;
+  const viewerId = viewer && typeof viewer === 'object' ? viewer.id : viewer;
+  if (!targetId || targetId === viewerId) return false;
+  if (viewer && typeof viewer === 'object' && isAdminUser(viewer)) return false;
+  if (isAdminViewerId(viewerId)) return false;
+  return isHiddenBotId(targetId);
+}
+function emitBotContentToFollowers(bot, event, payload) {
+  for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
+    if (botHiddenFromViewer(bot.id, f.follower_id)) continue;
+    emitToUser(f.follower_id, event, payload);
+  }
+}
+function hiddenBotSql(userIdExpr) {
+  return `NOT EXISTS (SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+    WHERE hbs.user_id = ${userIdExpr} AND hbu.is_bot = 1
+      AND COALESCE(hbs.hidden_from_users, 0) = 1)`;
+}
 const BADGES = ['none', 'blue', 'silver', 'golden', 'owner'];
 function badgeOf(u) {
   if (!u) return 'none';
@@ -964,9 +1025,12 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
+      scriptSrc: ["'self'", 'https://www.instagram.com'],
       styleSrc: ["'self'"],
-      imgSrc: ["'self'", 'data:', 'blob:'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://i.ytimg.com',
+        'https://www.instagram.com', 'https://*.cdninstagram.com', 'https://*.fbcdn.net'],
+      frameSrc: ['https://www.youtube-nocookie.com', 'https://www.youtube.com',
+        'https://www.instagram.com'],
       mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'", 'ws:', 'wss:'],
       objectSrc: ["'none'"],
@@ -1452,7 +1516,7 @@ app.post('/api/me/avatar', requireAuth, requireProfile, (req, res) => {
 
 app.get('/api/users/:username/avatar', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || !target.avatar) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
+  if (!target || botHiddenFromViewer(target, req.user) || !target.avatar) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
   const match = /^data:image\/(jpeg|png|webp|svg\+xml);base64,([A-Za-z0-9+/=]+)$/.exec(target.avatar);
   if (!match) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
   res.setHeader('Cache-Control', 'private, max-age=86400');
@@ -1465,7 +1529,7 @@ app.get('/api/users/:username/avatar', requireAuth, requireProfile, (req, res) =
 // Profile QR server par banta hai, kisi bahari QR service ko username nahi jata.
 app.get('/api/users/:username/qr.png', requireAuth, requireProfile, async (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = req.get('host');
   const profileUrl = `${proto}://${host}/?u=${encodeURIComponent(target.username)}`;
@@ -1494,10 +1558,11 @@ app.get('/api/users/search', requireAuth, requireProfile, (req, res) => {
     `SELECT u.* FROM users u
      WHERE (u.username LIKE ? ESCAPE '\\' OR lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\\')
        AND u.id != ? AND u.username IS NOT NULL AND u.suspended = 0
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
      ORDER BY (u.username LIKE ? ESCAPE '\\') DESC, u.verified DESC, u.username LIMIT 20`
-  ).all(like, like, req.user.id, req.user.id, req.user.id, `${q.replace(/[\\%_]/g, '\\$&')}%`);
+  ).all(like, like, req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, `${q.replace(/[\\%_]/g, '\\$&')}%`);
   res.json({
     ok: true,
     users: rows.map(u => ({
@@ -1517,7 +1582,7 @@ function findUserByUsername(username) {
 
 app.post('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   db.prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)')
     .run(req.user.id, target.id, now());
   db.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)')
@@ -1534,7 +1599,7 @@ app.delete('/api/users/:username/block', requireAuth, requireProfile, (req, res)
 });
 app.post('/api/users/:username/report', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
   if (!reason) return res.status(400).json({ ok: false, error: 'Report ki wajah likho.' });
   db.prepare('INSERT INTO reports (reporter_id, reported_id, reason, created_at) VALUES (?, ?, ?, ?)')
@@ -1575,17 +1640,26 @@ function messagePreviewBody(m, userId) {
   return m.body || '';
 }
 function chatSummary(chat, userId) {
+  const adminFlag = isAdminViewerId(userId) ? 1 : 0;
   const last = db.prepare(
     `SELECT * FROM messages WHERE chat_id = ?
+       AND (? = 1 OR sender_id IS NULL OR sender_id = ? OR NOT EXISTS (
+         SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+         WHERE hbs.user_id = messages.sender_id AND hbu.is_bot = 1
+           AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
-     ORDER BY id DESC LIMIT 1`).get(chat.id, userId);
+     ORDER BY id DESC LIMIT 1`).get(chat.id, adminFlag, userId, userId);
   const member = db.prepare('SELECT last_read_message_id, pinned, archived, muted FROM chat_members WHERE chat_id=? AND user_id=?')
     .get(chat.id, userId);
   const unread = db.prepare(
     `SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ?
        AND (COALESCE(actor_id, sender_id) IS NULL OR COALESCE(actor_id, sender_id) != ?)
+       AND (? = 1 OR sender_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+         WHERE hbs.user_id = messages.sender_id AND hbu.is_bot = 1
+           AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)`
-  ).get(chat.id, member ? member.last_read_message_id : 0, userId, userId).c;
+  ).get(chat.id, member ? member.last_read_message_id : 0, userId, adminFlag, userId).c;
   let title = chat.name;
   let other = null;
   if (chat.type === 'dm') {
@@ -1599,7 +1673,13 @@ function chatSummary(chat, userId) {
     } : null;
     title = other ? (other.name || `@${other.username}`) : 'Deleted user';
   }
-  const memberCount = db.prepare('SELECT COUNT(*) AS c FROM chat_members WHERE chat_id=?').get(chat.id).c;
+  const memberCount = db.prepare(
+    `SELECT COUNT(*) AS c FROM chat_members cm WHERE cm.chat_id = ?
+       AND (? = 1 OR cm.user_id = ? OR NOT EXISTS (
+         SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+         WHERE hbs.user_id = cm.user_id AND hbu.is_bot = 1
+           AND COALESCE(hbs.hidden_from_users, 0) = 1))`
+  ).get(chat.id, adminFlag, userId).c;
   return {
     id: chat.id, type: chat.type, title, other, memberCount,
     pinned: !!(member && member.pinned),
@@ -1615,7 +1695,12 @@ app.get('/api/chats', requireAuth, requireProfile, (req, res) => {
     `SELECT c.* FROM chats c JOIN chat_members cm ON cm.chat_id = c.id
      WHERE cm.user_id = ? ORDER BY c.id DESC`
   ).all(req.user.id);
-  const list = chats.map(c => chatSummary(c, req.user.id));
+  const visibleChats = chats.filter((c) => {
+    if (c.type !== 'dm' || isAdminUser(req.user)) return true;
+    const otherId = chatMembers(c.id).find((uid) => uid !== req.user.id);
+    return !botHiddenFromViewer(otherId, req.user);
+  });
+  const list = visibleChats.map(c => chatSummary(c, req.user.id));
   list.sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     const ta = a.lastMessage ? a.lastMessage.createdAt : a.createdAt;
@@ -1627,7 +1712,7 @@ app.get('/api/chats', requireAuth, requireProfile, (req, res) => {
 
 app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.body && req.body.username);
-  if (!target) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
   if (target.id === req.user.id) return res.status(400).json({ ok: false, error: 'Khud se chat nahi ho sakti.' });
   if (target.suspended) return res.status(403).json({ ok: false, error: 'Ye user abhi band (suspend) hai.' });
   if (isBlockedEither(req.user.id, target.id)) {
@@ -1658,7 +1743,7 @@ app.post('/api/chats/group', requireAuth, requireProfile, (req, res) => {
   const members = [];
   for (const un of usernames.slice(0, 100)) {
     const u = findUserByUsername(un);
-    if (!u) return res.status(404).json({ ok: false, error: `@${String(un).replace(/^@/, '')} wala user nahi mila.` });
+    if (!u || botHiddenFromViewer(u, req.user)) return res.status(404).json({ ok: false, error: `@${String(un).replace(/^@/, '')} wala user nahi mila.` });
     if (u.id !== req.user.id && !members.find(m => m.id === u.id)) members.push(u);
   }
   const t = now();
@@ -1744,12 +1829,24 @@ app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
   if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
     return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
   }
+  const chatRow = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  if (chatRow && chatRow.type === 'dm' && !isAdminUser(req.user)) {
+    const otherId = chatMembers(chatId).find((uid) => uid !== req.user.id);
+    if (botHiddenFromViewer(otherId, req.user)) {
+      return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+    }
+  }
   const before = Number(req.query.before) || null;
   const limit = Math.min(Number(req.query.limit) || 50, 100);
   const notHidden = 'NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)';
+  const senderVisible = `(? = 1 OR sender_id IS NULL OR sender_id = ? OR NOT EXISTS (
+    SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+    WHERE hbs.user_id = messages.sender_id AND hbu.is_bot = 1
+      AND COALESCE(hbs.hidden_from_users, 0) = 1))`;
+  const adminFlag = isAdminUser(req.user) ? 1 : 0;
   const rows = before
-    ? db.prepare(`SELECT * FROM messages WHERE chat_id=? AND id < ? AND ${notHidden} ORDER BY id DESC LIMIT ?`).all(chatId, before, req.user.id, limit)
-    : db.prepare(`SELECT * FROM messages WHERE chat_id=? AND ${notHidden} ORDER BY id DESC LIMIT ?`).all(chatId, req.user.id, limit);
+    ? db.prepare(`SELECT * FROM messages WHERE chat_id=? AND id < ? AND ${senderVisible} AND ${notHidden} ORDER BY id DESC LIMIT ?`).all(chatId, before, adminFlag, req.user.id, req.user.id, limit)
+    : db.prepare(`SELECT * FROM messages WHERE chat_id=? AND ${senderVisible} AND ${notHidden} ORDER BY id DESC LIMIT ?`).all(chatId, adminFlag, req.user.id, req.user.id, limit);
   rows.reverse();
   // history khulna = delivered
   db.prepare('UPDATE messages SET delivered_at = ? WHERE chat_id=? AND delivered_at IS NULL AND (sender_id IS NULL OR sender_id != ?)')
@@ -1757,7 +1854,7 @@ app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
   const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
   const members = db.prepare(
     `SELECT u.* FROM chat_members cm JOIN users u ON u.id = cm.user_id WHERE cm.chat_id = ?`
-  ).all(chatId).map(u => ({
+  ).all(chatId).filter((u) => !botHiddenFromViewer(u, req.user)).map(u => ({
     ...publicUser(u),
     online: presence.has(u.id) && presence.get(u.id).size > 0,
   }));
@@ -1796,6 +1893,7 @@ function validateReplyTo(chatId, replyToId) {
 }
 function broadcastMessage(m) {
   for (const uid of chatMembers(m.chat_id)) {
+    if (uid !== m.sender_id && botHiddenFromViewer(m.sender_id, uid)) continue;
     emitToUser(uid, 'message:new', { message: messageView(m, uid) });
   }
 }
@@ -1856,6 +1954,7 @@ function canSend(chatId, userId) {
   if (!chat || !isMember(chatId, userId)) return { ok: false, error: 'Chat nahi mili.' };
   if (chat.type === 'dm') {
     const other = chatMembers(chatId).find(uid => uid !== userId);
+    if (other && botHiddenFromViewer(other, userId)) return { ok: false, error: 'Chat nahi mili.' };
     if (other && isBlockedEither(userId, other)) return { ok: false, error: 'Is user ko message nahi ja sakta.' };
     if (other) {
       const o = db.prepare('SELECT suspended FROM users WHERE id = ?').get(other);
@@ -1965,6 +2064,7 @@ function isCloseFriend(ownerId, friendId) {
 function statusVisibleTo(status, userId) {
   if (!status || status.expires_at <= now()) return false;
   if (status.user_id === userId) return true;
+  if (botHiddenFromViewer(status.user_id, userId)) return false;
   if (status.suspended) return false;
   if (isBlockedEither(userId, status.user_id)) return false;
   if (status.audience === 'close' && !isCloseFriend(status.user_id, userId)) return false;
@@ -2159,8 +2259,9 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
        (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id) AS view_count
      FROM statuses s JOIN users u ON u.id = s.user_id
      LEFT JOIN status_views sv ON sv.status_id = s.id AND sv.viewer_id = ?
-     WHERE s.expires_at > ? AND (s.user_id = ? OR (
+     WHERE s.expires_at > ? AND (? = 1 OR s.user_id = ? OR (
        u.suspended = 0
+       AND NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = s.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1)
        AND (COALESCE(s.audience, 'public') != 'close'
          OR EXISTS (SELECT 1 FROM close_friends cf
                     WHERE cf.owner_id = s.user_id AND cf.friend_id = ?))
@@ -2168,7 +2269,7 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
          (b.blocker_id = ? AND b.blocked_id = s.user_id)
          OR (b.blocker_id = s.user_id AND b.blocked_id = ?))))
      ORDER BY s.created_at ASC LIMIT 500`
-  ).all(req.user.id, t, req.user.id, req.user.id, req.user.id, req.user.id);
+  ).all(req.user.id, t, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, req.user.id);
   res.json({ ok: true, statuses: rows.map((s) => statusView(s, req.user.id)) });
 });
 app.get('/api/statuses/:id/media', requireAuth, requireProfile, (req, res) => {
@@ -2237,9 +2338,10 @@ app.get('/api/calls', requireAuth, requireProfile, (req, res) => {
      WHERE c.caller_id = ? OR c.callee_id = ?
      ORDER BY c.id DESC LIMIT 100`
   ).all(req.user.id, req.user.id, req.user.id);
+  const visibleRows = rows.filter((c) => !botHiddenFromViewer(c.other_id, req.user));
   res.json({
     ok: true,
-    calls: rows.map((c) => {
+    calls: visibleRows.map((c) => {
       const other = db.prepare('SELECT * FROM users WHERE id = ?').get(c.other_id);
       return {
         id: c.id,
@@ -2277,6 +2379,7 @@ const socialLimiter = rateLimit({
 });
 function notify(userId, actorId, type, postId, commentId, body, channelId, channelPostId, reelId, reelCommentId) {
   if (!userId || userId === actorId) return;
+  if (botHiddenFromViewer(actorId, userId)) return; // chhupa bot aam user ko kahin na dikhe
   try {
     const info = db.prepare(
       `INSERT INTO notifications
@@ -2342,6 +2445,7 @@ function getPostRow(id) {
 function postVisibleTo(post, userId) {
   if (!post) return false;
   if (post.user_id === userId) return true;
+  if (botHiddenFromViewer(post.user_id, userId)) return false;
   if (post.suspended) return false;
   if (isBlockedEither(userId, post.user_id)) return false;
   return true;
@@ -2370,11 +2474,12 @@ function postView(p, userId) {
   const likedByPreview = db.prepare(
     `SELECT u.username, u.name, u.badge, u.title, u.verified, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim FROM post_likes l JOIN users u ON u.id = l.user_id
      WHERE l.post_id = ? AND u.suspended = 0
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = u.id)
          OR (b.blocker_id = u.id AND b.blocked_id = ?))
      ORDER BY l.created_at ASC, l.rowid ASC LIMIT 2`
-  ).all(p.id, userId, userId).map((r) => ({
+  ).all(p.id, isAdminViewerId(userId) ? 1 : 0, userId, userId).map((r) => ({
       username: r.username, name: r.name, badge: badgeOf(r), title: titleOf(r), effects: effectsOf(r),
     }));
   return {
@@ -2393,7 +2498,7 @@ function postView(p, userId) {
     },
     mine: p.user_id === userId,
     likeCount: likes, commentCount: comments,
-    ...aiEngagementCounts('post', p.id),
+    ...aiEngagementCounts('post', p.id, userId),
     repostOf: p.repost_of_post_id ? { type: 'post', id: p.repost_of_post_id }
       : p.repost_of_reel_id ? { type: 'reel', id: p.repost_of_reel_id } : null,
     communityId: p.community_id || null,
@@ -2421,9 +2526,17 @@ function deletePostFile(row) {
 }
 const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category
   FROM posts p JOIN users u ON u.id = p.user_id`;
-const POST_VISIBLE_SQL = `(p.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
+// Pehla ? admin flag hai: admin ko chhupe bot ki post bhi dikhe, aam user ko nahi.
+const POST_VISIBLE_SQL = `(? = 1 OR p.user_id = ? OR (u.suspended = 0
+  AND NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = p.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1)
+  AND NOT EXISTS (
   SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id)
   OR (b.blocker_id = p.user_id AND b.blocked_id = ?))))`;
+const REEL_VISIBLE_SQL = `(? = 1 OR r.user_id = ? OR (u.suspended = 0
+  AND NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = r.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1)
+  AND NOT EXISTS (
+  SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
+  OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))`;
 
 function mediaSignatureOk(mime, bytes) {
   const signatures = {
@@ -2604,7 +2717,7 @@ app.get('/api/feed', requireAuth, requireProfile, (req, res) => {
      ORDER BY COALESCE(p.featured, 0) DESC,
        (p.user_id = ? OR p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)) DESC,
        p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
-  ).all(req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, limit, offset);
+  ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, limit, offset);
   res.json({ ok: true, posts: rows.map((p) => postView(p, req.user.id)), hasMore: rows.length === limit });
 });
 app.get('/api/explore', requireAuth, requireProfile, (req, res) => {
@@ -2620,17 +2733,15 @@ app.get('/api/explore', requireAuth, requireProfile, (req, res) => {
        ((SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) * 2
        + (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id)) DESC,
        p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
-  ).all(req.user.id, req.user.id, req.user.id, ...(q ? [like, like, like] : []), limit, offset);
+  ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, ...(q ? [like, like, like] : []), limit, offset);
   const reelRows = db.prepare(
-    `${REEL_SELECT} WHERE (r.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
-       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
-       OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))
+    `${REEL_SELECT} WHERE ${REEL_VISIBLE_SQL}
        ${q ? "AND (lower(r.caption) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')" : ''}
      ORDER BY COALESCE(r.featured, 0) DESC,
        ((SELECT COUNT(*) FROM reel_likes l WHERE l.reel_id = r.id) * 2
        + (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id)) DESC,
        r.created_at DESC, r.id DESC LIMIT ?`
-  ).all(req.user.id, req.user.id, req.user.id, ...(q ? [like, like] : []), limit);
+  ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, ...(q ? [like, like] : []), limit);
   res.json({
     ok: true,
     posts: rows.map((p) => postView(p, req.user.id)),
@@ -2646,7 +2757,7 @@ app.get('/api/me/saved', requireAuth, requireProfile, (req, res) => {
      WHERE ${POST_VISIBLE_SQL}
        ${collection !== null ? 'AND COALESCE(sp.collection, \'\') = ?' : ''}
      ORDER BY sp.created_at DESC LIMIT 100`
-  ).all(req.user.id, req.user.id, req.user.id, req.user.id,
+  ).all(req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id,
     ...(collection !== null ? [collection] : []));
   const collections = db.prepare(
     `SELECT COALESCE(collection, '') AS name, COUNT(*) AS c FROM saved_posts
@@ -2771,17 +2882,18 @@ app.get('/api/posts/:id/comments', requireAuth, requireProfile, (req, res) => {
   if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
   const rows = db.prepare(
     `${COMMENT_SELECT} WHERE c.post_id = ?
+       AND (? = 1 OR c.user_id = ? OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = c.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = c.user_id)
          OR (b.blocker_id = c.user_id AND b.blocked_id = ?))
      ORDER BY c.id ASC LIMIT 200`
-  ).all(row.id, req.user.id, req.user.id);
+  ).all(row.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id);
   // AI Citizen comment alag record se aate hain, nishan ke saath; insaan ka
   // commentCount inse nahi badhta.
   const comments = [...rows.map((c) => commentView(c, req.user.id)),
     ...aiCommentsFor('post', row.id, req.user.id)]
     .sort((a, b) => a.createdAt - b.createdAt);
-  res.json({ ok: true, comments, ...aiEngagementCounts('post', row.id) });
+  res.json({ ok: true, comments, ...aiEngagementCounts('post', row.id, req.user.id) });
 });
 app.post('/api/posts/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
@@ -2812,7 +2924,7 @@ app.post('/api/comments/:id/like', requireAuth, requireProfile, socialLimiter, (
   const comment = db.prepare('SELECT * FROM post_comments WHERE id = ?').get(Number(req.params.id));
   if (!comment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
   const post = getPostRow(comment.post_id);
-  if (!postVisibleTo(post, req.user.id) || isBlockedEither(req.user.id, comment.user_id)) {
+  if (!postVisibleTo(post, req.user.id) || botHiddenFromViewer(comment.user_id, req.user) || isBlockedEither(req.user.id, comment.user_id)) {
     return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
   }
   const existing = db.prepare('SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?').get(comment.id, req.user.id);
@@ -2839,7 +2951,7 @@ app.post('/api/posts/:id/share', requireAuth, requireProfile, socialLimiter, (re
   const row = getPostRow(Number(req.params.id));
   if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
   const target = findUserByUsername(req.body && req.body.username);
-  if (!target || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
     return res.status(403).json({ ok: false, error: 'Is user ko post nahi bhej sakte.' });
   }
@@ -2856,7 +2968,7 @@ app.post('/api/posts/:id/share', requireAuth, requireProfile, socialLimiter, (re
 // follow / profile
 app.post('/api/users/:username/follow', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
     return res.status(403).json({ ok: false, error: 'Is user ko follow nahi kar sakte.' });
   }
@@ -2876,7 +2988,7 @@ app.delete('/api/users/:username/follow', requireAuth, requireProfile, (req, res
 });
 app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || !target.name) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   const mine = target.id === req.user.id;
   if (!mine && (target.suspended || isBlockedEither(req.user.id, target.id))) {
     return res.status(404).json({ ok: false, error: 'User nahi mila.' });
@@ -2912,7 +3024,7 @@ app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) 
 function followList(kind) {
   return (req, res) => {
     const target = findUserByUsername(req.params.username);
-    if (!target || !target.name) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+    if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
     if (target.id !== req.user.id && (target.suspended || isBlockedEither(req.user.id, target.id))) {
       return res.status(404).json({ ok: false, error: 'User nahi mila.' });
     }
@@ -2921,11 +3033,12 @@ function followList(kind) {
     const rows = db.prepare(
       `SELECT u.* FROM follows f JOIN users u ON u.id = ${joinCol}
        WHERE ${whereCol} = ? AND u.suspended = 0 AND u.username IS NOT NULL
+         AND (? = 1 OR u.id = ? OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1))
          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
            (b.blocker_id = ? AND b.blocked_id = u.id)
            OR (b.blocker_id = u.id AND b.blocked_id = ?))
        ORDER BY f.created_at DESC LIMIT 200`
-    ).all(target.id, req.user.id, req.user.id);
+    ).all(target.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id);
     res.json({
       ok: true,
       users: rows.map((u) => ({
@@ -2946,11 +3059,20 @@ app.get('/api/notifications', requireAuth, requireProfile, (req, res) => {
     `SELECT n.*, u.name AS actor_name, u.username AS actor_username,
        u.avatar, u.avatar_updated_at, u.verified AS actor_verified, u.badge AS actor_badge, u.title AS actor_title, u.effect_frame AS actor_effect_frame, u.effect_name AS actor_effect_name, u.effect_bg AS actor_effect_bg, u.effect_badge_anim AS actor_effect_badge_anim
      FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
-     WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 100`
-  ).all(req.user.id);
+     WHERE n.user_id = ?
+       AND (? = 1 OR n.actor_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+         WHERE hbs.user_id = n.actor_id AND hbu.is_bot = 1
+           AND COALESCE(hbs.hidden_from_users, 0) = 1))
+     ORDER BY n.id DESC LIMIT 100`
+  ).all(req.user.id, isAdminUser(req.user) ? 1 : 0);
   const unread = db.prepare(
-    'SELECT COUNT(*) AS c FROM notifications WHERE user_id=? AND is_read=0'
-  ).get(req.user.id).c;
+    `SELECT COUNT(*) AS c FROM notifications n WHERE n.user_id = ? AND n.is_read = 0
+       AND (? = 1 OR n.actor_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM bot_state hbs JOIN users hbu ON hbu.id = hbs.user_id
+         WHERE hbs.user_id = n.actor_id AND hbu.is_bot = 1
+           AND COALESCE(hbs.hidden_from_users, 0) = 1))`
+  ).get(req.user.id, isAdminUser(req.user) ? 1 : 0).c;
   res.json({ ok: true, notifications: rows.map(notificationView), unread });
 });
 app.post('/api/notifications/read', requireAuth, requireProfile, (req, res) => {
@@ -3011,11 +3133,11 @@ app.get('/api/me/close-friends', requireAuth, requireProfile, (req, res) => {
     `SELECT u.* FROM close_friends cf JOIN users u ON u.id = cf.friend_id
      WHERE cf.owner_id = ? ORDER BY cf.created_at DESC LIMIT 500`
   ).all(req.user.id);
-  res.json({ ok: true, users: rows.map((u) => publicUser(u)) });
+  res.json({ ok: true, users: rows.filter((u) => !botHiddenFromViewer(u, req.user)).map((u) => publicUser(u)) });
 });
 app.post('/api/me/close-friends', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const target = findUserByUsername(req.body && req.body.username);
-  if (!target || target.id === req.user.id) {
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) {
     return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   }
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
@@ -3134,6 +3256,7 @@ function getHighlightRow(id) {
 function highlightVisibleTo(h, userId) {
   if (!h) return false;
   if (h.user_id === userId) return true;
+  if (botHiddenFromViewer(h.user_id, userId)) return false;
   if (h.suspended) return false;
   if (isBlockedEither(userId, h.user_id)) return false;
   return true;
@@ -3191,7 +3314,7 @@ app.post('/api/me/highlights', requireAuth, requireProfile, writeLimiter, (req, 
 });
 app.get('/api/users/:username/highlights', requireAuth, requireProfile, (req, res) => {
   const target = findUserByUsername(req.params.username);
-  if (!target || !target.name) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (!target || !target.name || botHiddenFromViewer(target, req.user)) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   if (target.id !== req.user.id && (target.suspended || isBlockedEither(req.user.id, target.id))) {
     return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   }
@@ -3294,7 +3417,7 @@ app.get('/api/notes', requireAuth, requireProfile, (req, res) => {
   ).all(now(), req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id);
   res.json({
     ok: true,
-    notes: rows.map((r) => ({
+    notes: rows.filter((r) => !botHiddenFromViewer(r.note_user_id, req.user)).map((r) => ({
       user: publicUser({ ...r, id: r.note_user_id }),
       body: r.note_body,
       createdAt: r.note_created_at,
@@ -3312,13 +3435,14 @@ app.get('/api/suggestions', requireAuth, requireProfile, (req, res) => {
        (SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id) AS followers_count
      FROM users u
      WHERE u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL AND u.suspended = 0
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM follows f
                        WHERE f.follower_id = ? AND f.following_id = u.id)
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = u.id)
          OR (b.blocker_id = u.id AND b.blocked_id = ?))
      ORDER BY u.verified DESC, followers_count DESC, u.created_at ASC LIMIT ?`
-  ).all(req.user.id, req.user.id, req.user.id, req.user.id, limit);
+  ).all(req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, limit);
   res.json({
     ok: true,
     users: rows.map((u) => ({
@@ -3736,6 +3860,7 @@ function getChannelRow(id) {
 function channelVisibleTo(c, userId) {
   if (!c) return false;
   if (c.owner_id === userId) return true;
+  if (botHiddenFromViewer(c.owner_id, userId)) return false;
   const viewer = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
   if (viewer && isAdminUser(viewer)) return true;
   if (c.owner_suspended) return false;
@@ -3766,12 +3891,14 @@ app.post('/api/channels', requireAuth, requireProfile, writeLimiter, (req, res) 
 app.get('/api/channels', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
     `${CHANNEL_SELECT}
-     WHERE c.owner_id = ? OR (u.suspended = 0 AND NOT EXISTS (
+     WHERE c.owner_id = ? OR (? = 1 OR (u.suspended = 0
+       AND NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = c.owner_id AND COALESCE(hbs.hidden_from_users, 0) = 1)
+       AND NOT EXISTS (
        SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = c.owner_id)
-       OR (b.blocker_id = c.owner_id AND b.blocked_id = ?)))
+       OR (b.blocker_id = c.owner_id AND b.blocked_id = ?))))
      ORDER BY (SELECT MAX(cp.created_at) FROM channel_posts cp WHERE cp.channel_id = c.id) DESC,
        c.id DESC LIMIT 200`
-  ).all(req.user.id, req.user.id, req.user.id);
+  ).all(req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id);
   res.json({ ok: true, channels: rows.map((c) => channelView(c, req.user.id)) });
 });
 app.get('/api/channels/:id', requireAuth, requireProfile, (req, res) => {
@@ -3950,6 +4077,7 @@ function getReelRow(id) {
 function reelVisibleTo(reel, userId) {
   if (!reel) return false;
   if (reel.user_id === userId) return true;
+  if (botHiddenFromViewer(reel.user_id, userId)) return false;
   if (reel.suspended) return false;
   if (isBlockedEither(userId, reel.user_id)) return false;
   return true;
@@ -3969,7 +4097,7 @@ function reelView(r, userId) {
     mine: r.user_id === userId,
     likeCount: db.prepare('SELECT COUNT(*) AS c FROM reel_likes WHERE reel_id=?').get(r.id).c,
     commentCount: db.prepare('SELECT COUNT(*) AS c FROM reel_comments WHERE reel_id=?').get(r.id).c,
-    ...aiEngagementCounts('reel', r.id),
+    ...aiEngagementCounts('reel', r.id, userId),
     liked: !!db.prepare('SELECT 1 FROM reel_likes WHERE reel_id=? AND user_id=?').get(r.id, userId),
     saved: !!db.prepare('SELECT 1 FROM saved_reels WHERE reel_id=? AND user_id=?').get(r.id, userId),
     authorFollowing: r.user_id !== userId && isFollowing(userId, r.user_id),
@@ -4028,20 +4156,259 @@ app.post('/api/reels', requireAuth, requireProfile, postLimiter, (req, res) => {
     throw e;
   }
 });
+
+// ---------------------------------------------------------------- YouTube Shorts (official embed)
+// Video download/copy kabhi nahi — sirf YouTube ka official iframe player,
+// view asal channel ko jata hai. List owner admin panel se sambhalta hai.
+const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+function parseYouTubeVideoId(input) {
+  const raw = String(input || '').trim();
+  if (YT_VIDEO_ID_RE.test(raw)) return raw;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  const host = url.hostname.replace(/^www\.|^m\./, '');
+  let id = null;
+  if (host === 'youtu.be') id = url.pathname.split('/').filter(Boolean)[0];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    const parts = url.pathname.split('/').filter(Boolean);
+    if (['shorts', 'embed', 'live', 'v'].includes(parts[0])) id = parts[1];
+    else if (parts[0] === 'watch') id = url.searchParams.get('v');
+  }
+  return id && YT_VIDEO_ID_RE.test(id) ? id : null;
+}
+function youtubeShortView(row) {
+  return {
+    id: row.id,
+    videoId: row.video_id,
+    title: row.title || '',
+    channelName: row.channel_name || '',
+    channelHandle: row.channel_handle || '',
+    sortOrder: row.sort_order,
+    embedUrl: `https://www.youtube-nocookie.com/embed/${row.video_id}`,
+    watchUrl: `https://youtube.com/shorts/${row.video_id}`,
+    thumbnailUrl: `https://i.ytimg.com/vi/${row.video_id}/hqdefault.jpg`,
+  };
+}
+function listYouTubeShorts() {
+  return db.prepare(
+    'SELECT * FROM youtube_shorts ORDER BY sort_order ASC, id ASC LIMIT 200'
+  ).all().map(youtubeShortView);
+}
+function seedYouTubeShorts() {
+  if (getSetting('youtube_shorts_seeded_v1') === '1') return;
+  const seed = [
+    ['q6P3XK6z1q0', 'Kutte Se Jung', 'Muse Shorts Creat', '@MuseCreat'],
+    ['qhytsqcyp64', 'Kursi Wala Pilot', 'Kishan_yadav', '@CodeshortAi'],
+    ['_5zuQ78NasQ', 'Porus ke Haathi vs Alexander', 'Kishan_yadav', '@CodeshortAi'],
+  ];
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO youtube_shorts
+       (video_id, title, channel_name, channel_handle, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  );
+  seed.forEach(([videoId, title, channel, handle], i) => {
+    insert.run(videoId, title, channel, handle, i + 1, now());
+  });
+  setSetting('youtube_shorts_seeded_v1', '1');
+}
+app.get('/api/youtube-shorts', requireAuth, requireProfile, (req, res) => {
+  res.json({ ok: true, shorts: listYouTubeShorts() });
+});
+app.get('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
+  res.json({ ok: true, shorts: listYouTubeShorts() });
+});
+app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const videoId = parseYouTubeVideoId(body.url || body.videoId);
+  if (!videoId) {
+    return res.status(400).json({ ok: false, error: 'YouTube link sahi nahi laga. Shorts/watch link ya 11 akshar ki video ID dalo.' });
+  }
+  const exists = db.prepare('SELECT id FROM youtube_shorts WHERE video_id = ?').get(videoId);
+  if (exists) return res.status(409).json({ ok: false, error: 'Ye Short pehle se list me hai.' });
+  const title = String(body.title || '').trim().slice(0, 160);
+  const channelName = String(body.channelName || '').trim().slice(0, 80);
+  const channelHandle = String(body.channelHandle || '').trim().slice(0, 40);
+  const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM youtube_shorts').get();
+  const info = db.prepare(
+    `INSERT INTO youtube_shorts (video_id, title, channel_name, channel_handle, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(videoId, title, channelName, channelHandle, maxRow.m + 1, now());
+  auditAdmin(req, 'youtube_shorts.add', 'youtube_short', Number(info.lastInsertRowid), videoId);
+  const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(Number(info.lastInsertRowid));
+  res.status(201).json({ ok: true, short: youtubeShortView(row), shorts: listYouTubeShorts(), message: 'Short list me jud gaya.' });
+});
+app.patch('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Short nahi mila.' });
+  const body = req.body || {};
+  if (body.direction === 'up' || body.direction === 'down') {
+    const other = body.direction === 'up'
+      ? db.prepare('SELECT * FROM youtube_shorts WHERE sort_order < ? OR (sort_order = ? AND id < ?) ORDER BY sort_order DESC, id DESC LIMIT 1').get(row.sort_order, row.sort_order, row.id)
+      : db.prepare('SELECT * FROM youtube_shorts WHERE sort_order > ? OR (sort_order = ? AND id > ?) ORDER BY sort_order ASC, id ASC LIMIT 1').get(row.sort_order, row.sort_order, row.id);
+    if (other) {
+      db.prepare('UPDATE youtube_shorts SET sort_order = ? WHERE id = ?').run(other.sort_order, row.id);
+      db.prepare('UPDATE youtube_shorts SET sort_order = ? WHERE id = ?').run(row.sort_order, other.id);
+      if (other.sort_order === row.sort_order) {
+        // Barabar order par id se badlaav pakka karo
+        db.prepare('UPDATE youtube_shorts SET sort_order = sort_order + ? WHERE id = ?')
+          .run(body.direction === 'up' ? -1 : 1, row.id);
+      }
+    }
+    auditAdmin(req, 'youtube_shorts.reorder', 'youtube_short', id, body.direction);
+    return res.json({ ok: true, shorts: listYouTubeShorts(), message: 'Order badal gaya.' });
+  }
+  const title = body.title !== undefined ? String(body.title).trim().slice(0, 160) : row.title;
+  const channelName = body.channelName !== undefined ? String(body.channelName).trim().slice(0, 80) : row.channel_name;
+  const channelHandle = body.channelHandle !== undefined ? String(body.channelHandle).trim().slice(0, 40) : row.channel_handle;
+  const sortOrder = Number.isFinite(Number(body.sortOrder)) && body.sortOrder !== undefined
+    ? Math.max(0, Math.floor(Number(body.sortOrder))) : row.sort_order;
+  db.prepare(
+    'UPDATE youtube_shorts SET title = ?, channel_name = ?, channel_handle = ?, sort_order = ? WHERE id = ?'
+  ).run(title, channelName, channelHandle, sortOrder, id);
+  auditAdmin(req, 'youtube_shorts.edit', 'youtube_short', id, row.video_id);
+  const updated = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
+  res.json({ ok: true, short: youtubeShortView(updated), shorts: listYouTubeShorts(), message: 'Short update ho gaya.' });
+});
+app.delete('/api/admin/youtube-shorts/:id', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM youtube_shorts WHERE id = ?').get(id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Short nahi mila.' });
+  db.prepare('DELETE FROM youtube_shorts WHERE id = ?').run(id);
+  auditAdmin(req, 'youtube_shorts.delete', 'youtube_short', id, row.video_id);
+  res.json({ ok: true, shorts: listYouTubeShorts(), message: 'Short list se hat gaya.' });
+});
+
+
+// ---------------------------------------------------------------- Instagram embeds (official)
+// Reel/post download/copy kabhi nahi — Instagram ka official embed hi
+// dikhta hai, view asal account ko jata hai. List owner admin se sambhalta hai.
+function parseInstagramLink(input) {
+  const raw = String(input || '').trim();
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  const host = url.hostname.replace(/^www\./, '');
+  if (host !== 'instagram.com') return null;
+  const parts = url.pathname.split('/').filter(Boolean);
+  // /reel/<code>/, /reels/<code>/, /p/<code>/, /tv/<code>/ aur
+  // /<username>/reel/<code>/ wale link bhi chalte hain.
+  let kind = null;
+  let code = null;
+  let handleFromUrl = '';
+  const kinds = { reel: 'reel', reels: 'reel', p: 'post', tv: 'video' };
+  if (kinds[parts[0]] && parts[1]) {
+    kind = kinds[parts[0]];
+    code = parts[1];
+  } else if (parts[0] && kinds[parts[1]] && parts[2]) {
+    handleFromUrl = parts[0];
+    kind = kinds[parts[1]];
+    code = parts[2];
+  }
+  if (!code || !/^[A-Za-z0-9_-]{5,30}$/.test(code)) return null;
+  const pathKind = kind === 'post' ? 'p' : kind === 'video' ? 'tv' : 'reel';
+  return {
+    shortcode: code,
+    kind,
+    handleFromUrl,
+    permalink: `https://www.instagram.com/${pathKind}/${code}/`,
+  };
+}
+function instagramEmbedView(row) {
+  return {
+    id: row.id,
+    shortcode: row.shortcode,
+    permalink: row.permalink,
+    kind: row.kind,
+    title: row.title || '',
+    accountName: row.account_name || '',
+    accountHandle: row.account_handle || '',
+    sortOrder: row.sort_order,
+  };
+}
+function listInstagramEmbeds() {
+  return db.prepare(
+    'SELECT * FROM instagram_embeds ORDER BY sort_order ASC, id ASC LIMIT 200'
+  ).all().map(instagramEmbedView);
+}
+app.get('/api/instagram-embeds', requireAuth, requireProfile, (req, res) => {
+  res.json({ ok: true, embeds: listInstagramEmbeds() });
+});
+app.get('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) => {
+  res.json({ ok: true, embeds: listInstagramEmbeds() });
+});
+app.post('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const parsed = parseInstagramLink(body.url);
+  if (!parsed) {
+    return res.status(400).json({ ok: false, error: 'Instagram link sahi nahi laga. Reel ya post ka poora link dalo, jaise https://www.instagram.com/reel/…' });
+  }
+  const exists = db.prepare('SELECT id FROM instagram_embeds WHERE shortcode = ?').get(parsed.shortcode);
+  if (exists) return res.status(409).json({ ok: false, error: 'Ye Instagram reel/post pehle se list me hai.' });
+  const title = String(body.title || '').trim().slice(0, 160);
+  const accountName = String(body.accountName || '').trim().slice(0, 80);
+  let accountHandle = String(body.accountHandle || '').trim().slice(0, 40);
+  if (!accountHandle && parsed.handleFromUrl) accountHandle = `@${parsed.handleFromUrl}`;
+  const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM instagram_embeds').get();
+  const info = db.prepare(
+    `INSERT INTO instagram_embeds
+       (shortcode, permalink, kind, title, account_name, account_handle, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(parsed.shortcode, parsed.permalink, parsed.kind, title, accountName, accountHandle, maxRow.m + 1, now());
+  auditAdmin(req, 'instagram_embeds.add', 'instagram_embed', Number(info.lastInsertRowid), parsed.shortcode);
+  const row = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(Number(info.lastInsertRowid));
+  res.status(201).json({ ok: true, embed: instagramEmbedView(row), embeds: listInstagramEmbeds(), message: 'Instagram reel/post list me jud gaya.' });
+});
+app.patch('/api/admin/instagram-embeds/:id', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Instagram item nahi mila.' });
+  const body = req.body || {};
+  if (body.direction === 'up' || body.direction === 'down') {
+    const other = body.direction === 'up'
+      ? db.prepare('SELECT * FROM instagram_embeds WHERE sort_order < ? OR (sort_order = ? AND id < ?) ORDER BY sort_order DESC, id DESC LIMIT 1').get(row.sort_order, row.sort_order, row.id)
+      : db.prepare('SELECT * FROM instagram_embeds WHERE sort_order > ? OR (sort_order = ? AND id > ?) ORDER BY sort_order ASC, id ASC LIMIT 1').get(row.sort_order, row.sort_order, row.id);
+    if (other) {
+      db.prepare('UPDATE instagram_embeds SET sort_order = ? WHERE id = ?').run(other.sort_order, row.id);
+      db.prepare('UPDATE instagram_embeds SET sort_order = ? WHERE id = ?').run(row.sort_order, other.id);
+      if (other.sort_order === row.sort_order) {
+        db.prepare('UPDATE instagram_embeds SET sort_order = sort_order + ? WHERE id = ?')
+          .run(body.direction === 'up' ? -1 : 1, row.id);
+      }
+    }
+    auditAdmin(req, 'instagram_embeds.reorder', 'instagram_embed', id, body.direction);
+    return res.json({ ok: true, embeds: listInstagramEmbeds(), message: 'Order badal gaya.' });
+  }
+  const title = body.title !== undefined ? String(body.title).trim().slice(0, 160) : row.title;
+  const accountName = body.accountName !== undefined ? String(body.accountName).trim().slice(0, 80) : row.account_name;
+  const accountHandle = body.accountHandle !== undefined ? String(body.accountHandle).trim().slice(0, 40) : row.account_handle;
+  db.prepare(
+    'UPDATE instagram_embeds SET title = ?, account_name = ?, account_handle = ? WHERE id = ?'
+  ).run(title, accountName, accountHandle, id);
+  auditAdmin(req, 'instagram_embeds.edit', 'instagram_embed', id, row.shortcode);
+  const updated = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(id);
+  res.json({ ok: true, embed: instagramEmbedView(updated), embeds: listInstagramEmbeds(), message: 'Instagram item update ho gaya.' });
+});
+app.delete('/api/admin/instagram-embeds/:id', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM instagram_embeds WHERE id = ?').get(id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Instagram item nahi mila.' });
+  db.prepare('DELETE FROM instagram_embeds WHERE id = ?').run(id);
+  auditAdmin(req, 'instagram_embeds.delete', 'instagram_embed', id, row.shortcode);
+  res.json({ ok: true, embeds: listInstagramEmbeds(), message: 'Instagram item list se hat gaya.' });
+});
+
 app.get('/api/reels', requireAuth, requireProfile, (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   const rows = db.prepare(
     `${REEL_SELECT}
-     WHERE (r.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
-       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
-       OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))
+     WHERE ${REEL_VISIBLE_SQL}
      ORDER BY COALESCE(r.featured, 0) DESC,
        (r.user_id = ? OR r.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)) DESC,
        ((SELECT COUNT(*) FROM reel_likes l WHERE l.reel_id = r.id) * 2
          + (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id)) DESC,
        r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
-  ).all(req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, limit, offset);
+  ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, limit, offset);
   res.json({
     ok: true,
     reels: rows.map((r) => reelView(r, req.user.id)),
@@ -4051,11 +4418,9 @@ app.get('/api/reels', requireAuth, requireProfile, (req, res) => {
 app.get('/api/me/saved-reels', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
     `${REEL_SELECT} JOIN saved_reels sr ON sr.reel_id = r.id AND sr.user_id = ?
-     WHERE (r.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
-       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
-       OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))
+     WHERE ${REEL_VISIBLE_SQL}
      ORDER BY sr.created_at DESC LIMIT 100`
-  ).all(req.user.id, req.user.id, req.user.id, req.user.id);
+  ).all(req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id);
   res.json({ ok: true, reels: rows.map((r) => reelView(r, req.user.id)) });
 });
 app.get('/api/reels/:id', requireAuth, requireProfile, (req, res) => {
@@ -4143,15 +4508,16 @@ app.get('/api/reels/:id/comments', requireAuth, requireProfile, (req, res) => {
   }
   const rows = db.prepare(
     `${REEL_COMMENT_SELECT} WHERE c.reel_id = ?
+       AND (? = 1 OR c.user_id = ? OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = c.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = c.user_id)
          OR (b.blocker_id = c.user_id AND b.blocked_id = ?))
      ORDER BY c.id ASC LIMIT 200`
-  ).all(row.id, req.user.id, req.user.id);
+  ).all(row.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id);
   const comments = [...rows.map((c) => reelCommentView(c, req.user.id)),
     ...aiCommentsFor('reel', row.id, req.user.id)]
     .sort((a, b) => a.createdAt - b.createdAt);
-  res.json({ ok: true, comments, ...aiEngagementCounts('reel', row.id) });
+  res.json({ ok: true, comments, ...aiEngagementCounts('reel', row.id, req.user.id) });
 });
 app.post('/api/reels/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getReelRow(req.params.id);
@@ -4205,7 +4571,7 @@ app.post('/api/reels/:id/share', requireAuth, requireProfile, socialLimiter, (re
     return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
   }
   const target = findUserByUsername(req.body && req.body.username);
-  if (!target || target.id === req.user.id) {
+  if (!target || botHiddenFromViewer(target, req.user) || target.id === req.user.id) {
     return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
   }
   if (target.suspended || isBlockedEither(req.user.id, target.id)) {
@@ -5468,14 +5834,10 @@ async function processBotGenerationJob(jobId) {
          reel_id = ?, error = ?, finished_at = ? WHERE id = ?`
     ).run(postId, statusId, reelId, note, now(), jobId);
     if (postId) {
-      for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
-        emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
-      }
+      emitBotContentToFollowers(bot, 'post:new', { postId, username: bot.username });
     }
     if (reelId) {
-      for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
-        emitToUser(f.follower_id, 'reel:new', { reelId, username: bot.username });
-      }
+      emitBotContentToFollowers(bot, 'reel:new', { reelId, username: bot.username });
     }
   } catch (e) {
     db.prepare("UPDATE bot_generation_jobs SET status = 'failed', error = ?, finished_at = ? WHERE id = ?")
@@ -5611,9 +5973,7 @@ function publishBotContent(bot, options = {}) {
       "INSERT INTO posts (user_id, type, caption, card_style, community_id, created_at) VALUES (?, 'text', ?, ?, ?, ?)"
     ).run(bot.id, caption.slice(0, 2200), cardStyle, citizenCommunityForPost(bot, total), t);
     postId = Number(info.lastInsertRowid);
-    for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
-      emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
-    }
+    emitBotContentToFollowers(bot, 'post:new', { postId, username: bot.username });
   }
   if (prep.logId) {
     db.prepare('UPDATE bot_content_log SET post_id = ?, status_id = ? WHERE id = ?')
@@ -5936,9 +6296,7 @@ async function publishTrendBotContent(bot, options = {}) {
                next_post_at = ?, trend_last_checked_at = ?, trend_last_error = NULL,
                updated_at = ? WHERE user_id = ?`
           ).run(t, delay ? t + delay + jitter : null, now(), now(), bot.id);
-          for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(bot.id)) {
-            emitToUser(f.follower_id, 'post:new', { postId, username: bot.username });
-          }
+          emitBotContentToFollowers(bot, 'post:new', { postId, username: bot.username });
           return { ok: true, kind: 'post', postId, body: item.title, trend: true, source: item.source, imageTopic: media ? media.topic : null };
         }
         lastError = new Error('Nayi khabar nahi mili, purani sab dikh chuki hain');
@@ -6211,12 +6569,15 @@ function addCitizenDiary(userId, kind, body, at) {
     ).run(userId, userId);
   } catch { /* diary fail ho to post na ruke */ }
 }
-function citizenFriends(userId) {
-  return db.prepare(
+function citizenFriends(userId, viewerId) {
+  const rows = db.prepare(
     `SELECT u.* FROM citizen_friendships f
      JOIN users u ON u.id = CASE WHEN f.user_a = ? THEN f.user_b ELSE f.user_a END
      WHERE (f.user_a = ? OR f.user_b = ?) AND u.is_bot = 1 AND u.suspended = 0
      ORDER BY f.created_at ASC`).all(userId, userId, userId);
+  // Viewer diya ho to chhupe dost aam user ko na dikhein (admin ko dikhein).
+  if (viewerId === undefined) return rows;
+  return rows.filter((u) => !botHiddenFromViewer(u, viewerId));
 }
 // Citizens apas me dost bante hain (saaf AI-AI dosti). Har citizen ke
 // 2-4 dost rakho; naye citizen ko purane citizens se jodo.
@@ -6284,7 +6645,8 @@ function citizenCard(bot, viewerId) {
     city: profile ? profile.city : '',
     mood: mood.id, moodLabel: mood.label, moodEmoji: mood.emoji,
     paused: !state.enabled,
-    friendsCount: citizenFriends(bot.id).length,
+    hiddenFromUsers: isAdminViewerId(viewerId) ? isHiddenBotId(bot.id) : false,
+    friendsCount: citizenFriends(bot.id, viewerId).length,
     communities: citizenCommunitiesOf(bot.id).map((c) => ({
       id: c.id, slug: c.slug, name: c.name, emoji: c.emoji,
     })),
@@ -6293,17 +6655,22 @@ function citizenCard(bot, viewerId) {
       'SELECT COUNT(*) AS c FROM follows WHERE following_id = ?').get(bot.id).c,
   };
 }
-function communityView(community) {
+function communityView(community, viewerId) {
   const members = db.prepare(
     `SELECT u.* FROM citizen_community_members m JOIN users u ON u.id = m.user_id
-     WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id);
+     WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id)
+    .filter((u) => viewerId === undefined || !botHiddenFromViewer(u, viewerId));
   return {
     id: community.id, slug: community.slug, name: community.name,
     emoji: community.emoji, description: community.description,
     category: community.category,
     memberCount: members.length,
     postCount: db.prepare(
-      'SELECT COUNT(*) AS c FROM posts WHERE community_id = ?').get(community.id).c,
+      `SELECT COUNT(*) AS c FROM posts p JOIN users u ON u.id = p.user_id
+       WHERE p.community_id = ?
+         AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs
+           WHERE hbs.user_id = p.user_id AND COALESCE(hbs.hidden_from_users, 0) = 1))`
+    ).get(community.id, isAdminViewerId(viewerId) ? 1 : 0).c,
     members: members.slice(0, 12).map((u) => ({
       id: u.id, name: u.name, username: u.username, avatar: avatarUrl(u),
       isCitizen: true, citizenLabel: 'AI Citizen',
@@ -6380,6 +6747,7 @@ function maybeCitizenReply(chat, human, body) {
     if (!otherId) return null;
     const bot = db.prepare('SELECT * FROM users WHERE id = ? AND is_bot = 1').get(otherId);
     if (!bot || bot.suspended) return null;
+    if (botHiddenFromViewer(bot, human)) return null; // chhupa citizen aam user ko nahi dikhega
     const state = ensureBotState(bot.id);
     if (!state.enabled) return null; // pause citizen jawab nahi deta
     // Spam rok: ek chat me ghante me 30 jawab, aur 2 second se tez nahi.
@@ -6548,14 +6916,17 @@ function citizenCommentText(bot, understanding, authorName, takenBodies) {
   return null;
 }
 // ---- AI engagement ginti (insaan ke number se hamesha alag)
-function aiEngagementCounts(targetType, targetId) {
+function aiEngagementCounts(targetType, targetId, viewerId) {
   const row = db.prepare(
     `SELECT
        SUM(CASE WHEN kind = 'react' THEN 1 ELSE 0 END) AS reactions,
        SUM(CASE WHEN kind = 'comment' THEN 1 ELSE 0 END) AS comments,
        SUM(CASE WHEN kind = 'share' THEN 1 ELSE 0 END) AS shares
-     FROM citizen_ai_reactions WHERE target_type = ? AND target_id = ?`
-  ).get(targetType, targetId);
+     FROM citizen_ai_reactions r
+     WHERE r.target_type = ? AND r.target_id = ?
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs
+         WHERE hbs.user_id = r.citizen_id AND COALESCE(hbs.hidden_from_users, 0) = 1))`
+  ).get(targetType, targetId, isAdminViewerId(viewerId) ? 1 : 0);
   return {
     aiReactionCount: row.reactions || 0,
     aiCommentCount: row.comments || 0,
@@ -6570,11 +6941,13 @@ function aiCommentsFor(targetType, targetId, viewerId) {
      FROM citizen_ai_reactions r JOIN users u ON u.id = r.citizen_id
      WHERE r.target_type = ? AND r.target_id = ? AND r.kind = 'comment'
        AND u.suspended = 0
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs
+         WHERE hbs.user_id = r.citizen_id AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = u.id)
          OR (b.blocker_id = u.id AND b.blocked_id = ?))
      ORDER BY r.id ASC LIMIT 100`
-  ).all(targetType, targetId, viewerId, viewerId).map((r) => ({
+  ).all(targetType, targetId, isAdminViewerId(viewerId) ? 1 : 0, viewerId, viewerId).map((r) => ({
     id: `ai-${r.ai_id}`, postId: targetType === 'post' ? targetId : undefined,
     reelId: targetType === 'reel' ? targetId : undefined,
     body: r.body, createdAt: r.created_at,
@@ -6663,7 +7036,8 @@ function processCitizenEngineJob(job, options = {}) {
     targetType === 'reel' ? 'reel' : target.type);
   const bots = db.prepare(
     `SELECT u.* FROM users u JOIN bot_state bs ON bs.user_id = u.id
-     WHERE u.is_bot = 1 AND u.suspended = 0 AND bs.enabled = 1 AND u.id != ?`
+     WHERE u.is_bot = 1 AND u.suspended = 0 AND bs.enabled = 1 AND u.id != ?
+       AND COALESCE(bs.hidden_from_users, 0) = 0`
   ).all(target.user_id);
   const hourAgo = now() - 3600 * 1000;
   const dayAgo = now() - 24 * 3600 * 1000;
@@ -6988,6 +7362,7 @@ function botAdminView(bot) {
     ...adminUserView(bot),
     category: bot.bot_category || 'custom',
     enabled: !!state.enabled,
+    hiddenFromUsers: !!state.hidden_from_users,
     frequency: state.frequency,
     lastPostAt: state.last_post_at,
     nextPostAt: state.next_post_at,
@@ -7224,8 +7599,8 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
   const action = String(body.action || '').trim().toLowerCase();
   const category = body.category ? String(body.category).trim().toLowerCase().slice(0, 30) : null;
   const keepPosts = !!body.keepPosts;
-  if (!['pause', 'resume', 'suspend', 'unsuspend', 'delete', 'post-now'].includes(action)) {
-    return res.status(400).json({ ok: false, error: 'Action pause, resume, suspend, unsuspend, delete ya post-now rakho.' });
+  if (!['pause', 'resume', 'suspend', 'unsuspend', 'delete', 'post-now', 'hide', 'show'].includes(action)) {
+    return res.status(400).json({ ok: false, error: 'Action pause, resume, suspend, unsuspend, delete, post-now, hide ya show rakho.' });
   }
   if (action === 'delete' && body.confirm !== true) {
     return res.status(400).json({ ok: false, error: 'Delete ke liye confirm zaroori hai.' });
@@ -7244,6 +7619,12 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
     else if (action === 'suspend') { suspendBot(bot, true); done += 1; }
     else if (action === 'unsuspend') { suspendBot(bot, false); done += 1; }
     else if (action === 'delete') { deleteBot(bot, keepPosts); done += 1; }
+    else if (action === 'hide' || action === 'show') {
+      ensureBotState(bot.id);
+      db.prepare('UPDATE bot_state SET hidden_from_users = ?, updated_at = ? WHERE user_id = ?')
+        .run(action === 'hide' ? 1 : 0, now(), bot.id);
+      done += 1;
+    }
     else if (action === 'post-now') {
       const state = ensureBotState(bot.id);
       if (!state.enabled || bot.suspended) { skipped += 1; return; }
@@ -7260,6 +7641,8 @@ app.post('/api/admin/bots/bulk', requireAuth, requireAdmin, (req, res) => {
     pause: 'pause ho gaye', resume: 'chalu ho gaye', suspend: 'suspend ho gaye',
     unsuspend: 'suspend hat gaya', 'post-now': 'post ki line me lag gaye (alag-alag samay par)',
     delete: keepPosts ? 'band (retire) ho gaye, post rakhi hain' : 'post samet delete ho gaye',
+    hide: 'dusre users se chhup gaye (admin ko dikhenge, post karte rahenge)',
+    show: 'dusre users ko phir dikhne lage',
   };
   res.json({
     ok: true, action, category, done, skipped,
@@ -7390,6 +7773,17 @@ app.patch('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
       changes.push('Photo badli (owner ki photo surakshit)');
       auditAdmin(req, 'bot.avatar', 'user', bot.id, `@${bot.username}: photo badli`);
     }
+  }
+  if (body.hiddenFromUsers !== undefined) {
+    const hidden = !!body.hiddenFromUsers;
+    ensureBotState(bot.id);
+    db.prepare('UPDATE bot_state SET hidden_from_users = ?, updated_at = ? WHERE user_id = ?')
+      .run(hidden ? 1 : 0, now(), bot.id);
+    changes.push(hidden
+      ? 'Bot dusre users se chhup gaya (admin ko dikhega, post karta rahega)'
+      : 'Bot dusre users ko phir dikhne laga');
+    auditAdmin(req, hidden ? 'bot.hide' : 'bot.show', 'user', bot.id,
+      `@${bot.username}: ${hidden ? 'dusre users se chhupaya' : 'dusre users ko dikhaya'}`);
   }
   if (body.suspended !== undefined) {
     suspendBot(bot, !!body.suspended);
@@ -7582,7 +7976,8 @@ app.delete('/api/admin/bots/:id', requireAuth, requireAdmin, (req, res) => {
 app.get('/api/lifeverse', requireAuth, requireProfile, (req, res) => {
   ensureLifeVerse();
   const bots = db.prepare(
-    'SELECT * FROM users WHERE is_bot = 1 AND suspended = 0 ORDER BY id ASC').all();
+    'SELECT * FROM users WHERE is_bot = 1 AND suspended = 0 ORDER BY id ASC').all()
+    .filter((b) => !botHiddenFromViewer(b, req.user));
   const communities = db.prepare(
     'SELECT * FROM lifeverse_communities ORDER BY id ASC').all();
   res.json({
@@ -7593,15 +7988,21 @@ app.get('/api/lifeverse', requireAuth, requireProfile, (req, res) => {
     stats: {
       citizens: bots.length,
       communities: communities.length,
-      friendships: db.prepare('SELECT COUNT(*) AS c FROM citizen_friendships').get().c,
+      friendships: isAdminUser(req.user)
+        ? db.prepare('SELECT COUNT(*) AS c FROM citizen_friendships').get().c
+        : db.prepare(
+          `SELECT COUNT(*) AS c FROM citizen_friendships f
+           WHERE NOT EXISTS (SELECT 1 FROM bot_state hbs
+             WHERE hbs.user_id IN (f.user_a, f.user_b)
+               AND COALESCE(hbs.hidden_from_users, 0) = 1)`).get().c,
     },
     citizens: bots.map((b) => citizenCard(b, req.user.id)),
-    communities: communities.map(communityView),
+    communities: communities.map((c) => communityView(c, req.user.id)),
   });
 });
 app.get('/api/lifeverse/citizens/:username', requireAuth, requireProfile, (req, res) => {
   const bot = findUserByUsername(req.params.username);
-  if (!bot || !bot.is_bot || bot.suspended) {
+  if (!bot || !bot.is_bot || bot.suspended || botHiddenFromViewer(bot, req.user)) {
     return res.status(404).json({ ok: false, error: 'AI Citizen nahi mila.' });
   }
   const profile = ensureCitizenProfile(bot);
@@ -7620,7 +8021,7 @@ app.get('/api/lifeverse/citizens/:username', requireAuth, requireProfile, (req, 
       diary: diary.map((d) => ({
         id: d.id, kind: d.kind, body: d.body, createdAt: d.created_at,
       })),
-      friends: citizenFriends(bot.id).map((f) => citizenCard(f, req.user.id)),
+      friends: citizenFriends(bot.id, req.user.id).map((f) => citizenCard(f, req.user.id)),
       posts: posts.map((p) => postView(p, req.user.id)),
     },
   });
@@ -7631,14 +8032,16 @@ app.get('/api/lifeverse/communities/:id', requireAuth, requireProfile, (req, res
   if (!community) return res.status(404).json({ ok: false, error: 'Community nahi mili.' });
   const members = db.prepare(
     `SELECT u.* FROM citizen_community_members m JOIN users u ON u.id = m.user_id
-     WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id);
+     WHERE m.community_id = ? AND u.suspended = 0 ORDER BY u.id ASC`).all(community.id)
+    .filter((u) => !botHiddenFromViewer(u, req.user));
   const posts = db.prepare(
-    `${POST_SELECT} WHERE p.community_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT 40`
-  ).all(community.id);
+    `${POST_SELECT} WHERE p.community_id = ? AND ${POST_VISIBLE_SQL}
+     ORDER BY p.created_at DESC, p.id DESC LIMIT 40`
+  ).all(community.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id);
   res.json({
     ok: true,
     tagline: LIFEVERSE_TAGLINE,
-    community: communityView(community),
+    community: communityView(community, req.user.id),
     citizens: members.map((u) => citizenCard(u, req.user.id)),
     posts: posts.map((p) => postView(p, req.user.id)),
   });
@@ -7667,7 +8070,7 @@ app.post('/api/lifeverse/communities/:id/posts', requireAuth, requireProfile, po
 // saaf AI likh kar swagat karta hai.
 app.post('/api/lifeverse/citizens/:username/chat', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const bot = findUserByUsername(req.params.username);
-  if (!bot || !bot.is_bot || bot.suspended) {
+  if (!bot || !bot.is_bot || bot.suspended || botHiddenFromViewer(bot, req.user)) {
     return res.status(404).json({ ok: false, error: 'AI Citizen nahi mila.' });
   }
   if (isBlockedEither(req.user.id, bot.id)) {
@@ -7717,7 +8120,7 @@ app.get('/api/admin/lifeverse', requireAuth, requireAdmin, (req, res) => {
       };
     }),
     communities: db.prepare('SELECT * FROM lifeverse_communities ORDER BY id ASC')
-      .all().map(communityView),
+      .all().map((c) => communityView(c, req.user.id)),
   });
 });
 // Factory se citizen banao (ek saath 1-20).
@@ -7829,6 +8232,11 @@ app.patch('/api/admin/lifeverse/citizens/:id', requireAuth, requireAdmin, (req, 
     db.prepare(
       `UPDATE citizen_profiles SET ${sets.join(', ')}, updated_at = ? WHERE user_id = ?`
     ).run(...args, now(), bot.id);
+  }
+  if (body.hiddenFromUsers !== undefined) {
+    ensureBotState(bot.id);
+    db.prepare('UPDATE bot_state SET hidden_from_users = ?, updated_at = ? WHERE user_id = ?')
+      .run(body.hiddenFromUsers ? 1 : 0, now(), bot.id);
   }
   if (body.paused !== undefined) {
     if (body.paused) {
@@ -8471,7 +8879,7 @@ io.on('connection', (socket) => {
       return ackReply(ack, { ok: false, error: 'Khud ko call nahi kar sakte.' });
     }
     const target = db.prepare('SELECT * FROM users WHERE id = ?').get(toUserId);
-    if (!target || !target.username) {
+    if (!target || !target.username || botHiddenFromViewer(target, user)) {
       return ackReply(ack, { ok: false, error: 'Ye user nahi mila.' });
     }
     const freshCaller = db.prepare('SELECT suspended FROM users WHERE id = ?').get(user.id);
@@ -8611,6 +9019,7 @@ io.on('connection', (socket) => {
 });
 
 seedBots();
+seedYouTubeShorts();
 ensureLifeVerse();
 startBotScheduler();
 if (require.main === module) {
