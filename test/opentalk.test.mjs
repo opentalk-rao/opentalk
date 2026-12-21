@@ -439,7 +439,7 @@ test('call system message chat me, unread/last-message, pending ring redelivery'
   socketB.close();
 });
 
-test('status photo/video, seen, reply, privacy, block aur expiry', async () => {
+test('status photo/video, seen, reply, PUBLIC status, block aur expiry', async () => {
   const a = await loginUser('mediaa@example.com', 'Media A', 'media_a');
   const b = await loginUser('mediab@example.com', 'Media B', 'media_b');
   const stranger = await loginUser('medias@example.com', 'Media S', 'media_s');
@@ -488,7 +488,7 @@ test('status photo/video, seen, reply, privacy, block aur expiry', async () => {
   assert.ok(seenPhoto && seenVideo);
   assert.equal(seenPhoto.seen, false);
 
-  // Media bytes dost ko mile, ajnabi ko nahi, bina login nahi
+  // Media bytes dost ko mile; status PUBLIC hai isliye ajnabi ko bhi mile; bina login nahi
   const mediaResp = await fetch(`${base}/api/statuses/${photoId}/media`, {
     headers: { Cookie: b.cookie() },
   });
@@ -496,11 +496,11 @@ test('status photo/video, seen, reply, privacy, block aur expiry', async () => {
   assert.match(mediaResp.headers.get('content-type'), /image\/png/);
   assert.ok((await mediaResp.arrayBuffer()).byteLength > 20);
   const strangerList = await stranger.call('/api/status');
-  assert.equal(strangerList.data.statuses.some((s) => s.id === photoId), false);
+  assert.equal(strangerList.data.statuses.some((s) => s.id === photoId), true, 'status public: ajnabi ko bhi dikhe');
   const strangerMedia = await fetch(`${base}/api/statuses/${photoId}/media`, {
     headers: { Cookie: stranger.cookie() },
   });
-  assert.equal(strangerMedia.status, 404);
+  assert.equal(strangerMedia.status, 200, 'status public: ajnabi media bhi dekhe');
   const anonMedia = await fetch(`${base}/api/statuses/${photoId}/media`);
   assert.equal(anonMedia.status, 401);
 
@@ -713,4 +713,159 @@ test('admin panel: non-admin 403, stats, blue tick, feedback, report, announceme
   assert.equal(victimMe.status, 401);
   const searchAfter = await user.call('/api/users/search?q=mitane');
   assert.equal(searchAfter.data.users.length, 0);
+});
+
+test('social: post, feed, like, comment, save, follow, profile, notification, explore', async () => {
+  const a = await loginUser('posta@example.com', 'Post A', 'post_a');
+  const b = await loginUser('postb@example.com', 'Post B', 'post_b');
+  const stranger = await loginUser('posts@example.com', 'Post S', 'post_s');
+
+  // Photo post + text post
+  const png1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+  const photo = await a.call('/api/posts', {
+    method: 'POST',
+    body: { media: `data:image/png;base64,${png1x1}`, caption: 'Meri pehli post #opentalk' },
+  });
+  assert.equal(photo.status, 200, JSON.stringify(photo.data));
+  assert.equal(photo.data.post.type, 'image');
+  assert.match(photo.data.post.mediaUrl, /\/api\/posts\/\d+\/media/);
+  const postId = photo.data.post.id;
+  const text = await b.call('/api/posts', { method: 'POST', body: { caption: 'Namaste duniya' } });
+  assert.equal(text.status, 200);
+  assert.equal(text.data.post.type, 'text');
+  const empty = await a.call('/api/posts', { method: 'POST', body: { caption: '' } });
+  assert.equal(empty.status, 400);
+  const fake = await a.call('/api/posts', {
+    method: 'POST',
+    body: { media: `data:image/png;base64,${Buffer.alloc(80, 9).toString('base64')}`, caption: 'nakli' },
+  });
+  assert.equal(fake.status, 400);
+  // Video post 60s limit
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64, 1)]).toString('base64');
+  const longVideo = await a.call('/api/posts', {
+    method: 'POST', body: { media: `data:video/mp4;base64,${mp4}`, durationSeconds: 90 },
+  });
+  assert.equal(longVideo.status, 400);
+  assert.match(longVideo.data.error, /60 second/);
+
+  // Feed: ajnabi ko bhi public post dikhe (explore mix)
+  const feedS = await stranger.call('/api/feed');
+  assert.ok(feedS.data.posts.some((p) => p.id === postId), 'public post feed me ajnabi ko dikhe');
+  const mediaResp = await fetch(`${base}/api/posts/${postId}/media`, { headers: { Cookie: stranger.cookie() } });
+  assert.equal(mediaResp.status, 200);
+  const anonPost = await client().call(`/api/posts/${postId}`);
+  assert.equal(anonPost.status, 401);
+
+  // Follow + counts + notification
+  const follow = await b.call('/api/users/post_a/follow', { method: 'POST' });
+  assert.equal(follow.status, 200, JSON.stringify(follow.data));
+  assert.equal(follow.data.following, true);
+  assert.equal(follow.data.followers, 1);
+  const profile = await b.call('/api/users/post_a/profile');
+  assert.equal(profile.status, 200);
+  assert.equal(profile.data.profile.isFollowing, true);
+  assert.equal(profile.data.profile.followers, 1);
+  assert.equal(profile.data.profile.postsCount, 1);
+  assert.equal(profile.data.posts.length, 1);
+  const followers = await a.call('/api/users/post_a/followers');
+  assert.ok(followers.data.users.some((u) => u.username === 'post_b'));
+  const following = await b.call('/api/users/post_b/following');
+  assert.ok(following.data.users.some((u) => u.username === 'post_a'));
+  const selfFollow = await a.call('/api/users/post_a/follow', { method: 'POST' });
+  assert.equal(selfFollow.status, 404);
+
+  // Like toggle + notification realtime data
+  const like = await b.call(`/api/posts/${postId}/like`, { method: 'POST' });
+  assert.deepEqual([like.data.liked, like.data.likeCount], [true, 1]);
+  const notifs = await a.call('/api/notifications');
+  assert.ok(notifs.data.unread >= 2, 'follow + like notification');
+  assert.ok(notifs.data.notifications.some((n) => n.type === 'follow' && n.actor.username === 'post_b'));
+  assert.ok(notifs.data.notifications.some((n) => n.type === 'like' && n.postId === postId));
+  await a.call('/api/notifications/read', { method: 'POST', body: {} });
+  const notifs2 = await a.call('/api/notifications');
+  assert.equal(notifs2.data.unread, 0);
+  const unlike = await b.call(`/api/posts/${postId}/like`, { method: 'POST' });
+  assert.deepEqual([unlike.data.liked, unlike.data.likeCount], [false, 0]);
+  await b.call(`/api/posts/${postId}/like`, { method: 'POST' });
+
+  // Comment + comment like + delete rules
+  const comment = await b.call(`/api/posts/${postId}/comments`, { method: 'POST', body: { body: 'Badhiya post!' } });
+  assert.equal(comment.status, 200, JSON.stringify(comment.data));
+  const commentId = comment.data.comment.id;
+  assert.equal(comment.data.commentCount, 1);
+  const comments = await stranger.call(`/api/posts/${postId}/comments`);
+  assert.equal(comments.data.comments.length, 1);
+  const cLike = await a.call(`/api/comments/${commentId}/like`, { method: 'POST' });
+  assert.deepEqual([cLike.data.liked, cLike.data.likeCount], [true, 1]);
+  const delByStranger = await stranger.call(`/api/comments/${commentId}`, { method: 'DELETE' });
+  assert.equal(delByStranger.status, 403);
+  const notifs3 = await a.call('/api/notifications');
+  assert.ok(notifs3.data.notifications.some((n) => n.type === 'comment'));
+
+  // Save + saved list
+  const save = await b.call(`/api/posts/${postId}/save`, { method: 'POST' });
+  assert.equal(save.data.saved, true);
+  const saved = await b.call('/api/me/saved');
+  assert.ok(saved.data.posts.some((p) => p.id === postId));
+
+  // Explore search caption se
+  const explore = await stranger.call('/api/explore?q=opentalk');
+  assert.ok(explore.data.posts.some((p) => p.id === postId));
+  const exploreNone = await stranger.call('/api/explore?q=zzzzqqq');
+  assert.equal(exploreNone.data.posts.length, 0);
+
+  // Share DM me
+  const share = await b.call(`/api/posts/${postId}/share`, { method: 'POST', body: { username: 'post_s' } });
+  assert.equal(share.status, 200, JSON.stringify(share.data));
+  const hist = await stranger.call(`/api/chats/${share.data.chatId}/messages`);
+  assert.ok(hist.data.messages.some((m) => m.body.includes(`?p=${postId}`)));
+
+  // Post report -> admin reports me post ke saath; admin post delete
+  const report = await stranger.call(`/api/posts/${postId}/report`, { method: 'POST', body: { reason: 'Spam lag raha hai' } });
+  assert.equal(report.status, 200);
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin2').catch(() => null);
+  // admin pehle se bana hai (pichla test) to dobara login karo
+  const adminClient = admin || await (async () => {
+    const c = client();
+    await c.call('/api/auth/request-otp', { method: 'POST', body: { email: 'admin@example.com' } });
+    const code = (await (await fetch(`${base}/api/test/last-code?email=admin@example.com`)).json()).code;
+    await c.call('/api/auth/verify-otp', { method: 'POST', body: { email: 'admin@example.com', code } });
+    return c;
+  })();
+  const adminReports = await adminClient.call('/api/admin/reports?status=pending');
+  assert.ok(adminReports.data.reports.some((r) => r.post && r.post.id === postId), 'admin ko post report dikhe');
+  const adminPosts = await adminClient.call('/api/admin/posts?q=opentalk');
+  assert.ok(adminPosts.data.posts.some((p) => p.id === postId));
+  const nonAdminPosts = await b.call('/api/admin/posts');
+  assert.equal(nonAdminPosts.status, 403);
+
+  // Block: post/profile/status sab band, follow bhi kat jaye
+  await b.call('/api/users/post_a/block', { method: 'POST' });
+  const blockedPost = await b.call(`/api/posts/${postId}`);
+  assert.equal(blockedPost.status, 404);
+  const blockedProfile = await b.call('/api/users/post_a/profile');
+  assert.equal(blockedProfile.status, 404);
+  const feedBlocked = await b.call('/api/feed');
+  assert.equal(feedBlocked.data.posts.some((p) => p.id === postId), false);
+  const profileAfterBlock = await a.call('/api/users/post_a/profile');
+  assert.equal(profileAfterBlock.data.profile.followers, 0, 'block par follow kat gaya');
+  await b.call('/api/users/post_a/block', { method: 'DELETE' });
+
+  // Unfollow
+  await b.call('/api/users/post_a/follow', { method: 'POST' });
+  const unfollow = await b.call('/api/users/post_a/follow', { method: 'DELETE' });
+  assert.equal(unfollow.data.following, false);
+  assert.equal(unfollow.data.followers, 0);
+
+  // Owner comment delete (post owner) + post delete sirf owner
+  const delCommentByOwner = await a.call(`/api/comments/${commentId}`, { method: 'DELETE' });
+  assert.equal(delCommentByOwner.status, 200);
+  const delPostByOther = await stranger.call(`/api/posts/${postId}`, { method: 'DELETE' });
+  assert.equal(delPostByOther.status, 404);
+  const adminDel = await adminClient.call(`/api/admin/posts/${text.data.post.id}`, { method: 'DELETE' });
+  assert.equal(adminDel.status, 200);
+  const delPost = await a.call(`/api/posts/${postId}`, { method: 'DELETE' });
+  assert.equal(delPost.status, 200);
+  const gone = await stranger.call(`/api/posts/${postId}`);
+  assert.equal(gone.status, 404);
 });
