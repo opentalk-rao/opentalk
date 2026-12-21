@@ -689,6 +689,20 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   );
   CREATE INDEX IF NOT EXISTS idx_instagram_embeds_order
     ON instagram_embeds(sort_order, id);
+  CREATE TABLE IF NOT EXISTS instagram_link_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shortcode TEXT NOT NULL UNIQUE,
+    permalink TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'reel',
+    title TEXT NOT NULL DEFAULT '',
+    account_name TEXT NOT NULL DEFAULT '',
+    account_handle TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'mix',
+    source TEXT NOT NULL DEFAULT 'admin',
+    status TEXT NOT NULL DEFAULT 'queued',
+    created_at INTEGER NOT NULL,
+    activated_at INTEGER NOT NULL DEFAULT 0
+  );
   `);
 }
 
@@ -4516,19 +4530,94 @@ function listYouTubeChannels() {
 }
 function seedYouTubeChannels() {
   ensureYouTubeColumns();
-  if (getSetting('youtube_auto_channels_seeded_v1') === '1') return;
-  const seed = [
-    ['UCCtY0k5L4auUOsUfFua029g', 'Muse Shorts Creat', '@MuseCreat', 'facts', 'medium'],
-    ['UCt4t-jeY85JegMlZ-E5UWtA', 'Aaj Tak', '@aajtak', 'news', 'bada'],
-    ['UCj22tfcQrWG7EMEKS0qLeEg', 'CarryMinati', '@CarryMinati', 'comedy', 'bada'],
-    ['UCOhHO2ICt0ti9KAh-QHvttQ', 'Technical Guruji', '@TechnicalGuruji', 'tech', 'bada'],
-  ];
   const insert = db.prepare(
     `INSERT OR IGNORE INTO youtube_auto_channels
        (channel_id, name, handle, enabled, category, creator_size, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)`
   );
-  for (const [cid, name, handle, cat, size] of seed) insert.run(cid, name, handle, cat, size, now());
-  setSetting('youtube_auto_channels_seeded_v1', '1');
+  if (getSetting('youtube_auto_channels_seeded_v1') !== '1') {
+    const seed = [
+      ['UCCtY0k5L4auUOsUfFua029g', 'Muse Shorts Creat', '@MuseCreat', 'facts', 'medium'],
+      ['UCt4t-jeY85JegMlZ-E5UWtA', 'Aaj Tak', '@aajtak', 'news', 'bada'],
+      ['UCj22tfcQrWG7EMEKS0qLeEg', 'CarryMinati', '@CarryMinati', 'comedy', 'bada'],
+      ['UCOhHO2ICt0ti9KAh-QHvttQ', 'Technical Guruji', '@TechnicalGuruji', 'tech', 'bada'],
+    ];
+    for (const [cid, name, handle, cat, size] of seed) insert.run(cid, name, handle, cat, size, now());
+    setSetting('youtube_auto_channels_seeded_v1', '1');
+  }
+  // Seed v2 (2026-12-22): pool me sirf 4 channel the, isliye ek hi creator
+  // baar-baar aa raha tha. Bahut saare Hindi creator jode — comedy sabse
+  // zyada (mix me comedy 40%), zyadatar medium/chhota, bada sirf 2 naye
+  // (bada ~5% niyam salamat). Har channel ID 2026-12-22 ko channel page
+  // (externalId) + RSS feed se verify kiya gaya tha, guess nahi hai.
+  // INSERT OR IGNORE: admin ke purane badlav overwrite nahi honge,
+  // duplicate nahi banega.
+  if (getSetting('youtube_auto_channels_seeded_v2') !== '1') {
+    const seedV2 = [
+      // comedy (14)
+      ['UCqwUrj10mAEsqezcItqvwEw', 'BB Ki Vines', '@BBKiVines', 'comedy', 'bada'],
+      ['UC7eHZXheF8nVOfwB2PEslMw', 'ashish chanchlani vines', '@AshishChanchlaniVines', 'comedy', 'medium'],
+      ['UCt4atlExw8aj3Bm79nv1fig', 'Round2hell', '@Round2Hell', 'comedy', 'medium'],
+      ['UC_vcKmg67vjMP7ciLnSxSHQ', 'Amit Bhadana', '@AmitBhadana', 'comedy', 'medium'],
+      ['UCfLuT3JwLx8rvHjHfTymekw', 'Triggered Insaan', '@TriggeredInsaan', 'comedy', 'medium'],
+      ['UClfos9f7uDdoun8ZyE9jYFg', 'Fukra Insaan', '@FukraInsaan', 'comedy', 'medium'],
+      ['UCPtPyb4VvaNqjkbL_tSVFVA', 'Thugesh', '@Thugesh', 'comedy', 'medium'],
+      ['UCw-MAyENxFQmVTOLwlg9YkA', 'Lakshay Chaudhary', '@LakshayChaudhary', 'comedy', 'chhota'],
+      ['UCx6F-rETGiz7xf_vkMmX2yQ', 'Mythpat', '@Mythpat', 'comedy', 'medium'],
+      ['UC7sRFTKIbH4NNpFXmpUAWuA', 'Be YouNick', '@BeYouNick', 'comedy', 'medium'],
+      ['UCYLS9TSah19IsB8yyUpiDzg', 'Jordindian', '@Jordindian', 'comedy', 'chhota'],
+      ['UCHxjqzF8Ut8-YubTNdtLl0A', 'Elvish Yadav Vlogs', '@ElvishYadavVlogs', 'comedy', 'medium'],
+      ['UCqANbfSMAAMnoygItPvIR0g', 'BakLOL', '@BakLOL', 'comedy', 'chhota'],
+      ['UCqNH56x9g4QYVpzmWTzqVYg', 'Dynamo Gaming', '@DynamoGaming', 'comedy', 'medium'],
+      // facts (6)
+      ['UC00ifCvU8YOOzbL3RdiSTDw', 'GetsetflySCIENCE by Gaurav Thakur', '@GetSetFly', 'facts', 'medium'],
+      ['UCGdPm5Aq081vVD7ih9jZf6Q', 'FactTechz', '@FactTechz', 'facts', 'medium'],
+      ['UCPN9q7_IXl9zZhgvrpqjeyg', 'Fact Mantra', '@FactMantra', 'facts', 'medium'],
+      ['UCd-1pQG-2H5IJl4Jkmy3bXw', 'FactoFusion', '@FactoFusion', 'facts', 'chhota'],
+      ['UCHn_TVwTJs-fv_LqiR6dohg', 'FACTIFIED', '@Factified', 'facts', 'medium'],
+      ['UCC6gbNO098rkQKCU0ZaLITQ', "Facts' Mine", '@FactsMine', 'facts', 'chhota'],
+      // news (8)
+      ['UCRWFSbif-RFENbBrSiez1DA', 'ABP NEWS', '@abpnews', 'news', 'medium'],
+      ['UCttspZesZIDEwwpVIgoZtWQ', 'IndiaTV', '@indiatv', 'news', 'medium'],
+      ['UCPP3etACgdUWvizcES1dJ8Q', 'News18 India', '@News18India', 'news', 'medium'],
+      ['UCIvaYmXn910QMdemBG3v1pQ', 'Zee News', '@zeenews', 'news', 'medium'],
+      ['UCOutOIcn_oho8pyVN3Ng-Pg', 'TV9 Bharatvarsh', '@tv9bharatvarsh', 'news', 'medium'],
+      ['UC7wXt18f2iA3EDXeqAVuKng', 'Republic Bharat', '@RepublicBharat', 'news', 'medium'],
+      ['UCO0akufu9MOzyz3nvGIXAAw', 'News24', '@News24', 'news', 'chhota'],
+      ['UCcH1_Lw_VbQoxGgDJ2OW0LQ', 'India News', '@indianews', 'news', 'chhota'],
+      // tech (6)
+      ['UCXUJJNoP1QupwsYIWFXmsZg', 'Tech Burner', '@TechBurner', 'tech', 'medium'],
+      ['UCEPL07qzVsOcHd3sMUws65g', 'Trakin Tech', '@TrakinTech', 'tech', 'medium'],
+      ['UC8vlDm5xvbxOrCvdu9UNOiA', 'Techno Ruhez', '@TechnoRuhez', 'tech', 'medium'],
+      ['UCO2WJZKQoDW4Te6NHx4KfTg', 'Geekyranjit', '@GeekyRanjit', 'tech', 'medium'],
+      ['UCS261lQDXjMvc8Jck-2CQEg', 'Gyan Therapy', '@GyanTherapy', 'tech', 'medium'],
+      ['UC1tVU8H153ZFO9eRsxdJlhA', 'Technology Gyan', '@TechnologyGyan', 'tech', 'chhota'],
+      // study (8)
+      ['UCiGyWN6DEbnj2alu7iapuKQ', 'Physics Wallah - Alakh Pandey', '@PhysicsWallah', 'study', 'bada'],
+      ['UC9dyrsYEmD4iGJ8Oz1G5dpw', 'Dear Sir', '@DearSir', 'study', 'medium'],
+      ['UCT2OYGLtOyyui_9MGrnfyzA', "Let'stute", '@LetsTute', 'study', 'chhota'],
+      ['UCx1VY57UmjU76Tgq8YwkklA', 'Unacademy India', '@Unacademy', 'study', 'medium'],
+      ['UC5H9MzrMkJ5iuN11vV2PLhA', 'Rojgar with Ankit', '@RojgarwithAnkit', 'study', 'medium'],
+      ['UC3HS6gQ79jjn4xHxogw0HiA', 'Magnet Brains', '@MagnetBrainsEducation', 'study', 'medium'],
+      ['UCgM9qPLv7R-hTRQIGa4wgKA', 'Testbook', '@Testbook', 'study', 'medium'],
+      ['UC1L2JoMpcY6MRLhFd3gg5Xg', 'Adda247 Bank Exams', '@Adda247', 'study', 'medium'],
+      // sports (6)
+      ['UCVXCo0W9pk2dDkEBNLhTt7A', 'Sports Tak', '@SportsTak', 'sports', 'medium'],
+      ['UCmqfX0S3x0I3uwLkPdpX03w', 'Star Sports', '@starsports', 'sports', 'medium'],
+      ['UCjFw-0Vdfy2KW78NClGECXw', 'Sports Yaari', '@SportsYaari', 'sports', 'chhota'],
+      ['UCSRQXk5yErn4e14vN76upOw', 'Cricbuzz', '@cricbuzz', 'sports', 'medium'],
+      ['UCPckg9pijh0KjJm4X0Xhviw', 'News24 Sports', '@News24Sports', 'sports', 'chhota'],
+      ['UC5oTaFLOFlLNeAJt_dt5rBw', 'CricTracker', '@crictracker', 'sports', 'medium'],
+      // motivation (6)
+      ['UCUjDgofZpHEg5-3fbxbVboQ', 'CoachBSR', '@CoachBSR', 'motivation', 'chhota'],
+      ['UCqXCX2DnQZh8e4VNT7MPTtA', 'Dr Ujjwal Patni Business coach', '@UjjwalPatni', 'motivation', 'medium'],
+      ['UCKjJXmZxk1SiTUQUB28KHpw', 'TsMadaan', '@TSMadaan', 'motivation', 'chhota'],
+      ['UCZQDF0x18Xe6RZayvod99zA', 'Him-eesh Madaan', '@HimeeshMadaan', 'motivation', 'medium'],
+      ['UCQdyCrZpGq4Bbu6V8LPUDWg', 'BKShivani', '@BKShivani', 'motivation', 'medium'],
+      ['UCz22l7kbce-uFJAoaZqxD1A', 'Gaur Gopal Das', '@GaurGopalDas', 'motivation', 'medium'],
+    ];
+    for (const [cid, name, handle, cat, size] of seedV2) insert.run(cid, name, handle, cat, size, now());
+    setSetting('youtube_auto_channels_seeded_v2', '1');
+  }
 }
 function parseYouTubeRss(xml) {
   const items = [];
@@ -4558,7 +4647,10 @@ async function refreshYouTubeAutoFeed(force = false) {
     const channels = db.prepare(
       'SELECT * FROM youtube_auto_channels WHERE enabled=1'
     ).all().filter((ch) => force || now() - (ch.last_fetched_at || 0) > YT_AUTO_TTL_MS);
-    await Promise.all(channels.map(async (ch) => {
+    // Pool bada hai (50+ channel): ek saath sab par bojh na pade, isliye
+    // 10-10 ke batch me RSS lao.
+    for (let bi = 0; bi < channels.length; bi += 10) {
+    await Promise.all(channels.slice(bi, bi + 10).map(async (ch) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
       try {
@@ -4603,6 +4695,12 @@ async function refreshYouTubeAutoFeed(force = false) {
           .run(now(), String(e.message || e).slice(0, 200), ch.id);
       } finally { clearTimeout(timer); }
     }));
+    }
+    // Bahut purani auto video pool se hatao taaki taaza creator ki jagah
+    // bani rahe. Haath se jodi (manual) video kabhi nahi hat ti.
+    db.prepare(
+      "DELETE FROM youtube_shorts WHERE source='auto' AND published_at>0 AND published_at<?"
+    ).run(now() - 120 * 24 * 60 * 60 * 1000);
     return { added, channels: channels.length };
   })();
   try { return await ytAutoRefreshing; } finally { ytAutoRefreshing = null; }
@@ -4623,15 +4721,35 @@ function ytCreatorKey(row) {
 // - Sirf Shorts dikhe; lambi video ka chance kewal ~4%.
 // - Nayi Shorts (1 mahine ke andar upload) ~60%, purani ~40%.
 // - Mix me comedy 40% salamat (har 10 me 4, jab comedy uplabdh ho).
+// - Ek creator ke baad agle 10 slot tak wahi creator dobara nahi aayega
+//   (dusre creator uplabdh hon tab) — poori feed par lagu hard niyam.
 // - Ek creator ek baar aa jaye to dobara aane ka chance 70% kam:
 //   uski har agli video ka weight 0.3 guna ho jata hai (0.3, 0.09, ...),
 //   isliye alag-alag creator zyada aate hain.
 // Pool me kisi size/category ki video kam ho to quota dusre se bhar jata
 // hai — feed kabhi khaali nahi rukti, dohrao bhi nahi hota.
+// Pool: haath se jodi saari video + auto video me sabse taaza 500.
+// (Sirf LIMIT 300 lene se naye channel ki video pool me ghus hi nahi pati thi.)
+function allYouTubeShortRows() {
+  // Har channel se sabse taaza 10 video — koi ek bada/news channel pool
+  // par chha na jaye aur purane comedy Shorts bhi pool me rahen.
+  return db.prepare(
+    `SELECT * FROM youtube_shorts WHERE source<>'auto'
+     UNION ALL
+     SELECT id, video_id, title, channel_name, channel_handle, sort_order,
+            source, channel_id, published_at, category, creator_size,
+            video_kind, created_at FROM (
+       SELECT *, ROW_NUMBER() OVER (
+         PARTITION BY channel_id ORDER BY published_at DESC, id DESC
+       ) AS rn FROM youtube_shorts WHERE source='auto'
+     ) WHERE rn <= 10`
+  ).all();
+}
+const YT_CREATOR_GAP = 10;
 function shuffledYouTubeShorts(category = 'mix') {
   ensureYouTubeColumns();
   const cat = normalizeYtCategory(category);
-  let rows = db.prepare('SELECT * FROM youtube_shorts LIMIT 300').all();
+  let rows = allYouTubeShortRows();
   if (cat !== 'mix') rows = rows.filter((r) => normalizeYtCategory(r.category) === cat);
   const len = Math.min(200, rows.length);
   if (!len) return [];
@@ -4711,6 +4829,7 @@ function shuffledYouTubeShorts(category = 'mix') {
 
   const pool = rows.slice();
   const seenCreator = new Map();
+  const lastCreatorSlot = new Map();
   const assigned = { bada: 0, medium: 0, chhota: 0 };
   const out = [];
   for (let slot = 0; slot < len && pool.length; slot++) {
@@ -4743,12 +4862,17 @@ function shuffledYouTubeShorts(category = 'mix') {
       const wantFresh = freshSlots.has(slot);
       const penalty = (r) => {
         let pen = 0;
+        // Hard diversity niyam: ek creator ke baad agle 10 slot tak wahi
+        // creator dobara nahi (dusre creator uplabdh hon tab). Ye galti
+        // baaki sab quota se badi hai, isliye penalty sabse zyada.
+        const lastSlot = lastCreatorSlot.get(ytCreatorKey(r));
+        if (lastSlot !== undefined && slot - lastSlot <= YT_CREATOR_GAP) pen += 55;
         const size = normalizeCreatorSize(r.creator_size);
         if (wantSize && size !== wantSize) {
-          pen += size === 'bada' ? 10 : wantSize === 'bada' ? 2 : 3;
+          pen += size === 'bada' ? 20 : wantSize === 'bada' ? 2 : 3;
         }
         const isLong = normalizeVideoKind(r.video_kind) === 'long';
-        if (isLong !== wantLong) pen += isLong ? 10 : 6;
+        if (isLong !== wantLong) pen += isLong ? 60 : 6;
         if (isFreshShort(r, at) !== wantFresh) pen += 4;
         return pen;
       };
@@ -4756,6 +4880,14 @@ function shuffledYouTubeShorts(category = 'mix') {
       for (const r of candidates) best = Math.min(best, penalty(r));
       sized = candidates.filter((r) => penalty(r) === best);
     }
+    // Quota hisse ke baad bhi 10-slot gap niyam lagu rahe: gap todne wale
+    // candidate tabhi bachen jab koi dusra creator bacha hi na ho
+    // (pool chhota ho to jitna sambhav ho utna gap).
+    const gapOk = sized.filter((r) => {
+      const lastSlot = lastCreatorSlot.get(ytCreatorKey(r));
+      return lastSlot === undefined || slot - lastSlot > YT_CREATOR_GAP;
+    });
+    if (gapOk.length) sized = gapOk;
     // Repeat penalty: creator jitni baar aa chuka, weight utna 0.3 guna.
     let totalWeight = 0;
     const weights = sized.map((r) => {
@@ -4771,6 +4903,7 @@ function shuffledYouTubeShorts(category = 'mix') {
     }
     pool.splice(pool.indexOf(picked), 1);
     seenCreator.set(ytCreatorKey(picked), (seenCreator.get(ytCreatorKey(picked)) || 0) + 1);
+    lastCreatorSlot.set(ytCreatorKey(picked), slot);
     assigned[normalizeCreatorSize(picked.creator_size)] += 1;
     out.push(picked);
   }
@@ -4792,7 +4925,7 @@ function normalizeSearchText(v) {
 function searchYouTubeShorts(query) {
   ensureYouTubeColumns();
   const q = normalizeSearchText(String(query || '').slice(0, 80));
-  const rows = db.prepare('SELECT * FROM youtube_shorts LIMIT 300').all();
+  const rows = allYouTubeShortRows();
   const counts = {};
   for (const r of rows) {
     const c = normalizeYtCategory(r.category);
@@ -5048,21 +5181,593 @@ function instagramEmbedView(row) {
     profileUrl: row.account_handle
       ? `https://www.instagram.com/${String(row.account_handle).replace(/^@/, '')}/` : '',
     sortOrder: row.sort_order,
+    addedBy: row.added_by || 'admin',
+    botLabel: row.added_by === 'bot' ? '🤖 Instagram Link Bot' : '',
+    source: row.source || 'admin',
+    category: row.category || 'mix',
+    botId: row.bot_id || 0,
+    createdAt: row.created_at || 0,
+    popularity: row.popularity || 1,
   };
 }
-function listInstagramEmbeds() {
-  return db.prepare(
+
+// ---- Instagram Link Bot ----
+// Bot Instagram me login/scrape NAHI karta. Wo sirf:
+// 1. Public web search ke khule result page se instagram.com/reel link
+//    dhundhta hai (halki frequency, source block kare to ruk jata hai),
+// 2. Dhundhe link admin ki manzoori ke liye rakhta hai (default),
+// 3. Approve hue / admin ke diye link queue se roz ki tay sankhya me
+//    official embed ke roop me feed me lagata hai.
+// Fake like/comment/view kabhi nahi; reel official embed se hi chalti hai.
+function ensureInstagramBotTables() {
+  db.exec(`CREATE TABLE IF NOT EXISTS instagram_link_queue (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shortcode TEXT NOT NULL UNIQUE,
+    permalink TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'reel',
+    title TEXT NOT NULL DEFAULT '',
+    account_name TEXT NOT NULL DEFAULT '',
+    account_handle TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'mix',
+    source TEXT NOT NULL DEFAULT 'admin',
+    status TEXT NOT NULL DEFAULT 'queued',
+    created_at INTEGER NOT NULL,
+    activated_at INTEGER NOT NULL DEFAULT 0
+  )`);
+  const cols = db.prepare('PRAGMA table_info(instagram_embeds)').all().map((c) => c.name);
+  if (cols.length && !cols.includes('added_by')) {
+    db.exec("ALTER TABLE instagram_embeds ADD COLUMN added_by TEXT NOT NULL DEFAULT 'admin'");
+  }
+  if (cols.length && !cols.includes('source')) {
+    db.exec("ALTER TABLE instagram_embeds ADD COLUMN source TEXT NOT NULL DEFAULT 'admin'");
+  }
+  if (cols.length && !cols.includes('category')) {
+    db.exec("ALTER TABLE instagram_embeds ADD COLUMN category TEXT NOT NULL DEFAULT 'mix'");
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS instagram_link_bots (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'comedy',
+    query TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  )`);
+  if (cols.length && !cols.includes('bot_id')) {
+    db.exec("ALTER TABLE instagram_embeds ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 0");
+  }
+  if (cols.length && !cols.includes('popularity')) {
+    db.exec("ALTER TABLE instagram_embeds ADD COLUMN popularity INTEGER NOT NULL DEFAULT 1");
+  }
+  const qCols = db.prepare('PRAGMA table_info(instagram_link_queue)').all().map((c) => c.name);
+  if (qCols.length && !qCols.includes('bot_id')) {
+    db.exec("ALTER TABLE instagram_link_queue ADD COLUMN bot_id INTEGER NOT NULL DEFAULT 0");
+  }
+  if (qCols.length && !qCols.includes('seen_count')) {
+    db.exec("ALTER TABLE instagram_link_queue ADD COLUMN seen_count INTEGER NOT NULL DEFAULT 1");
+  }
+  seedInstagramLinkBots();
+  if (qCols.length && !qCols.includes('category')) {
+    db.exec("ALTER TABLE instagram_link_queue ADD COLUMN category TEXT NOT NULL DEFAULT 'mix'");
+  }
+  if (qCols.length && !qCols.includes('source')) {
+    db.exec("ALTER TABLE instagram_link_queue ADD COLUMN source TEXT NOT NULL DEFAULT 'admin'");
+  }
+}
+// 100 Instagram Link Bot: alag-alag category/shabd par kaam karte hain,
+// comedy sabse zyada. Ye bot user account NAHI hain — aam user ko kahin
+// nahi dikhte, sirf admin panel me inka hisaab dikhta hai.
+const IG_BOT_CATEGORY_PLAN = [
+  ['comedy', 38], ['shayari', 10], ['motivation', 10], ['facts', 10],
+  ['news', 8], ['cricket', 7], ['tech', 5], ['study', 4],
+  ['khana', 3], ['desi', 2], ['bhakti', 2], ['love', 1],
+];
+const IG_BOT_QUERY_WORDS = {
+  comedy: ['hindi comedy', 'desi comedy hindi', 'hindi funny', 'comedy india hindi'],
+  shayari: ['hindi shayari', 'urdu shayari hindi', 'sad shayari hindi'],
+  motivation: ['hindi motivation', 'motivational hindi india'],
+  facts: ['hindi facts', 'facts india hindi', 'gyaan hindi'],
+  news: ['hindi news india', 'samachar hindi india'],
+  cricket: ['cricket india hindi', 'ipl hindi india'],
+  tech: ['mobile tips hindi india', 'tech hindi india'],
+  study: ['study hindi india', 'exam hindi india'],
+  khana: ['khana recipe hindi india', 'desi khana hindi'],
+  desi: ['gaon desi life hindi', 'desi life india hindi'],
+  bhakti: ['bhakti hindi india', 'bhajan hindi'],
+  love: ['love shayari hindi india'],
+};
+const IG_BOT_QUERY_SUFFIX = ['', 'india', 'viral', 'trending'];
+function seedInstagramLinkBots() {
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO instagram_link_bots (id, name, category, query, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)'
+  );
+  const update = db.prepare(
+    'UPDATE instagram_link_bots SET name=?, category=?, query=? WHERE id=?'
+  );
+  const planV2 = getSetting('ig_link_bots_plan_v3') === '1';
+  let id = 0;
+  for (const [category, total] of IG_BOT_CATEGORY_PLAN) {
+    const words = IG_BOT_QUERY_WORDS[category];
+    for (let i = 0; i < total; i++) {
+      id += 1;
+      const phrase = words[i % words.length];
+      const suffix = IG_BOT_QUERY_SUFFIX[Math.floor(i / words.length) % IG_BOT_QUERY_SUFFIX.length];
+      const query = `site:instagram.com/reel ${phrase}${suffix ? ` ${suffix}` : ''}`;
+      insert.run(id, `Link Bot ${id}`, category, query, now());
+      // Niche plan badle to purane bot ki category/query update ho,
+      // admin ka chalu/band wala faisla waise hi rahe.
+      if (!planV2) update.run(`Link Bot ${id}`, category, query, id);
+    }
+  }
+  if (!planV2) setSetting('ig_link_bots_plan_v3', '1');
+}
+function igBotStats() {
+  ensureInstagramBotTables();
+  const bots = db.prepare('SELECT * FROM instagram_link_bots ORDER BY id ASC').all();
+  return bots.map((bot) => {
+    const done = db.prepare(
+      'SELECT COUNT(*) AS c, COALESCE(MAX(created_at),0) AS last_at FROM instagram_embeds WHERE bot_id=?'
+    ).get(bot.id);
+    const queued = db.prepare(
+      "SELECT COUNT(*) AS c FROM instagram_link_queue WHERE bot_id=? AND status='queued'"
+    ).get(bot.id).c;
+    const pending = db.prepare(
+      "SELECT COUNT(*) AS c FROM instagram_link_queue WHERE bot_id=? AND status='pending'"
+    ).get(bot.id).c;
+    return {
+      id: bot.id, name: bot.name, category: bot.category, query: bot.query,
+      enabled: !!bot.enabled, reelsPosted: done.c, lastPostedAt: done.last_at,
+      queuedCount: queued, pendingCount: pending,
+    };
+  });
+}
+function igLinkBotSettings() {
+  const perDayRaw = Number(getSetting('ig_link_bot_per_day'));
+  return {
+    enabled: getSetting('ig_link_bot_enabled') !== '0',
+    // Raftaar: 100 bot baari-baari, har lagbhag 15 minute me 1 reel
+    // = din me lagbhag 96-100 (default).
+    perDay: Number.isFinite(perDayRaw) && perDayRaw >= 1 && perDayRaw <= 500
+      ? Math.floor(perDayRaw) : 96,
+    // Rao ka order: manzoori bhi automatic — default ON. Admin chahe to
+    // band karke har link pehle manzoori hisse me manga sakta hai.
+    autoApprove: getSetting('ig_link_bot_auto_approve') !== '0',
+    lastRunAt: Number(getSetting('ig_link_bot_last_run_at')) || 0,
+    lastActivatedAt: Number(getSetting('ig_link_bot_last_activated_at')) || 0,
+    lastDiscoveryAt: Number(getSetting('ig_link_bot_last_discovery_at')) || 0,
+    lastMessage: getSetting('ig_link_bot_last_message') || '',
+    lastError: getSetting('ig_link_bot_last_error') || '',
+    discoverySource: 'DuckDuckGo public search (lite.duckduckgo.com)',
+    popularityNote: 'Popular ka andaza: jo reel kai jagah dikhe aur haal me lagi ho, wo pehle/upar aati hai. Instagram ke asal view/like ginne ka official rasta nahi hai, isliye nakli number nahi dikhate.',
+  };
+}
+function igLinkBotState() {
+  ensureInstagramBotTables();
+  const counts = {};
+  for (const row of db.prepare(
+    'SELECT status, COUNT(*) AS c FROM instagram_link_queue GROUP BY status'
+  ).all()) counts[row.status] = row.c;
+  const pending = db.prepare(
+    "SELECT * FROM instagram_link_queue WHERE status='pending' ORDER BY id ASC LIMIT 100"
+  ).all().map(igQueueView);
+  const queued = db.prepare(
+    "SELECT * FROM instagram_link_queue WHERE status='queued' ORDER BY id ASC LIMIT 100"
+  ).all().map(igQueueView);
+  return {
+    ...igLinkBotSettings(),
+    label: '🤖 Instagram Link Bot',
+    pendingCount: counts.pending || 0,
+    queuedCount: counts.queued || 0,
+    doneCount: counts.done || 0,
+    rejectedCount: counts.rejected || 0,
+    activeCount: db.prepare('SELECT COUNT(*) AS c FROM instagram_embeds').get().c,
+    pending, queued,
+    bots: igBotStats(),
+    totalBots: 100,
+    enabledBots: db.prepare('SELECT COUNT(*) AS c FROM instagram_link_bots WHERE enabled=1').get().c,
+    postedToday: db.prepare(
+      'SELECT COUNT(*) AS c FROM instagram_embeds WHERE bot_id>0 AND created_at>=?'
+    ).get(now() - 24 * 60 * 60 * 1000).c,
+    postedTotal: db.prepare(
+      'SELECT COUNT(*) AS c FROM instagram_embeds WHERE bot_id>0'
+    ).get().c,
+  };
+}
+function igQueueView(row) {
+  return {
+    id: row.id, shortcode: row.shortcode, permalink: row.permalink,
+    kind: row.kind, title: row.title || '', category: row.category || 'mix',
+    source: row.source || 'admin', status: row.status,
+    accountName: row.account_name || '', accountHandle: row.account_handle || '',
+    createdAt: row.created_at, activatedAt: row.activated_at || 0, botId: row.bot_id || 0,
+    seenCount: row.seen_count || 1,
+  };
+}
+// Link queue/manzoori me dalo. Duplicate (feed, queue, manzoori ya reject
+// hue) aur galat link pehle hi saaf ho jate hain.
+function queueInstagramLinks(urls, { status = 'queued', source = 'admin', category = 'mix', title = '', accountName = '', accountHandle = '', botId = 0 } = {}) {
+  ensureInstagramBotTables();
+  let added = 0; let duplicates = 0; let invalid = 0;
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO instagram_link_queue
+       (shortcode, permalink, kind, title, account_name, account_handle, category, source, status, created_at, bot_id, seen_count)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const item of urls.slice(0, 200)) {
+    const url = typeof item === 'string' ? item : item.url;
+    const seenCount = typeof item === 'string' ? 1 : Math.max(1, item.seenCount || 1);
+    const parsed = parseInstagramLink(url);
+    if (!parsed) { invalid += 1; continue; }
+    const inFeed = db.prepare('SELECT id FROM instagram_embeds WHERE shortcode=?').get(parsed.shortcode);
+    if (inFeed) {
+      // Pehle se lagi reel phir dikhi = popular nishan, feed me upar aayegi.
+      // Dobara dalna kabhi nahi.
+      db.prepare('UPDATE instagram_embeds SET popularity=popularity+? WHERE id=?')
+        .run(seenCount, inFeed.id);
+      duplicates += 1; continue;
+    }
+    const inQueue = db.prepare(
+      "SELECT id, status FROM instagram_link_queue WHERE shortcode=?"
+    ).get(parsed.shortcode);
+    if (inQueue) {
+      if (inQueue.status === 'queued' || inQueue.status === 'pending') {
+        db.prepare('UPDATE instagram_link_queue SET seen_count=seen_count+? WHERE id=?')
+          .run(seenCount, inQueue.id);
+      }
+      duplicates += 1; continue;
+    }
+    const handle = accountHandle || (parsed.handleFromUrl ? `@${parsed.handleFromUrl}` : '');
+    const info = insert.run(parsed.shortcode, parsed.permalink, parsed.kind,
+      String(title || '').slice(0, 160), String(accountName || '').slice(0, 80),
+      String(handle || '').slice(0, 40), category, source, status, now(), botId || 0, seenCount);
+    if (info.changes) added += 1; else duplicates += 1;
+  }
+  return { added, duplicates, invalid };
+}
+function activateQueuedInstagramLinks(count) {
+  ensureInstagramBotTables();
+  let activated = 0;
+  const rows = db.prepare(
+    `SELECT q.* FROM instagram_link_queue q
+     LEFT JOIN instagram_link_bots b ON b.id = q.bot_id
+     WHERE q.status='queued' AND (q.bot_id=0 OR b.enabled=1)
+     ORDER BY q.seen_count DESC, q.id ASC LIMIT ?`
+  ).all(Math.max(0, count));
+  for (const row of rows) {
+    const inFeed = db.prepare('SELECT id FROM instagram_embeds WHERE shortcode=?').get(row.shortcode);
+    if (!inFeed) {
+      const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM instagram_embeds').get();
+      db.prepare(
+        `INSERT OR IGNORE INTO instagram_embeds
+           (shortcode, permalink, kind, title, account_name, account_handle, sort_order, created_at, added_by, source, category, bot_id, popularity)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bot', ?, ?, ?, ?)`
+      ).run(row.shortcode, row.permalink, row.kind, row.title, row.account_name,
+        row.account_handle, maxRow.m + 1, now(), row.source || 'admin', row.category || 'mix',
+        row.bot_id || 0, row.seen_count || 1);
+      activated += 1;
+    }
+    db.prepare("UPDATE instagram_link_queue SET status='done', activated_at=? WHERE id=?")
+      .run(now(), row.id);
+  }
+  if (activated) setSetting('ig_link_bot_last_activated_at', String(now()));
+  return activated;
+}
+// Samay par chalne wala kaam: roz ki tay sankhya ke hisab se antar rakh
+// kar queue se link feed me lagao. Bot band ho to kuch nahi hota.
+function runInstagramLinkBot({ force = false } = {}) {
+  ensureInstagramBotTables();
+  const cfg = igLinkBotSettings();
+  setSetting('ig_link_bot_last_run_at', String(now()));
+  if (!cfg.enabled) {
+    setSetting('ig_link_bot_last_message', 'Bot band hai — koi link nahi laga.');
+    return { activated: 0, skipped: 'disabled' };
+  }
+  let count = 0;
+  // Pehli baar chalte hi pehla batch (lagbhag 10 reel) turant lage, taaki
+  // Instagram hissa khaali na dikhe. Uske baad tay antar (default har
+  // ghante 1) se nayi reel aati rahegi.
+  if (!force && getSetting('ig_link_bot_first_batch_done') !== '1') {
+    const queuedCount = db.prepare(
+      "SELECT COUNT(*) AS c FROM instagram_link_queue WHERE status='queued'"
+    ).get().c;
+    if (queuedCount > 0) {
+      const activated = activateQueuedInstagramLinks(Math.min(10, queuedCount));
+      setSetting('ig_link_bot_first_batch_done', '1');
+      setSetting('ig_link_bot_last_message',
+        `Bot ne pehla batch lagaya: ${activated} reel. Ab har lagbhag ${Math.round(1440 / cfg.perDay)} minute me 1 nayi reel aayegi (din me lagbhag ${cfg.perDay}).`);
+      return { activated, firstBatch: true };
+    }
+    return { activated: 0, skipped: 'queue-empty' };
+  }
+  if (force) {
+    count = 1;
+  } else {
+    const intervalMs = (24 * 60 * 60 * 1000) / cfg.perDay;
+    const elapsed = now() - cfg.lastActivatedAt;
+    if (cfg.lastActivatedAt && elapsed < intervalMs) {
+      return { activated: 0, skipped: 'wait' };
+    }
+    count = cfg.lastActivatedAt
+      ? Math.min(cfg.perDay, Math.max(1, Math.floor(elapsed / intervalMs)))
+      : 1;
+  }
+  const activated = activateQueuedInstagramLinks(count);
+  setSetting('ig_link_bot_last_message', activated
+    ? `Bot ne ${activated} link feed me lagaya.`
+    : 'Queue khaali hai — lagane ko koi link nahi.');
+  return { activated };
+}
+// Public search result page se reel link nikaalo (Instagram ki site ko
+// haath nahi lagta). Page me link seedha ya URL-encoded dono roop me
+// aa sakte hain.
+const IG_UNSAFE_WORDS = [
+  'sex', 'porn', 'xxx', 'nude', 'naked', 'adult', 'erotic', 'onlyfans',
+  'casino', 'betting', 'satta', 'gambling', 'free followers',
+  'crypto giveaway', 'earn money fast', 'hot girl', 'sexy',
+];
+function extractInstagramLinksFromPublicPage(text) {
+  const decoded = String(text || '')
+    .replace(/&amp;/g, '&')
+    .replace(/%2F/gi, '/').replace(/%3A/gi, ':');
+  const found = new Map();
+  const re = /instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,30})/g;
+  let m;
+  while ((m = re.exec(decoded)) !== null && found.size < 30) {
+    const parsed = parseInstagramLink(`https://www.instagram.com/${m[1]}/${m[2]}/`);
+    if (!parsed) continue;
+    if (found.has(parsed.shortcode)) {
+      // Ek hi reel kai jagah dikhe to popular ka nishan — pehle lagegi,
+      // lekin lagegi ek hi baar.
+      found.get(parsed.shortcode).seenCount += 1;
+      continue;
+    }
+    // Link ke aas-paas ka text suraksha jaanch ke liye
+    const context = decoded.slice(Math.max(0, m.index - 300), m.index + 300)
+      .replace(/<[^>]*>/g, ' ').toLowerCase();
+    const unsafe = IG_UNSAFE_WORDS.some((w) => context.includes(w));
+    found.set(parsed.shortcode, { ...parsed, unsafe, seenCount: 1 });
+  }
+  return [...found.values()];
+}
+const IG_DISCOVERY_ROTATION = [
+  ['comedy', 'site:instagram.com/reel hindi comedy funny'],
+  ['comedy', 'site:instagram.com/reel comedy viral india'],
+  ['facts', 'site:instagram.com/reel hindi facts interesting'],
+  ['comedy', 'site:instagram.com/reel funny hindi reel'],
+  ['motivation', 'site:instagram.com/reel hindi motivation'],
+  ['news', 'site:instagram.com/reel hindi news viral'],
+  ['tech', 'site:instagram.com/reel tech hindi tips'],
+  ['comedy', 'site:instagram.com/reel desi comedy'],
+];
+let igDiscoveryRunning = null;
+async function discoverInstagramLinks({ force = false } = {}) {
+  ensureInstagramBotTables();
+  const cfg = igLinkBotSettings();
+  if (!cfg.enabled) return { found: 0, skipped: 'disabled' };
+  // Halki frequency: ghante me ek khoj, ek hi query, baari-baari bot.
+  // Source par bojh nahi; queue peeche bharti rehti hai.
+  const discoveryGap = cfg.lastError ? 6 * 60 * 60 * 1000 : 60 * 60 * 1000;
+  if (!force && cfg.lastDiscoveryAt && now() - cfg.lastDiscoveryAt < discoveryGap) {
+    return { found: 0, skipped: cfg.lastError ? 'backoff' : 'wait' };
+  }
+  if (igDiscoveryRunning) return igDiscoveryRunning;
+  igDiscoveryRunning = (async () => {
+    const idx = Number(getSetting('ig_link_bot_discovery_idx')) || 0;
+    // Baari-baari agla chalu bot; band bot chhod do.
+    let bot = null;
+    for (let step = 0; step < 100; step++) {
+      const candidate = db.prepare('SELECT * FROM instagram_link_bots WHERE id=?')
+        .get(((idx + step) % 100) + 1);
+      if (candidate && candidate.enabled) {
+        bot = candidate;
+        setSetting('ig_link_bot_discovery_idx', String(idx + step + 1));
+        break;
+      }
+    }
+    if (!bot) {
+      setSetting('ig_link_bot_last_error', 'Saare 100 bot band hain — khoj ruki hai.');
+      return { found: 0, skipped: 'all-bots-off' };
+    }
+    const category = bot.category;
+    const query = bot.query;
+    setSetting('ig_link_bot_last_discovery_at', String(now()));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const resp = await trendFetch(
+        `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`,
+        { signal: controller.signal, headers: {
+          'User-Agent': 'OpenTalkBot/1.0 (+https://opentalk-production.up.railway.app)',
+          Accept: 'text/html',
+        } }
+      );
+      if (!resp || !resp.ok) {
+        throw new Error(`Public source jawab nahi de raha (${resp ? resp.status : 'network'}) — bot ruka hai, haath se link dal sakte ho.`);
+      }
+      const text = await resp.text();
+      if (text.length > 2 * 1024 * 1024) throw new Error('Public source ka jawab bahut bada hai — bot ruka hai.');
+      const links = extractInstagramLinksFromPublicPage(text).slice(0, 10);
+      if (!links.length) {
+        throw new Error('Public source se is baar koi reel link nahi mila — bot agli baar phir dekhega, haath se link dal sakte ho.');
+      }
+      // Auto-approve (default ON) sirf surakshit reel/post link ke liye:
+      // gande/adult/spam shabd wala ya tv link manzoori hisse me jayega,
+      // khud feed me nahi lagega.
+      const safe = links.filter((l) => !l.unsafe && (l.kind === 'reel' || l.kind === 'post'));
+      const held = links.filter((l) => l.unsafe || !(l.kind === 'reel' || l.kind === 'post'));
+      const queuedResult = cfg.autoApprove
+        ? queueInstagramLinks(safe.map((l) => ({ url: l.permalink, seenCount: l.seenCount })),
+            { status: 'queued', source: 'DuckDuckGo public search', category, botId: bot.id })
+        : { added: 0, duplicates: 0, invalid: 0 };
+      const pendingLinks = cfg.autoApprove ? held : links;
+      const pendingResult = queueInstagramLinks(pendingLinks.map((l) => ({ url: l.permalink, seenCount: l.seenCount })),
+        { status: 'pending', source: 'DuckDuckGo public search', category, botId: bot.id });
+      const result = {
+        added: queuedResult.added + pendingResult.added,
+        duplicates: queuedResult.duplicates + pendingResult.duplicates,
+      };
+      setSetting('ig_link_bot_last_error', '');
+      setSetting('ig_link_bot_last_message',
+        `Bot ne ${category} ke ${result.added} naye link dhundhe (${queuedResult.added} auto-approve queue me, ${pendingResult.added} manzoori ke intezaar me), ${result.duplicates} duplicate chhode.`);
+      return { found: result.added, botId: bot.id, botName: bot.name, autoApproved: queuedResult.added,
+        pending: pendingResult.added, duplicates: result.duplicates, category,
+        status: cfg.autoApprove ? 'queued' : 'pending' };
+    } catch (e) {
+      // Imaandari se haalat dikhao, jhootha automatic mat dikhao.
+      setSetting('ig_link_bot_last_error', String(e.message || e).slice(0, 300));
+      return { found: 0, error: String(e.message || e) };
+    } finally { clearTimeout(timer); }
+  })();
+  try { return await igDiscoveryRunning; } finally { igDiscoveryRunning = null; }
+}
+function listInstagramEmbeds(adminView = false) {
+  ensureInstagramBotTables();
+  let rows = db.prepare(
     'SELECT * FROM instagram_embeds ORDER BY sort_order ASC, id ASC LIMIT 200'
-  ).all().map(instagramEmbedView);
+  ).all();
+  if (!adminView && rows.length > 1) {
+    // Har baar random kram; haal me lagi nayi aur popular (kai jagah
+    // dikhi) reel ko zyada chance, purani dheere-dheere peeche.
+    // Asal Instagram view/like ginne ka official rasta nahi hai, isliye
+    // popular ka andaza sirf inhi nishanon se hai.
+    const at = now();
+    rows = rows.slice().map((row) => {
+      const ageDays = Math.max(0, (at - (row.created_at || at)) / 86400000);
+      const weight = 1 + Math.min(5, (row.popularity || 1) - 1)
+        + 3 / (1 + ageDays);
+      return { row, key: Math.pow(Math.random(), 1 / weight) };
+    }).sort((a, b) => b.key - a.key).map((x) => x.row);
+    const mixed = [];
+    const rest = rows.slice();
+    while (rest.length) {
+      const prevCat = mixed.length ? (mixed[mixed.length - 1].category || 'mix') : null;
+      let idx = rest.findIndex((r) => (r.category || 'mix') !== prevCat);
+      if (idx < 0) idx = 0;
+      mixed.push(rest.splice(idx, 1)[0]);
+    }
+    rows = mixed;
+  }
+  return rows.map((row) => {
+    const view = instagramEmbedView(row);
+    if (!adminView) {
+      // Bot aam user ko bilkul nahi dikhte — sirf reel dikhti hai.
+      delete view.addedBy; delete view.botLabel;
+      delete view.source; delete view.botId; delete view.popularity;
+    }
+    return view;
+  });
 }
 app.get('/api/instagram-embeds', guestFeedLimiter, (req, res) => {
   res.json({ ok: true, guest: !userFromRequest(req), embeds: listInstagramEmbeds() });
 });
 app.get('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) => {
-  res.json({ ok: true, embeds: listInstagramEmbeds() });
+  res.json({ ok: true, embeds: listInstagramEmbeds(true), bot: igLinkBotState() });
+});
+app.post('/api/admin/instagram-link-bot', requireAuth, requireAdmin, async (req, res) => {
+  const body = req.body || {};
+  if (body.enabled !== undefined) {
+    setSetting('ig_link_bot_enabled', body.enabled ? '1' : '0');
+    auditAdmin(req, 'instagram_link_bot.toggle', 'instagram_link_bot', 0, body.enabled ? 'on' : 'off');
+  }
+  if (body.perDay !== undefined) {
+    const perDay = Math.floor(Number(body.perDay));
+    if (!Number.isFinite(perDay) || perDay < 1 || perDay > 500) {
+      return res.status(400).json({ ok: false, error: 'Roz ke link 1 se 500 ke beech rakho.' });
+    }
+    setSetting('ig_link_bot_per_day', String(perDay));
+    auditAdmin(req, 'instagram_link_bot.per_day', 'instagram_link_bot', 0, String(perDay));
+  }
+  if (body.autoApprove !== undefined) {
+    setSetting('ig_link_bot_auto_approve', body.autoApprove ? '1' : '0');
+    auditAdmin(req, 'instagram_link_bot.auto_approve', 'instagram_link_bot', 0, body.autoApprove ? 'on' : 'off');
+  }
+  if (body.allBotsEnabled !== undefined) {
+    ensureInstagramBotTables();
+    db.prepare('UPDATE instagram_link_bots SET enabled=?').run(body.allBotsEnabled ? 1 : 0);
+    auditAdmin(req, 'instagram_link_bot.all_toggle', 'instagram_link_bot', 0,
+      body.allBotsEnabled ? 'on' : 'off');
+  }
+  if (body.botId !== undefined && body.botEnabled !== undefined) {
+    ensureInstagramBotTables();
+    db.prepare('UPDATE instagram_link_bots SET enabled=? WHERE id=?')
+      .run(body.botEnabled ? 1 : 0, Number(body.botId));
+    auditAdmin(req, 'instagram_link_bot.bot_toggle', 'instagram_link_bot',
+      Number(body.botId), body.botEnabled ? 'on' : 'off');
+  }
+  let discovery = null;
+  if (body.discoverNow) {
+    discovery = await discoverInstagramLinks({ force: true });
+    auditAdmin(req, 'instagram_link_bot.discover', 'instagram_link_bot', 0, JSON.stringify(discovery));
+  }
+  // Manzoori: ek ya saare pending link approve/reject
+  if (body.approveId || body.approveAll || body.rejectId || body.rejectAll) {
+    ensureInstagramBotTables();
+    if (body.approveAll) {
+      db.prepare("UPDATE instagram_link_queue SET status='queued' WHERE status='pending'").run();
+    } else if (body.approveId) {
+      db.prepare("UPDATE instagram_link_queue SET status='queued' WHERE id=? AND status='pending'")
+        .run(Number(body.approveId));
+    }
+    if (body.rejectAll) {
+      db.prepare("UPDATE instagram_link_queue SET status='rejected' WHERE status='pending'").run();
+    } else if (body.rejectId) {
+      db.prepare("UPDATE instagram_link_queue SET status='rejected' WHERE id=? AND status='pending'")
+        .run(Number(body.rejectId));
+    }
+    auditAdmin(req, 'instagram_link_bot.approval', 'instagram_link_bot', 0,
+      JSON.stringify({ approveId: body.approveId || null, approveAll: !!body.approveAll,
+        rejectId: body.rejectId || null, rejectAll: !!body.rejectAll }));
+  }
+  let run = null;
+  if (body.postNow) {
+    run = runInstagramLinkBot({ force: true });
+    auditAdmin(req, 'instagram_link_bot.post_now', 'instagram_link_bot', 0, JSON.stringify(run));
+  } else if (body.runNow) {
+    run = runInstagramLinkBot();
+    auditAdmin(req, 'instagram_link_bot.run_now', 'instagram_link_bot', 0, JSON.stringify(run));
+  }
+  const bot = igLinkBotState();
+  let message = 'Bot setting save ho gayi.';
+  if (discovery) {
+    message = discovery.error
+      ? `Bot link nahi dhundh paya: ${discovery.error}`
+      : `Bot ne ${discovery.found} naye link dhundhe (${discovery.category}).`;
+  } else if (run) {
+    message = run.skipped === 'disabled'
+      ? 'Bot band hai — pehle bot chalu karo, phir link lagega.'
+      : run.activated ? `Bot ne ${run.activated} link feed me lagaya.`
+        : 'Queue khaali hai — pehle link dhundho ya haath se dalo.';
+  }
+  res.json({ ok: true, bot, embeds: listInstagramEmbeds(true), discovery, run, message });
+});
+app.get('/api/admin/instagram-link-bot/bots/:id', requireAuth, requireAdmin, (req, res) => {
+  ensureInstagramBotTables();
+  const bot = db.prepare('SELECT * FROM instagram_link_bots WHERE id=?')
+    .get(Number(req.params.id));
+  if (!bot) return res.status(404).json({ ok: false, error: 'Bot nahi mila.' });
+  const reels = db.prepare(
+    'SELECT * FROM instagram_embeds WHERE bot_id=? ORDER BY id DESC LIMIT 100'
+  ).all(bot.id).map((row) => instagramEmbedView(row));
+  const queued = db.prepare(
+    "SELECT * FROM instagram_link_queue WHERE bot_id=? AND status IN ('queued','pending') ORDER BY id ASC LIMIT 100"
+  ).all(bot.id).map(igQueueView);
+  res.json({ ok: true, bot: igBotStats().find((b) => b.id === bot.id), reels, queued });
 });
 app.post('/api/admin/instagram-embeds', requireAuth, requireAdmin, (req, res) => {
   const body = req.body || {};
+  // Ek saath bahut saare link: seedha feed me nahi girenge, bot ki queue
+  // me jayenge aur bot roz ki tay sankhya me lagata rahega.
+  const bulkUrls = Array.isArray(body.urls)
+    ? body.urls.map((u) => String(u || '').trim()).filter(Boolean)
+    : String(body.url || '').split(/\s+/).map((u) => u.trim()).filter(Boolean);
+  if (bulkUrls.length > 1) {
+    const result = queueInstagramLinks(bulkUrls, { status: 'queued', source: 'admin' });
+    auditAdmin(req, 'instagram_link_bot.queue_bulk', 'instagram_link_queue', 0, JSON.stringify(result));
+    return res.status(201).json({
+      ok: true, queued: result.added, duplicates: result.duplicates, invalid: result.invalid,
+      embeds: listInstagramEmbeds(true), bot: igLinkBotState(),
+      message: `${result.added} link 🤖 Instagram Link Bot ki queue me gaya — bot roz ki tay sankhya me feed me lagata rahega.${result.duplicates ? ` ${result.duplicates} duplicate chhoda.` : ''}${result.invalid ? ` ${result.invalid} galat link chhoda.` : ''}`,
+    });
+  }
   const parsed = parseInstagramLink(body.url);
   if (!parsed) {
     return res.status(400).json({ ok: false, error: 'Instagram link sahi nahi laga. Reel ya post ka poora link dalo, jaise https://www.instagram.com/reel/…' });
@@ -9757,9 +10462,21 @@ io.on('connection', (socket) => {
 seedBots();
 seedYouTubeShorts();
 seedYouTubeChannels();
+ensureInstagramBotTables();
 if (process.env.NODE_ENV !== 'test') {
   refreshYouTubeAutoFeed(false).catch(() => {});
   setInterval(() => refreshYouTubeAutoFeed(false).catch(() => {}), 30 * 60 * 1000).unref?.();
+  // Instagram Link Bot: har 10 minute me dekho queue se link lagana hai
+  // kya (roz ki sankhya ke antar se), aur 6 ghante me ek baar public
+  // source se naye link dhundho. Restart ke baad bhi haalat DB se aati hai.
+  // Pehle link dhundho (auto-approve queue), phir pehla batch lagao.
+  discoverInstagramLinks()
+    .then(() => runInstagramLinkBot())
+    .catch(() => {});
+  setInterval(() => {
+    runInstagramLinkBot();
+    discoverInstagramLinks().catch(() => {});
+  }, 10 * 60 * 1000).unref?.();
 }
 ensureLifeVerse();
 startBotScheduler();
