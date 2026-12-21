@@ -49,14 +49,61 @@ function fmtDate(ts) {
     day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
   });
 }
-function verifiedBadge() {
-  const node = el('span', 'verified-badge');
-  node.title = 'Verified account';
-  node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.8 14.5 4l3.2-.5 1 3.1 3 1.3-1.2 3 1.2 3-3 1.3-1 3.1-3.2-.5L12 20.2 9.5 17.8l-3.2.5-1-3.1-3-1.3 1.2-3-1.2-3 3-1.3 1-3.1 3.2.5Z"/><path d="m8.6 12.4 2.3 2.3 4.5-4.8" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// Badge: none/blue/silver/golden tick, owner crown + khaas title pill.
+// verified:true ho to blue tick fallback hai (purana data).
+const BADGE_OPTIONS = [
+  ['none', 'Koi badge nahi'],
+  ['blue', 'Blue tick'],
+  ['silver', 'Silver tick'],
+  ['golden', 'Golden tick'],
+  ['owner', 'Owner crown'],
+];
+const BADGE_LABELS = {
+  blue: 'Blue tick — verified account',
+  silver: 'Silver tick — khaas verified account',
+  golden: 'Golden tick — sabse khaas verified account',
+  owner: 'Owner — OpenTalk ke malik',
+};
+function badgeKindOf(user) {
+  if (!user) return 'none';
+  let kind = user.badge || 'none';
+  if (!BADGE_LABELS[kind]) kind = 'none';
+  if (kind === 'none' && user.verified) kind = 'blue';
+  return kind;
+}
+function badgeNode(user) {
+  const kind = typeof user === 'string' ? user : badgeKindOf(user);
+  if (!BADGE_LABELS[kind]) return null;
+  const node = el('span', `verified-badge user-badge badge-${kind}`);
+  node.title = BADGE_LABELS[kind];
+  node.setAttribute('aria-label', BADGE_LABELS[kind]);
+  if (kind === 'owner') {
+    node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="rgba(120,72,0,.55)" stroke-width="1" stroke-linejoin="round" d="M3 8.2 7.4 12 12 4.8 16.6 12 21 8.2l-1.7 9.3H4.7Z"/><circle cx="3" cy="6.4" r="1.7" fill="currentColor"/><circle cx="12" cy="3.4" r="1.7" fill="currentColor"/><circle cx="21" cy="6.4" r="1.7" fill="currentColor"/><path d="M5.4 20.4h13.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  } else {
+    node.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.8 14.5 4l3.2-.5 1 3.1 3 1.3-1.2 3 1.2 3-3 1.3-1 3.1-3.2-.5L12 20.2 9.5 17.8l-3.2.5-1-3.1-3-1.3 1.2-3-1.2-3 3-1.3 1-3.1 3.2.5Z"/><path d="m8.6 12.4 2.3 2.3 4.5-4.8" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  }
   return node;
+}
+function verifiedBadge() { return badgeNode('blue'); }
+function appendBadgeTitle(nameEl, user) {
+  const badge = badgeNode(user);
+  if (badge) {
+    const animCls = typeof effectClass === 'function'
+      ? effectClass('badgeAnim', effectsOfUser(user).badgeAnim) : null;
+    if (animCls) badge.classList.add(animCls);
+    nameEl.appendChild(badge);
+  }
+  let title = user && user.title ? String(user.title).trim().slice(0, 40) : '';
+  if (!title && badgeKindOf(user) === 'owner') title = 'Founder';
+  if (title) {
+    const pill = el('span', `title-pill title-${badgeKindOf(user)}`, title);
+    pill.title = title;
+    nameEl.appendChild(pill);
+  }
 }
 function avatarNode(user) {
   const node = el('div', 'avatar');
+  if (typeof applyAvatarFrame === 'function') applyAvatarFrame(node, user);
   if (user.avatar) {
     const img = document.createElement('img');
     img.src = user.avatar;
@@ -95,11 +142,12 @@ const STAT_LABELS = [
   ['callsToday', 'Aaj ki calls'],
   ['statusesActive', 'Active status'],
   ['totalPosts', 'Kul post'],
+  ['totalReels', 'Kul reels'],
   ['postsToday', 'Aaj ki post'],
   ['totalFollows', 'Kul follow'],
   ['reportsPending', 'Pending reports'],
   ['feedbackNew', 'Naya feedback'],
-  ['verifiedUsers', 'Blue tick wale'],
+  ['verifiedUsers', 'Badge wale users'],
   ['suspendedUsers', 'Suspend users'],
 ];
 function userItem(u, withActions) {
@@ -108,8 +156,13 @@ function userItem(u, withActions) {
   top.appendChild(avatarNode(u));
   const main = el('div', 'item-main');
   const name = el('div', 'item-name');
-  name.appendChild(el('span', '', u.name || '(naam nahi banaya)'));
-  if (u.verified) name.appendChild(verifiedBadge());
+  const userNameText = el('span', '', u.name || '(naam nahi banaya)');
+  if (typeof effectClass === 'function') {
+    const nameCls = effectClass('name', effectsOfUser(u).name);
+    if (nameCls) userNameText.classList.add('effect-name-text', nameCls);
+  }
+  name.appendChild(userNameText);
+  appendBadgeTitle(name, u);
   if (u.isAdmin) name.appendChild(el('span', 'tag resolved', 'ADMIN'));
   if (u.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
   if (u.online) name.appendChild(el('span', 'tag online', 'online'));
@@ -120,17 +173,54 @@ function userItem(u, withActions) {
     `Join: ${fmtDate(u.createdAt)} · Last active: ${u.lastSeenAt ? fmtDate(u.lastSeenAt) : 'kabhi nahi'}`));
   top.appendChild(main);
   item.appendChild(top);
+  if (withActions) {
+    const badgeRow = el('div', 'badge-controls');
+    const badgeLabel = el('label', 'badge-control-label', 'Badge');
+    const badgeSelect = document.createElement('select');
+    badgeSelect.className = 'badge-select';
+    badgeSelect.setAttribute('aria-label', 'Badge chuno');
+    for (const [value, label] of BADGE_OPTIONS) {
+      const opt = document.createElement('option');
+      opt.value = value; opt.textContent = label;
+      badgeSelect.appendChild(opt);
+    }
+    badgeSelect.value = badgeKindOf(u);
+    badgeLabel.appendChild(badgeSelect);
+    const titleLabel = el('label', 'badge-control-label badge-title-label', 'Khaas title (40 akshar tak)');
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.className = 'badge-title-input';
+    titleInput.maxLength = 40;
+    titleInput.placeholder = 'Jaise: Founder, Creator, VIP';
+    titleInput.value = u.title || '';
+    titleInput.setAttribute('aria-label', 'Khaas title');
+    titleLabel.appendChild(titleInput);
+    const preview = el('span', 'badge-preview');
+    const syncPreview = () => {
+      preview.textContent = '';
+      appendBadgeTitle(preview, { badge: badgeSelect.value, title: titleInput.value.trim() || null });
+      if (!preview.childNodes.length) preview.appendChild(el('span', 'muted small', 'koi badge nahi'));
+    };
+    badgeSelect.addEventListener('change', syncPreview);
+    titleInput.addEventListener('input', syncPreview);
+    syncPreview();
+    const saveBadge = actionBtn('Badge save karo', 'primary', async () => {
+      const title = titleInput.value.trim().slice(0, 40);
+      const data = await api(`/api/admin/users/${u.id}`, {
+        method: 'PATCH',
+        body: { badge: badgeSelect.value, title: title || null },
+      });
+      u.badge = badgeSelect.value;
+      u.title = title || null;
+      u.verified = badgeSelect.value !== 'none';
+      toast(data.message || 'Badge save ho gaya.');
+      await Promise.all([loadUsers(), loadStats()]);
+    });
+    badgeRow.append(badgeLabel, titleLabel, preview, saveBadge);
+    item.appendChild(badgeRow);
+  }
   if (withActions && !u.isAdmin) {
     const actions = el('div', 'actions');
-    actions.appendChild(actionBtn(
-      u.verified ? 'Blue tick hatao' : 'Blue tick do', u.verified ? 'ghost' : 'primary',
-      async () => {
-        const data = await api(`/api/admin/users/${u.id}`, {
-          method: 'PATCH', body: { verified: !u.verified },
-        });
-        toast(data.message);
-        await Promise.all([loadUsers(), loadStats()]);
-      }));
     actions.appendChild(actionBtn(
       u.suspended ? 'Suspend hatao' : 'Suspend karo', u.suspended ? 'ok' : 'warn',
       async () => {
@@ -153,6 +243,7 @@ function userItem(u, withActions) {
 }
 async function loadStats() {
   const data = await api('/api/admin/stats');
+  if (data.admin && data.admin.id) adminSelf = data.admin;
   $('admin-who').textContent =
     `Admin: ${data.admin.name || ''} ${data.admin.username ? `@${data.admin.username}` : ''} · ${data.admin.email}`;
   const grid = $('stats-grid');
@@ -175,7 +266,7 @@ async function loadStats() {
   fb.textContent = String(data.stats.feedbackNew || '');
 }
 $('btn-refresh-stats').addEventListener('click', async () => {
-  try { await loadStats(); toast('Dashboard refresh ho gaya.'); }
+  try { await loadStats(); loadAnalytics(); toast('Dashboard refresh ho gaya.'); }
   catch (e) { toast(e.message, true); }
 });
 
@@ -204,7 +295,7 @@ async function loadReports() {
     const item = el('div', 'item');
     const name = el('div', 'item-name');
     name.appendChild(el('span', '', `Report: ${r.reported.name || ''} @${r.reported.username || ''}`));
-    if (r.reported.verified) name.appendChild(verifiedBadge());
+    appendBadgeTitle(name, r.reported);
     if (r.reported.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPEND'));
     name.appendChild(el('span', `tag ${r.status}`, r.status));
     item.appendChild(name);
@@ -265,8 +356,9 @@ async function loadPosts() {
     const item = el('div', 'item');
     const name = el('div', 'item-name');
     name.appendChild(el('span', '', `${post.author.name || ''} @${post.author.username || ''}`));
-    if (post.author.verified) name.appendChild(verifiedBadge());
+    appendBadgeTitle(name, post.author);
     name.appendChild(el('span', 'tag', post.type));
+    if (post.featured) name.appendChild(el('span', 'tag resolved', 'FEATURED'));
     item.appendChild(name);
     item.appendChild(el('div', 'item-sub',
       `${post.authorEmail || ''} · ${fmtDate(post.createdAt)} · ${post.likeCount} like · ${post.commentCount} comment`));
@@ -282,6 +374,13 @@ async function loadPosts() {
       item.appendChild(video);
     }
     const actions = el('div', 'actions');
+    actions.appendChild(actionBtn(post.featured ? 'Featured hatao' : 'Featured karo', post.featured ? 'ghost' : 'ok', async () => {
+      const d = await api(`/api/admin/content/posts/${post.id}`, {
+        method: 'PATCH', body: { featured: !post.featured },
+      });
+      toast(d.message || (post.featured ? 'Featured hat gaya.' : 'Featured ho gaya.'));
+      await loadPosts();
+    }));
     actions.appendChild(actionBtn('Post delete karo', 'danger', async () => {
       if (!confirm(`@${post.author.username} ki ye post delete kar dein?`)) return;
       const d = await api(`/api/admin/posts/${post.id}`, { method: 'DELETE' });
@@ -312,7 +411,7 @@ async function loadFeedback() {
     const item = el('div', 'item');
     const name = el('div', 'item-name');
     name.appendChild(el('span', '', `${f.user.name || ''} @${f.user.username || ''}`));
-    if (f.user.verified) name.appendChild(verifiedBadge());
+    appendBadgeTitle(name, f.user);
     name.appendChild(el('span', 'tag', CATEGORY_LABELS[f.category] || f.category));
     name.appendChild(el('span', `tag ${f.status}`, f.status));
     item.appendChild(name);
@@ -418,13 +517,15 @@ $('btn-create-ann').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- audit
 const ACTION_LABELS = {
-  'user.verify': 'Blue tick diya', 'user.unverify': 'Blue tick hataya',
+  'user.verify': 'Blue tick diya', 'user.unverify': 'Blue tick hataya', 'user.badge': 'Badge/title badla', 'user.effects': 'Special effects badle',
   'user.suspend': 'User suspend kiya', 'user.unsuspend': 'Suspend hataya',
   'user.delete': 'User delete kiya',
   'report.resolved': 'Report resolve ki', 'report.dismissed': 'Report dismiss ki',
   'report.pending': 'Report pending me ki',
   'feedback.read': 'Feedback padha', 'feedback.resolved': 'Feedback resolve kiya',
   'feedback.new': 'Feedback naya mark kiya', 'feedback.reply': 'Feedback ka reply bheja',
+  'content.delete': 'Content delete kiya', 'content.featured': 'Featured badla',
+  'settings.update': 'Site settings badli', 'reel.delete': 'Reel delete ki',
   'announcement.create': 'Announcement lagaya', 'announcement.on': 'Announcement chalu kiya',
   'announcement.off': 'Announcement band kiya', 'announcement.delete': 'Announcement delete kiya',
 };
@@ -442,9 +543,509 @@ async function loadAudit() {
   $('audit-empty').hidden = data.audit.length > 0;
 }
 
+
+// ---------------------------------------------------------------- analytics
+let analyticsDays = 7;
+async function loadAnalytics(days = analyticsDays) {
+  analyticsDays = days;
+  $('btn-analytics-7').className = `btn small-btn ${days === 7 ? 'primary' : 'ghost'}`;
+  $('btn-analytics-30').className = `btn small-btn ${days === 30 ? 'primary' : 'ghost'}`;
+  const chart = $('analytics-chart');
+  chart.textContent = '';
+  chart.appendChild(el('p', 'muted small', 'Analytics aa raha hai…'));
+  try {
+    const data = await api(`/api/admin/analytics?days=${days}`);
+    const series = data.series || data.days || data.analytics || [];
+    chart.textContent = '';
+    $('analytics-empty').hidden = series.length > 0;
+    if (!series.length) return;
+    const max = Math.max(1, ...series.flatMap((d) => [d.users || 0, d.posts || 0, d.reels || 0]));
+    for (const d of series) {
+      const group = el('div', 'chart-group');
+      const bars = el('div', 'chart-bars');
+      for (const key of ['users', 'posts', 'reels']) {
+        const bar = el('div', `chart-bar ${key}`);
+        const value = d[key] || 0;
+        bar.style.height = `${Math.max(2, Math.round((value / max) * 100))}%`;
+        bar.title = `${key}: ${value}`;
+        bars.appendChild(bar);
+      }
+      group.appendChild(bars);
+      const label = d.date
+        ? new Date(d.date).toLocaleDateString('hi-IN', { day: 'numeric', month: 'short' })
+        : (d.label || '');
+      group.appendChild(el('span', 'chart-label', label));
+      group.title = `${label} · Users ${d.users || 0} · Posts ${d.posts || 0} · Reels ${d.reels || 0}`;
+      chart.appendChild(group);
+    }
+  } catch (e) {
+    chart.textContent = '';
+    $('analytics-empty').hidden = false;
+    $('analytics-empty').textContent = `Analytics nahi aaya: ${e.message}`;
+  }
+}
+$('btn-analytics-7').addEventListener('click', () => loadAnalytics(7));
+$('btn-analytics-30').addEventListener('click', () => loadAnalytics(30));
+
+// ---------------------------------------------------------------- moderation
+let moderationType = 'posts';
+const MOD_LABELS = { posts: 'Post', reels: 'Reel', status: 'Status', comments: 'Comment' };
+async function loadModeration(type = moderationType) {
+  moderationType = type;
+  document.querySelectorAll('.mod-chip').forEach((c) => c.classList.toggle('active', c.dataset.modType === type));
+  const list = $('moderation-list');
+  list.textContent = '';
+  list.appendChild(el('p', 'muted small', 'Content aa raha hai…'));
+  try {
+    const data = await api(`/api/admin/content?type=${encodeURIComponent(type)}`);
+    const items = data.items || data[type] || data.content || [];
+    list.textContent = '';
+    for (const item of items) list.appendChild(moderationItem(type, item));
+    $('moderation-empty').hidden = items.length > 0;
+  } catch (e) {
+    list.textContent = '';
+    $('moderation-empty').hidden = false;
+    $('moderation-empty').textContent = e.message;
+  }
+}
+function moderationItem(type, item) {
+  const node = el('div', 'item');
+  const author = item.author || item.user || {};
+  const name = el('div', 'item-name');
+  name.appendChild(el('span', '', `${author.name || ''} @${author.username || ''}`.trim() || MOD_LABELS[type]));
+  appendBadgeTitle(name, author);
+  name.appendChild(el('span', 'tag', MOD_LABELS[type]));
+  if (item.featured) name.appendChild(el('span', 'tag resolved', 'FEATURED'));
+  if (item.type && type === 'status') name.appendChild(el('span', 'tag', item.type));
+  node.appendChild(name);
+  node.appendChild(el('div', 'item-sub',
+    `${item.authorEmail || author.email || ''} · ${fmtDate(item.createdAt)}${item.likeCount != null ? ` · ${item.likeCount} like` : ''}${item.commentCount != null ? ` · ${item.commentCount} comment` : ''}`));
+  const text = item.caption || item.body || '';
+  if (text) node.appendChild(el('div', 'item-body', text));
+  const mediaUrl = item.mediaUrl || (item.mediaItems && item.mediaItems[0] && item.mediaItems[0].url);
+  const mediaType = item.type || (item.mediaItems && item.mediaItems[0] && item.mediaItems[0].type);
+  if (mediaUrl && (mediaType === 'image' || type === 'posts' || type === 'status')) {
+    if (mediaType !== 'video' && type !== 'reels') {
+      const img = document.createElement('img');
+      img.src = mediaUrl; img.alt = 'Content photo'; img.className = 'admin-post-media'; img.loading = 'lazy';
+      img.addEventListener('error', () => img.remove(), { once: true });
+      node.appendChild(img);
+    }
+  }
+  if (mediaUrl && (mediaType === 'video' || type === 'reels')) {
+    const video = document.createElement('video');
+    video.src = mediaUrl; video.controls = true; video.playsInline = true;
+    video.className = 'admin-post-media'; video.preload = 'metadata';
+    node.appendChild(video);
+  }
+  const actions = el('div', 'actions');
+  if (type === 'posts' || type === 'reels') {
+    actions.appendChild(actionBtn(item.featured ? 'Featured hatao' : 'Featured karo', item.featured ? 'ghost' : 'ok', async () => {
+      const d = await api(`/api/admin/content/${type}/${item.id}`, {
+        method: 'PATCH', body: { featured: !item.featured },
+      });
+      toast(d.message || (item.featured ? 'Featured hat gaya.' : 'Featured ho gaya.'));
+      await loadModeration(type);
+    }));
+  }
+  actions.appendChild(actionBtn(`${MOD_LABELS[type]} delete karo`, 'danger', async () => {
+    if (!confirm(`Ye ${MOD_LABELS[type].toLowerCase()} hamesha ke liye delete kar dein?`)) return;
+    const d = await api(`/api/admin/content/${type}/${item.id}${item.kind ? `?kind=${encodeURIComponent(item.kind)}` : ''}`, { method: 'DELETE' });
+    toast(d.message || 'Delete ho gaya.');
+    await loadModeration(type);
+    loadStats().catch(() => {});
+  }));
+  node.appendChild(actions);
+  return node;
+}
+document.querySelectorAll('.mod-chip').forEach((chip) => {
+  chip.addEventListener('click', () => loadModeration(chip.dataset.modType));
+});
+
+// ---------------------------------------------------------------- settings
+async function loadSettings() {
+  const data = await api('/api/admin/settings');
+  const settings = data.settings || data;
+  $('set-maintenance').checked = !!(settings.maintenanceMode || settings.maintenance);
+  $('set-registration').checked = settings.registrationOpen !== false && settings.registration !== false;
+  const words = settings.wordFilter || settings.word_filter || settings.blockedWords || [];
+  $('set-word-filter').value = Array.isArray(words) ? words.join('\n') : String(words || '');
+  $('settings-msg').textContent = '';
+}
+$('btn-save-settings').addEventListener('click', async () => {
+  const btn = $('btn-save-settings');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = 'Save ho raha hai…';
+  try {
+    const wordFilter = $('set-word-filter').value.split('\n').map((w) => w.trim()).filter(Boolean);
+    const data = await api('/api/admin/settings', {
+      method: 'PATCH',
+      body: {
+        maintenanceMode: $('set-maintenance').checked,
+        registrationOpen: $('set-registration').checked,
+        wordFilter,
+      },
+    });
+    $('settings-msg').textContent = data.message || 'Settings save ho gayi.';
+    toast(data.message || 'Settings save ho gayi.');
+  } catch (e) {
+    $('settings-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Settings save karo';
+  }
+});
+
+
+
+// ---------------------------------------------------------------- special effects
+let effectTemplates = null;
+let effectsSelectedUser = null;
+let adminSelf = null;
+const EFFECT_CATEGORIES = [
+  ['frame', 'frames', 'Avatar frame', 'effects-frame', 'gallery-frames'],
+  ['name', 'nameEffects', 'Naam rang', 'effects-name', 'gallery-name'],
+  ['bg', 'backgrounds', 'Profile background', 'effects-bg', 'gallery-bg'],
+  ['badgeAnim', 'badgeAnims', 'Badge animation', 'effects-badge-anim', 'gallery-badge-anim'],
+];
+function sanitizeEffectId(id) {
+  return String(id || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function canonicalEffect(kind, id) {
+  const v = sanitizeEffectId(id);
+  if (!v || v === 'none') return null;
+  if (kind === 'frame') {
+    if (/gold/.test(v)) return 'golden-glow';
+    if (/blue|neela|gradient/.test(v)) return 'blue-gradient';
+    if (/flame|fire/.test(v)) return 'flame';
+    if (/frost|ice|snow/.test(v)) return 'frost';
+    if (/lightning|thunder|bijli/.test(v)) return 'lightning';
+    if (/rainbow/.test(v)) return 'rainbow';
+    if (/crown|royal/.test(v)) return 'royal-crown';
+    if (/vip|shine|diamond/.test(v)) return 'vip-shine';
+  }
+  if (kind === 'bg') {
+    if (/sunset/.test(v)) return 'sunset';
+    if (/ocean|sea|neela|blue/.test(v)) return 'ocean';
+    if (/galaxy|star|space/.test(v)) return 'galaxy';
+    if (/royal|dark|gold/.test(v)) return 'dark-royal';
+  }
+  if (kind === 'name') {
+    if (/gold/.test(v)) return 'golden';
+    if (/rainbow/.test(v)) return 'rainbow';
+    if (/pink|rose/.test(v)) return 'pink';
+    if (/purple|violet/.test(v)) return 'purple';
+    if (/green|emerald/.test(v)) return 'green';
+    if (/flame|fire|red/.test(v)) return 'flame';
+    if (/silver/.test(v)) return 'silver';
+    if (/sunset/.test(v)) return 'sunset';
+    if (/ocean/.test(v)) return 'ocean';
+    if (/galaxy/.test(v)) return 'galaxy';
+    if (/frost|ice/.test(v)) return 'frost';
+    if (/blue|neela/.test(v)) return 'blue';
+  }
+  if (kind === 'badgeAnim') {
+    if (/pulse|heartbeat/.test(v)) return 'pulse';
+    if (/bounce|jump/.test(v)) return 'bounce';
+    if (/float/.test(v)) return 'float';
+    if (/spin|rotate/.test(v)) return 'spin';
+    if (/shine|sparkle/.test(v)) return 'shine';
+    if (/glow/.test(v)) return 'glow';
+  }
+  return v;
+}
+function effectClass(kind, id) {
+  const canon = canonicalEffect(kind, id);
+  if (!canon) return null;
+  const prefix = kind === 'frame' ? 'effect-frame-'
+    : kind === 'name' ? 'effect-name-'
+    : kind === 'bg' ? 'effect-bg-' : 'effect-badge-anim-';
+  return `${prefix}${canon}`;
+}
+function effectsOfUser(user) {
+  const fx = (user && user.effects) || {};
+  const out = {
+    frame: fx.frame || 'none', name: fx.name || 'none',
+    bg: fx.bg || 'none', badgeAnim: fx.badgeAnim || 'none',
+  };
+  if (user && user.badge === 'owner') {
+    if (out.frame === 'none') out.frame = 'golden-glow';
+    if (out.bg === 'none') out.bg = 'dark-royal';
+  }
+  return out;
+}
+function applyAvatarFrame(node, user) {
+  for (const cls of [...node.classList]) {
+    if (cls.startsWith('effect-frame-')) node.classList.remove(cls);
+  }
+  const cls = effectClass('frame', effectsOfUser(user).frame);
+  if (cls) node.classList.add(cls);
+  return node;
+}
+function normalizeTemplates(data) {
+  const pick = (list) => (Array.isArray(list) ? list : []).map((t) => (
+    typeof t === 'string' ? { id: t, label: t } : { id: t.id, label: t.label || t.id }
+  )).filter((t) => t.id);
+  return {
+    frames: pick(data && data.frames),
+    nameEffects: pick(data && (data.nameEffects || data.names)),
+    backgrounds: pick(data && (data.backgrounds || data.bgs)),
+    badgeAnims: pick(data && (data.badgeAnims || data.badgeAnimations)),
+  };
+}
+async function loadEffectTemplates() {
+  if (effectTemplates) return effectTemplates;
+  const data = await api('/api/effects/templates');
+  effectTemplates = normalizeTemplates(data);
+  return effectTemplates;
+}
+function effectSelectValue(selectId) {
+  const select = $(selectId);
+  return select ? select.value : 'none';
+}
+function currentEditorEffects() {
+  return {
+    frame: effectSelectValue('effects-frame'),
+    name: effectSelectValue('effects-name'),
+    bg: effectSelectValue('effects-bg'),
+    badgeAnim: effectSelectValue('effects-badge-anim'),
+  };
+}
+function syncEffectsPreview() {
+  const preview = $('effects-preview');
+  if (!preview || !effectsSelectedUser) return;
+  const fx = currentEditorEffects();
+  const user = { ...effectsSelectedUser, effects: fx };
+  preview.textContent = '';
+  preview.className = 'effects-preview';
+  const bgCls = effectClass('bg', fx.bg);
+  if (bgCls) preview.classList.add(bgCls);
+  preview.appendChild(avatarNode(user));
+  const nameWrap = el('div', 'item-main');
+  const name = el('div', 'item-name');
+  const nameText = el('span', '', user.name || `@${user.username || ''}`);
+  const nameCls = effectClass('name', fx.name);
+  if (nameCls) nameText.classList.add('effect-name-text', nameCls);
+  name.appendChild(nameText);
+  appendBadgeTitle(name, user);
+  nameWrap.appendChild(name);
+  nameWrap.appendChild(el('div', 'item-sub', user.username ? `@${user.username}` : user.email || ''));
+  preview.appendChild(nameWrap);
+  // gallery selected state
+  document.querySelectorAll('.effect-card').forEach((card) => {
+    card.classList.toggle('selected', fx[card.dataset.category] === card.dataset.effectId);
+  });
+}
+function fillEffectSelects() {
+  for (const [key, templateKey, , selectId] of EFFECT_CATEGORIES) {
+    const select = $(selectId);
+    select.textContent = '';
+    const noneOpt = document.createElement('option');
+    noneOpt.value = 'none'; noneOpt.textContent = 'Koi nahi (hatao)';
+    select.appendChild(noneOpt);
+    for (const t of effectTemplates[templateKey]) {
+      const opt = document.createElement('option');
+      opt.value = t.id; opt.textContent = t.label;
+      select.appendChild(opt);
+    }
+    select.onchange = syncEffectsPreview;
+  }
+}
+function renderEffectsGrants() {
+  const box = $('effects-grants');
+  box.textContent = '';
+  const granted = new Set((effectsSelectedUser && effectsSelectedUser.grantedEffects) || []);
+  const grantedNorm = new Set([...granted].map((g) => sanitizeEffectId(String(g).split(/[:/]/).pop())));
+  for (const [key, templateKey, label] of EFFECT_CATEGORIES) {
+    for (const t of effectTemplates[templateKey]) {
+      const row = el('label', 'grant-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'grant-checkbox';
+      cb.dataset.effectId = t.id;
+      cb.dataset.category = key;
+      cb.checked = granted.has(t.id) || grantedNorm.has(sanitizeEffectId(t.id));
+      row.append(cb, el('span', '', `${label}: ${t.label}`));
+      box.appendChild(row);
+    }
+  }
+  if (!box.childNodes.length) {
+    box.appendChild(el('p', 'muted small', 'Grant karne ke liye koi template nahi mila.'));
+  }
+}
+function selectEffectsUser(user) {
+  effectsSelectedUser = user;
+  document.querySelectorAll('.effects-user-row').forEach((row) => {
+    row.classList.toggle('selected', String(row.dataset.userId) === String(user.id));
+  });
+  $('effects-editor').hidden = false;
+  $('effects-editor-title').textContent =
+    `${user.name || ''} ${user.username ? `@${user.username}` : ''} ko effect lagao`.trim();
+  $('effects-msg').textContent = '';
+  const fx = user.effects || {};
+  for (const [key, , , selectId] of EFFECT_CATEGORIES) {
+    const select = $(selectId);
+    const value = fx[key] || 'none';
+    select.value = [...select.options].some((o) => o.value === value) ? value : 'none';
+  }
+  renderEffectsGrants();
+  syncEffectsPreview();
+  $('effects-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+async function loadEffectsUsers() {
+  const q = $('effects-user-search').value.trim();
+  const data = await api(`/api/admin/users?q=${encodeURIComponent(q)}&limit=50`);
+  const list = $('effects-user-list');
+  list.textContent = '';
+  for (const u of data.users) {
+    if (u.isAdmin && !adminSelf) adminSelf = u;
+    const row = el('button', 'effects-user-row');
+    row.type = 'button';
+    row.dataset.userId = u.id;
+    row.appendChild(avatarNode(u));
+    const main = el('span', 'effects-user-main');
+    const name = el('span', 'item-name');
+    const nameText = el('span', '', u.name || '(naam nahi banaya)');
+    const nameCls = effectClass('name', effectsOfUser(u).name);
+    if (nameCls) nameText.classList.add('effect-name-text', nameCls);
+    name.appendChild(nameText);
+    appendBadgeTitle(name, u);
+    if (u.isAdmin) name.appendChild(el('span', 'tag resolved', 'OWNER/ADMIN'));
+    main.appendChild(name);
+    main.appendChild(el('span', 'item-sub', `${u.username ? `@${u.username} · ` : ''}${u.email}`));
+    row.appendChild(main);
+    if (effectsSelectedUser && String(effectsSelectedUser.id) === String(u.id)) row.classList.add('selected');
+    row.addEventListener('click', () => selectEffectsUser(u));
+    list.appendChild(row);
+  }
+  $('effects-users-empty').hidden = data.users.length > 0;
+  return data.users;
+}
+function renderEffectsGallery() {
+  for (const [key, templateKey, , selectId, galleryId] of EFFECT_CATEGORIES) {
+    const gallery = $(galleryId);
+    gallery.textContent = '';
+    const noneCard = el('button', 'effect-card');
+    noneCard.type = 'button';
+    noneCard.dataset.category = key;
+    noneCard.dataset.effectId = 'none';
+    noneCard.append(el('span', 'muted', 'Koi nahi'), el('span', 'effect-card-label', 'Effect hatao'));
+    noneCard.addEventListener('click', () => {
+      $(selectId).value = 'none';
+      syncEffectsPreview();
+      if (!effectsSelectedUser) toast('Pehle upar se user chuno, phir Save dabao.');
+    });
+    gallery.appendChild(noneCard);
+    for (const t of effectTemplates[templateKey]) {
+      const card = el('button', 'effect-card');
+      card.type = 'button';
+      card.dataset.category = key;
+      card.dataset.effectId = t.id;
+      if (key === 'frame') {
+        const av = el('span', 'avatar', 'R');
+        const cls = effectClass('frame', t.id);
+        if (cls) av.classList.add(cls);
+        card.appendChild(av);
+      } else if (key === 'name') {
+        const sample = el('span', 'effect-name-sample', 'Rao Kumar');
+        const cls = effectClass('name', t.id);
+        if (cls) sample.classList.add('effect-name-text', cls);
+        card.appendChild(sample);
+      } else if (key === 'bg') {
+        const swatch = el('span', 'effect-bg-swatch');
+        const cls = effectClass('bg', t.id);
+        if (cls) swatch.classList.add(cls);
+        card.appendChild(swatch);
+      } else {
+        const sample = el('span', 'effect-badge-sample user-badge badge-golden');
+        const cls = effectClass('badgeAnim', t.id);
+        if (cls) sample.classList.add(cls);
+        sample.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.8 14.5 4l3.2-.5 1 3.1 3 1.3-1.2 3 1.2 3-3 1.3-1 3.1-3.2-.5L12 20.2 9.5 17.8l-3.2.5-1-3.1-3-1.3 1.2-3-1.2-3 3-1.3 1-3.1 3.2.5Z"/><path d="m8.6 12.4 2.3 2.3 4.5-4.8" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        card.appendChild(sample);
+      }
+      card.appendChild(el('span', 'effect-card-label', t.label));
+      card.addEventListener('click', () => {
+        $(selectId).value = t.id;
+        syncEffectsPreview();
+        if (!effectsSelectedUser) toast('Pehle upar se user chuno, phir Save dabao.');
+        else $('effects-msg').textContent = `${t.label} select ho gaya — Save dabane par lagega.`;
+      });
+      gallery.appendChild(card);
+    }
+  }
+  const total = EFFECT_CATEGORIES.reduce((sum, [, k]) => sum + effectTemplates[k].length, 0);
+  $('effects-gallery-note').textContent = total
+    ? ''
+    : 'Template list khaali aayi hai — backend se effects templates nahi mile.';
+}
+async function loadEffectsAdmin() {
+  await loadEffectTemplates();
+  fillEffectSelects();
+  renderEffectsGallery();
+  await loadEffectsUsers();
+  if (effectsSelectedUser) syncEffectsPreview();
+}
+let effectsSearchTimer = null;
+$('effects-user-search').addEventListener('input', () => {
+  clearTimeout(effectsSearchTimer);
+  effectsSearchTimer = setTimeout(() => loadEffectsUsers().catch((e) => toast(e.message, true)), 300);
+});
+$('btn-effects-self').addEventListener('click', async () => {
+  try {
+    if (!adminSelf) {
+      const users = await loadEffectsUsers();
+      adminSelf = users.find((u) => u.isAdmin) || adminSelf;
+    }
+    if (adminSelf) selectEffectsUser(adminSelf);
+    else toast('Owner wala account list me nahi mila. Search me apna @username likhkar chuno.', true);
+  } catch (e) { toast(e.message, true); }
+});
+$('btn-effects-clear').addEventListener('click', () => {
+  for (const [, , , selectId] of EFFECT_CATEGORIES) $(selectId).value = 'none';
+  syncEffectsPreview();
+  $('effects-msg').textContent = 'Saare effect hatane ke liye select ho gaye — Save dabao. Grant wale checkbox waise hi rahenge.';
+});
+$('btn-effects-grant-all').addEventListener('click', () => {
+  document.querySelectorAll('.grant-checkbox').forEach((cb) => { cb.checked = true; });
+  $('effects-msg').textContent = 'Sab grant select ho gaye — Save dabao.';
+});
+$('btn-effects-save').addEventListener('click', async () => {
+  const btn = $('btn-effects-save');
+  if (!effectsSelectedUser) { toast('Pehle user chuno.', true); return; }
+  if (btn.disabled) return;
+  const effects = currentEditorEffects();
+  const grantedEffects = [...document.querySelectorAll('.grant-checkbox:checked')]
+    .map((cb) => cb.dataset.effectId);
+  btn.disabled = true;
+  btn.textContent = 'Save ho raha hai…';
+  try {
+    const data = await api(`/api/admin/users/${effectsSelectedUser.id}`, {
+      method: 'PATCH',
+      body: { effects, grantedEffects },
+    });
+    effectsSelectedUser.effects = effects;
+    effectsSelectedUser.grantedEffects = grantedEffects;
+    if (adminSelf && String(adminSelf.id) === String(effectsSelectedUser.id)) adminSelf = effectsSelectedUser;
+    $('effects-msg').textContent = data.message || 'Effects save ho gaye.';
+    toast(data.message || 'Effects save ho gaye.');
+    await loadEffectsUsers();
+    syncEffectsPreview();
+  } catch (e) {
+    $('effects-msg').textContent = e.message;
+    toast(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Effects save karo';
+  }
+});
+
 // ---------------------------------------------------------------- tabs + boot
 const LOADERS = {
-  dashboard: loadStats, users: loadUsers, posts: loadPosts, reports: loadReports,
+  dashboard: async () => { await loadStats(); loadAnalytics(); },
+  users: loadUsers, effects: loadEffectsAdmin, posts: loadPosts, moderation: () => loadModeration(),
+  settings: loadSettings, reports: loadReports,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };
 document.querySelectorAll('.tab').forEach((tab) => {
@@ -460,6 +1061,7 @@ document.querySelectorAll('.tab').forEach((tab) => {
 (async () => {
   try {
     await loadStats();
+    loadAnalytics();
     $('state-loading').hidden = true;
     $('panel').hidden = false;
     loadUsers().catch(() => {});

@@ -6,9 +6,20 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221j">
+<link rel="stylesheet" href="/style.css?v=20261221l">
 </head>
 <body>
+<div id="maintenance-banner" class="maintenance-banner" hidden></div>
+<div id="upload-progress" class="upload-progress" hidden aria-live="polite"></div>
+<div id="app-toast" class="app-toast" hidden role="status"></div>
+<div id="splash" class="splash" aria-label="OpenTalk khul raha hai">
+  <div class="splash-inner">
+    <div class="logo-plate splash-logo"><img src="/logo.png" alt="OpenTalk logo" class="logo-img"></div>
+    <p class="splash-name">OpenTalk</p>
+    <p class="splash-tagline">Bina SIM. Bina number.</p>
+    <div class="splash-spinner" aria-hidden="true"></div>
+  </div>
+</div>
 
 <!-- Login -->
 <section id="view-login" class="view center-view">
@@ -29,6 +40,7 @@
       <button id="btn-resend-code" class="btn ghost">Code dobara bhejo</button>
       <button id="btn-change-email" class="btn ghost">Email badlo</button>
     </div>
+    <p id="site-status-note" class="site-status-note" hidden></p>
     <p id="login-error" class="error" role="alert"></p>
     <p class="small muted">Login karke tum <a href="/terms">Terms</a> aur <a href="/privacy">Privacy Policy</a> se sahmat hote ho.</p>
   </div>
@@ -58,6 +70,7 @@
       <header class="app-header">
         <span class="app-title">OpenTalk</span>
         <div class="header-actions">
+          <button id="btn-calls-history" class="icon-btn" aria-label="Call history" title="Calls"><span class="icon" data-icon="phone"></span></button>
           <button id="btn-notifications" class="icon-btn bell-btn" aria-label="Notifications"><span class="icon" data-icon="bell"></span><span id="notif-badge" class="notif-badge" hidden></span></button>
           <button id="btn-menu" class="icon-btn" aria-label="Menu"><span class="icon" data-icon="menu"></span></button>
           <div id="menu-dropdown" class="dropdown" hidden>
@@ -85,6 +98,7 @@
 
       <main class="tab-panes">
         <div id="pane-chats" class="pane">
+          <div id="notes-row" class="notes-row" aria-label="Notes"></div>
           <div id="chat-list"></div>
           <div id="chats-empty" class="empty" hidden>
             <div class="logo-plate small"><img src="/logo.png" alt="" class="logo-img"></div>
@@ -94,6 +108,7 @@
         </div>
 
         <div id="pane-updates" class="pane" hidden>
+          <div id="pull-refresh" class="pull-refresh" hidden>Neeche kheecho, refresh hoga…</div>
           <div class="status-rings" aria-label="Status">
             <button id="my-status-row" class="ring-item" type="button">
               <span class="status-avatar-wrap" id="my-status-avatar-wrap">
@@ -116,11 +131,21 @@
           <div id="status-media-compose" class="status-media-compose" hidden>
             <img id="status-media-preview-img" alt="Chuni hui status photo" hidden>
             <video id="status-media-preview-video" controls playsinline hidden></video>
-            <input id="status-caption" type="text" maxlength="280" placeholder="Caption likho (chaaho to)">
+            <div id="status-ratio-row" class="ratio-row" hidden aria-label="Photo ka ratio chuno">
+              <span class="ratio-label">Ratio</span>
+              <button class="ratio-btn active" type="button" data-status-ratio="original">Original</button>
+              <button class="ratio-btn" type="button" data-status-ratio="1">1:1</button>
+              <button class="ratio-btn" type="button" data-status-ratio="0.8">4:5</button>
+              <button class="ratio-btn" type="button" data-status-ratio="0.5625">9:16</button>
+            </div>
+            <input id="status-caption" type="text" maxlength="280" placeholder="Caption likho… #opentalk @dost">
+            <div id="status-caption-tools" class="caption-tools"></div>
+            <div class="status-options" data-status-options="media"></div>
             <p id="status-compose-note" class="muted small"></p>
             <div class="status-compose-actions">
               <button id="btn-cancel-status-media" class="btn ghost small-btn" type="button">Cancel</button>
-              <button id="btn-post-status-media" class="btn primary small-btn" type="button">Status lagao</button>
+              <button id="btn-draft-status-media" class="btn ghost small-btn" type="button">Draft save karo</button>
+              <button id="btn-post-status-media" class="btn primary small-btn" type="button">Share karo</button>
             </div>
           </div>
           <div class="create-post-bar">
@@ -141,13 +166,37 @@
           <button id="btn-feed-more" class="btn ghost block" type="button" hidden>Aur post dikhao</button>
         </div>
 
+        <div id="pane-reels" class="pane pane-reels" hidden>
+          <div class="reels-topbar">
+            <span class="reels-title">Reels</span>
+            <button id="btn-upload-reel" class="icon-btn reels-upload-btn" type="button" aria-label="Reel upload karo" title="Reel upload karo"><span class="icon" data-icon="plus"></span></button>
+          </div>
+          <div id="reel-feed" class="reel-feed"></div>
+          <div id="reels-empty" class="reels-empty" hidden>
+            <p><strong>Abhi koi reel nahi hai</strong></p>
+            <p class="muted">Pehli reel tum upload karo — upar wale + button se video chuno.</p>
+            <button id="btn-upload-reel-empty" class="btn primary" type="button">Reel upload karo</button>
+          </div>
+        </div>
+
         <div id="pane-communities" class="pane" hidden>
+          <h3 class="section-title">Broadcast channels</h3>
+          <p class="muted small section-note">Channel follow karo, updates seedha yahin milenge. Channel sirf verified ya admin account bana sakte hain.</p>
+          <button id="btn-create-channel" class="btn primary block icon-label" type="button" hidden><span class="icon" data-icon="plus"></span>Channel banao</button>
+          <p id="channel-create-note" class="muted small section-note" hidden>Channel banane ke liye verified ya admin account chahiye. Tum channels follow karke updates padh sakte ho.</p>
+          <div id="channel-list"></div>
+          <p id="channels-empty" class="empty muted" hidden>Abhi koi channel nahi hai.</p>
+          <h3 class="section-title">Groups</h3>
           <button id="btn-new-group" class="btn primary block icon-label"><span class="icon" data-icon="users"></span>Naya group banao</button>
           <div id="group-list"></div>
           <p id="groups-empty" class="empty muted" hidden>Abhi koi group nahi hai.</p>
         </div>
 
         <div id="pane-calls" class="pane" hidden>
+          <div class="calls-head">
+            <button id="btn-close-calls" class="icon-btn" type="button" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+            <h2>Calls</h2>
+          </div>
           <div id="call-list"></div>
           <div id="calls-empty" class="empty" hidden>
             <p class="big-icon"><span class="icon" data-icon="phone"></span></p>
@@ -170,12 +219,30 @@
             </div>
           </div>
           <div id="you-counts" class="profile-counts"></div>
+          <div id="you-highlights" class="highlights-row" aria-label="Mere highlights"></div>
+          <section id="my-effects-card" class="my-effects-card" aria-label="Mere special effects">
+            <h3>Mere effects</h3>
+            <div id="my-effects-body"><p class="muted small">Effects check ho rahe hain…</p></div>
+          </section>
           <div class="feed-chips you-grid-chips">
             <button id="chip-my-posts" class="feed-chip active" type="button">Meri post</button>
-            <button id="chip-saved-posts" class="feed-chip" type="button">Save ki hui</button>
+            <button id="chip-saved-posts" class="feed-chip" type="button">Saved</button>
+            <button id="chip-reels-posts" class="feed-chip" type="button">Reels</button>
+            <button id="chip-tagged-posts" class="feed-chip" type="button">Tagged</button>
           </div>
           <div id="you-posts-grid" class="posts-grid"></div>
           <p id="you-posts-empty" class="empty muted" hidden>Abhi koi post nahi hai. Feed tab se pehli post banao.</p>
+          <section class="close-friends-card" aria-label="Close friends">
+            <h3 class="icon-heading"><span class="icon" data-icon="users"></span>Close friends</h3>
+            <p class="muted small">Close friends ke liye lagaya status sirf inhi logon ko dikhega, hara ring ke saath.</p>
+            <div class="close-friend-add">
+              <input id="close-friend-username" type="text" maxlength="20" placeholder="dost_ka_username" aria-label="Close friend ka username">
+              <button id="btn-add-close-friend" class="btn primary small-btn" type="button">Jodo</button>
+            </div>
+            <div id="close-friends-list"></div>
+            <p id="close-friends-empty" class="muted small" hidden>Abhi koi close friend nahi hai.</p>
+            <p id="close-friends-msg" class="muted small" role="status"></p>
+          </section>
           <h3>Profile</h3>
           <label for="you-edit-name">Naam</label>
           <input id="you-edit-name" type="text" maxlength="50">
@@ -218,7 +285,7 @@
           <p id="feedback-msg" class="muted small" role="status"></p>
           <section id="admin-link-card" class="qr-card" hidden>
             <h3 class="icon-heading"><span class="icon" data-icon="shield"></span>Admin Panel</h3>
-            <p class="muted small">Tum app owner ho. Users, blue tick, reports aur feedback yahan se control karo.</p>
+            <p class="muted small">Tum app owner ho. Users, badge (blue/silver/golden tick, owner crown), title, reports aur feedback yahan se control karo.</p>
             <a class="btn primary block admin-open-link" href="/admin">Admin Panel kholo</a>
           </section>
           <h3>Suraksha</h3>
@@ -235,8 +302,8 @@
       <nav class="tab-bar">
         <button class="tab active" data-tab="chats"><span class="tab-icon icon" data-icon="chat"></span>Chats</button>
         <button class="tab" data-tab="updates"><span class="tab-icon icon" data-icon="home"></span>Feed</button>
+        <button class="tab" data-tab="reels"><span class="tab-icon icon" data-icon="video"></span>Reels</button>
         <button class="tab" data-tab="communities"><span class="tab-icon icon" data-icon="users"></span>Communities</button>
-        <button class="tab" data-tab="calls"><span class="tab-icon icon" data-icon="phone"></span>Calls</button>
         <button class="tab" data-tab="you"><span class="tab-icon avatar mini" id="tab-avatar"><span class="icon" data-icon="user"></span></span>You</button>
       </nav>
     </aside>
@@ -249,21 +316,50 @@
           <p id="chat-title"></p>
           <p id="chat-subtitle" class="muted small"></p>
         </div>
+        <button id="btn-chat-search" class="icon-btn" aria-label="Chat me search karo" title="Chat me search"><span class="icon" data-icon="search"></span></button>
         <button id="btn-video-call" class="icon-btn call-head-btn" aria-label="Video call karo" title="Video call"><span class="icon" data-icon="video"></span></button>
         <button id="btn-voice-call" class="icon-btn call-head-btn" aria-label="Voice call karo" title="Voice call"><span class="icon" data-icon="phone"></span></button>
         <div class="header-actions">
           <button id="btn-chat-menu" class="icon-btn" aria-label="Chat menu"><span class="icon" data-icon="menu"></span></button>
           <div id="chat-dropdown" class="dropdown" hidden>
+            <button id="chat-pin" type="button">Pin karo</button>
+            <button id="chat-archive" type="button">Archive karo</button>
+            <button id="chat-mute" type="button">Mute karo</button>
+            <button id="chat-search-menu" type="button"><span class="icon" data-icon="search"></span>Chat me search</button>
             <button id="chat-block"><span class="icon" data-icon="block"></span>Block karo</button>
             <button id="chat-report"><span class="icon" data-icon="flag"></span>Report karo</button>
           </div>
         </div>
       </header>
       <div id="group-members" class="group-members" hidden></div>
+      <div id="chat-search-bar" class="chat-search-bar" hidden>
+        <input id="chat-search-input" type="search" placeholder="Is chat me message dhundho" aria-label="Chat me search">
+        <button id="btn-close-chat-search" class="icon-btn" type="button" aria-label="Search band karo"><span class="icon" data-icon="close"></span></button>
+      </div>
+      <div id="chat-search-results" class="chat-search-results" hidden></div>
       <div id="messages" class="messages"></div>
       <p id="typing-line" class="typing muted small" hidden></p>
+      <div id="composer-context" class="composer-context" hidden>
+        <div class="composer-context-text"><strong id="composer-context-title"></strong><span id="composer-context-body"></span></div>
+        <button id="btn-cancel-composer-context" class="icon-btn" type="button" aria-label="Reply ya edit radd karo"><span class="icon" data-icon="close"></span></button>
+      </div>
+      <div id="chat-photo-preview" class="chat-photo-preview" hidden>
+        <img id="chat-photo-preview-img" alt="Bhejne wali photo">
+        <span>Photo taiyaar hai — caption neeche likhkar bhejo dabao.</span>
+        <button id="btn-cancel-chat-photo" class="icon-btn" type="button" aria-label="Photo radd karo"><span class="icon" data-icon="close"></span></button>
+      </div>
+      <div id="voice-record-bar" class="voice-record-bar" hidden>
+        <span class="voice-rec-dot" aria-hidden="true"></span>
+        <span id="voice-record-time">0:00</span>
+        <span class="muted small">Voice note record ho raha hai</span>
+        <button id="btn-cancel-voice" class="btn ghost small-btn" type="button">Radd</button>
+        <button id="btn-send-voice" class="btn primary small-btn" type="button">Bhejo</button>
+      </div>
+      <input id="chat-photo-file" type="file" accept="image/*" hidden>
       <form id="composer" class="composer">
+        <button id="btn-attach-photo" class="icon-btn composer-tool" type="button" aria-label="Photo bhejo" title="Photo bhejo"><span class="icon" data-icon="image"></span></button>
         <input id="composer-input" type="text" placeholder="Message likho" autocomplete="off" maxlength="4000">
+        <button id="btn-voice-note" class="icon-btn composer-tool" type="button" aria-label="Voice note record karo" title="Voice note"><span class="icon" data-icon="mic"></span></button>
         <button type="submit" class="btn primary send-btn" aria-label="Bhejo"><span class="icon" data-icon="send"></span></button>
       </form>
     </section>
@@ -324,6 +420,9 @@
       <p id="status-viewer-name"></p>
       <p id="status-viewer-time"></p>
     </div>
+    <button id="btn-status-download" class="icon-btn status-viewer-icon" aria-label="Status download karo" title="Download karo" hidden><span class="icon" data-icon="download"></span></button>
+    <button id="btn-status-share" class="icon-btn status-viewer-icon" aria-label="Status share karo" title="Share karo"><span class="icon" data-icon="share"></span></button>
+    <button id="btn-status-highlight" class="icon-btn status-viewer-icon" aria-label="Highlight me jodo" title="Highlight banao" hidden><span class="icon" data-icon="bookmark"></span></button>
     <button id="btn-delete-status" class="icon-btn status-viewer-icon" aria-label="Status hatao" hidden><span class="icon" data-icon="trash"></span></button>
     <button id="btn-close-status-viewer" class="icon-btn status-viewer-icon" aria-label="Status band karo"><span class="icon" data-icon="close"></span></button>
   </header>
@@ -334,6 +433,7 @@
     <button id="status-prev-zone" class="status-nav-zone prev" aria-label="Pichla status"></button>
     <button id="status-next-zone" class="status-nav-zone next" aria-label="Agla status"></button>
   </div>
+  <div id="status-sticker" class="status-sticker" hidden></div>
   <p id="status-viewer-caption" class="status-viewer-caption" hidden></p>
   <p id="status-viewer-views" class="status-viewer-views" hidden></p>
   <form id="status-reply-form" class="status-reply-form" hidden>
@@ -354,8 +454,10 @@
     <div id="status-text-compose" hidden>
       <label for="status-input">Apna status likho (24 ghante)</label>
       <input id="status-input" type="text" maxlength="280" placeholder="Aaj ka din badhiya hai">
+      <div class="status-options" data-status-options="text"></div>
       <button id="btn-post-status" class="btn primary block" type="button">Status lagao</button>
     </div>
+    <div id="status-drafts" class="drafts-box"></div>
     <p id="status-sheet-error" class="error" role="alert"></p>
     <button id="btn-close-status-sheet" class="btn ghost block" type="button">Band karo</button>
   </div>
@@ -419,23 +521,44 @@
 <div id="create-post-backdrop" class="sheet-backdrop" hidden>
   <div class="sheet sheet-tall">
     <h2>Nayi post banao</h2>
+    <div id="post-drafts" class="drafts-box"></div>
     <div class="status-sheet-options">
       <button id="post-kind-photo" class="status-add-btn" type="button"><span class="icon" data-icon="image"></span>Photo</button>
       <button id="post-kind-video" class="status-add-btn" type="button"><span class="icon" data-icon="video"></span>Video</button>
       <button id="post-kind-text" class="status-add-btn" type="button"><span class="icon" data-icon="chat"></span>Text</button>
     </div>
-    <input id="post-photo-file" type="file" accept="image/*" hidden>
+    <input id="post-photo-file" type="file" accept="image/*" multiple hidden>
     <input id="post-video-file" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden>
     <img id="post-preview-img" class="post-preview" alt="Chuni hui post photo" hidden>
+    <div id="post-preview-grid" class="post-preview-grid" hidden></div>
     <video id="post-preview-video" class="post-preview" controls playsinline hidden></video>
+    <div id="post-ratio-row" class="ratio-row" hidden aria-label="Photo ka ratio chuno">
+      <span class="ratio-label">Ratio</span>
+      <button class="ratio-btn active" type="button" data-post-ratio="original">Original</button>
+      <button class="ratio-btn" type="button" data-post-ratio="1">1:1</button>
+      <button class="ratio-btn" type="button" data-post-ratio="0.8">4:5</button>
+      <button class="ratio-btn" type="button" data-post-ratio="0.5625">9:16</button>
+    </div>
     <p id="post-compose-note" class="muted small"></p>
     <label for="post-caption">Caption</label>
-    <textarea id="post-caption" maxlength="2200" rows="3" placeholder="Kuch likho… #opentalk"></textarea>
+    <textarea id="post-caption" maxlength="2200" rows="3" placeholder="Kuch likho… #opentalk @dost"></textarea>
+    <div id="post-caption-tools" class="caption-tools"></div>
     <p id="create-post-error" class="error" role="alert"></p>
-    <button id="btn-publish-post" class="btn primary block" type="button">Post karo</button>
+    <button id="btn-publish-post" class="btn primary block" type="button">Share karo</button>
+    <button id="btn-draft-post" class="btn ghost block" type="button">Draft save karo</button>
     <button id="btn-close-create-post" class="btn ghost block" type="button">Cancel</button>
   </div>
 </div>
+
+<!-- Channel screen -->
+<section id="channel-screen" class="overlay-screen" hidden aria-label="Channel">
+  <header class="overlay-head">
+    <button id="btn-close-channel" class="icon-btn" aria-label="Wapas"><span class="icon" data-icon="back"></span></button>
+    <p id="channel-head-name" class="overlay-title">Channel</p>
+    <span class="icon-btn spacer"></span>
+  </header>
+  <div id="channel-body" class="overlay-body"></div>
+</section>
 
 <!-- QR scanner -->
 <section id="scan-screen" class="scan-screen" hidden aria-label="QR code scanner">
@@ -482,6 +605,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221j"></script>
+<script src="/app.js?v=20261221l"></script>
 </body>
 </html>
