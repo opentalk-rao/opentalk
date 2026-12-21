@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS otp_codes (
   email TEXT PRIMARY KEY,
   salt TEXT NOT NULL,
   hash TEXT NOT NULL,
+  prev_salt TEXT,
+  prev_hash TEXT,
   expires_at INTEGER NOT NULL,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_sent_at INTEGER NOT NULL
@@ -112,6 +114,14 @@ CREATE TABLE IF NOT EXISTS reports (
   created_at INTEGER NOT NULL
 );
 `);
+
+// Migration: purane DB me prev_salt/prev_hash column jodo (resend ke baad
+// pichla code bhi chale, taaki purana email wala code galat na bole).
+{
+  const otpCols = db.prepare('PRAGMA table_info(otp_codes)').all().map((c) => c.name);
+  if (!otpCols.includes('prev_salt')) db.exec('ALTER TABLE otp_codes ADD COLUMN prev_salt TEXT');
+  if (!otpCols.includes('prev_hash')) db.exec('ALTER TABLE otp_codes ADD COLUMN prev_hash TEXT');
+}
 
 // ---------------------------------------------------------------- helpers
 const now = () => Date.now();
@@ -391,7 +401,8 @@ app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
   db.prepare(
     `INSERT INTO otp_codes (email, salt, hash, expires_at, attempts, last_sent_at)
      VALUES (?, ?, ?, ?, 0, ?)
-     ON CONFLICT(email) DO UPDATE SET salt=excluded.salt, hash=excluded.hash,
+     ON CONFLICT(email) DO UPDATE SET prev_salt=otp_codes.salt, prev_hash=otp_codes.hash,
+       salt=excluded.salt, hash=excluded.hash,
        expires_at=excluded.expires_at, attempts=0, last_sent_at=excluded.last_sent_at`
   ).run(email, salt, hash, t + OTP_TTL_MS, t);
   res.json({ ok: true, message: 'Code tumhare email par bhej diya hai. Inbox dekho, Spam/Promotions bhi.', expiresInSeconds: 300, resendAfterSeconds: 30 });
@@ -399,7 +410,7 @@ app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
 
 app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
   const email = cleanEmail(req.body && req.body.email);
-  const code = String((req.body && req.body.code) || '').trim();
+  const code = String((req.body && req.body.code) || '').replace(/\D/g, '');
   if (!email || !/^\d{6}$/.test(code)) {
     return res.status(400).json({ ok: false, error: 'Email aur 6-digit code sahi daalo.' });
   }
@@ -414,7 +425,14 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
     return res.status(429).json({ ok: false, error: 'Bahut galat try ho gaye. Naya code mango.' });
   }
   const hash = sha256(`${row.salt}:${code}:${SESSION_SECRET}`);
-  if (!crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(row.hash))) {
+  let codeOk = crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(row.hash));
+  if (!codeOk && row.prev_salt && row.prev_hash) {
+    // Resend ke baad pichla code bhi accept karo (row expire nahi hua hai,
+    // upar check ho chuka hai) — user aksar purana email wala code daalta hai.
+    const prevHash = sha256(`${row.prev_salt}:${code}:${SESSION_SECRET}`);
+    codeOk = crypto.timingSafeEqual(Buffer.from(prevHash), Buffer.from(row.prev_hash));
+  }
+  if (!codeOk) {
     const attempts = row.attempts + 1;
     db.prepare('UPDATE otp_codes SET attempts = ? WHERE email = ?').run(attempts, email);
     const left = OTP_MAX_ATTEMPTS - attempts;
