@@ -481,6 +481,7 @@ function renderYou() {
   if (me.username) {
     $('you-qr').src = `/api/users/${encodeURIComponent(me.username)}/qr.png`;
     $('you-qr-username').textContent = `@${me.username}`;
+    $('you-qr-link').textContent = profileLink(me.username);
   }
   setNameWithBadge($('you-name'), me.name || '', me, { tapNote: true });
   $('admin-link-card').hidden = !me.isAdmin;
@@ -2282,6 +2283,34 @@ $('btn-share-qr').addEventListener('click', async () => {
   }
 });
 
+$('btn-download-qr').addEventListener('click', () => {
+  if (!state.me || !state.me.username) return;
+  downloadMedia(`/api/users/${encodeURIComponent(state.me.username)}/qr.png`, `qr-${state.me.username}`);
+});
+$('btn-share-qr-image').addEventListener('click', async () => {
+  if (!state.me || !state.me.username) return;
+  const url = profileLink(state.me.username);
+  try {
+    const resp = await fetch(`/api/users/${encodeURIComponent(state.me.username)}/qr.png`);
+    if (!resp.ok) throw new Error('qr fail');
+    const blob = await resp.blob();
+    const file = new File([blob], `opentalk-${state.me.username}-qr.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        title: 'Mera OpenTalk QR',
+        text: `Google Lens ya camera se scan karo — mera OpenTalk @${state.me.username}`,
+        url,
+        files: [file],
+      });
+    } else {
+      downloadMedia(`/api/users/${encodeURIComponent(state.me.username)}/qr.png`, `qr-${state.me.username}`);
+      $('you-msg').textContent = 'Is phone par QR photo seedha share nahi hoti, isliye QR download kar diya — wahi photo bhej do.';
+    }
+  } catch (e) {
+    if (!e || e.name !== 'AbortError') $('you-msg').textContent = 'QR photo share nahi ho payi. QR download karke bhej do.';
+  }
+});
+
 // ---------------------------------------------------------------- QR scanner
 function usernameFromQrText(text) {
   const raw = String(text || '').trim();
@@ -2583,8 +2612,14 @@ function renderProfile(profile, posts) {
   const qrImg = document.createElement('img');
   qrImg.src = `/api/users/${encodeURIComponent(profile.username)}/qr.png`;
   qrImg.alt = `@${profile.username} ka QR code`;
-  qrImg.width = 140; qrImg.height = 140;
-  qr.append(qrImg, el('p', 'muted small', `@${profile.username} ka QR`));
+  qrImg.width = 180; qrImg.height = 180;
+  const qrLink = el('p', 'qr-link muted small', profileLink(profile.username));
+  const qrDownload = el('button', 'btn ghost small-btn icon-label');
+  qrDownload.type = 'button';
+  qrDownload.append(iconNode('download'), el('span', '', 'QR download karo'));
+  qrDownload.addEventListener('click', () => downloadMedia(
+    `/api/users/${encodeURIComponent(profile.username)}/qr.png`, `qr-${profile.username}`));
+  qr.append(qrImg, el('p', 'qr-username', `@${profile.username}`), qrLink, qrDownload);
   body.appendChild(qr);
   const hlRow = el('div', 'highlights-row profile-highlights');
   body.appendChild(hlRow);

@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261221u">
+<link rel="stylesheet" href="/style.css?v=20261221v">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -270,11 +270,14 @@
           <button id="btn-save-you" class="btn primary block">Save karo</button>
           <section class="qr-card" aria-label="Mera profile QR code">
             <h3 class="icon-heading"><span class="icon" data-icon="qr"></span>Mera QR code</h3>
-            <img id="you-qr" class="you-qr" alt="Mera OpenTalk profile QR code" width="220" height="220">
+            <img id="you-qr" class="you-qr" alt="Mera OpenTalk profile QR code" width="260" height="260">
             <p id="you-qr-username" class="qr-username"></p>
-            <p class="muted small">Dost ye QR scan karke tumhari profile kholega — wahan se follow ya message kar sakta hai.</p>
+            <p id="you-qr-link" class="qr-link muted small"></p>
+            <p class="muted small">Dost ye QR Google Lens ya camera se scan karke tumhari profile kholega — wahan se follow ya message kar sakta hai.</p>
             <div class="qr-actions">
-              <button id="btn-share-qr" class="btn primary small-btn icon-label"><span class="icon" data-icon="share"></span>Link share karo</button>
+              <button id="btn-download-qr" class="btn primary small-btn icon-label"><span class="icon" data-icon="download"></span>QR download karo</button>
+              <button id="btn-share-qr-image" class="btn ghost small-btn icon-label"><span class="icon" data-icon="image"></span>QR photo share karo</button>
+              <button id="btn-share-qr" class="btn ghost small-btn icon-label"><span class="icon" data-icon="share"></span>Link share karo</button>
               <button id="btn-scan-qr-you" class="btn ghost small-btn icon-label"><span class="icon" data-icon="scan"></span>QR scan karo</button>
             </div>
           </section>
@@ -638,6 +641,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261221u"></script>
+<script src="/app.js?v=20261221v"></script>
 </body>
 </html>
