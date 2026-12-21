@@ -3060,6 +3060,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(first.channelHandle, '@MuseCreat');
   assert.equal(first.channelUrl, 'https://www.youtube.com/@MuseCreat', 'creator ID se channel link');
   assert.equal(first.creatorSize, 'medium', 'Rao ka channel medium creator');
+  assert.equal(first.videoKind, 'short', 'seed Short hai');
 
   // Non-admin admin list/add nahi kar sakta
   assert.equal((await user.call('/api/admin/youtube-shorts')).status, 403);
@@ -3078,6 +3079,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(added.status, 201, JSON.stringify(added.data));
   assert.equal(added.data.short.videoId, 'abcdefghijk');
   assert.equal(added.data.short.creatorSize, 'medium', 'naya Short default medium');
+  assert.equal(added.data.short.videoKind, 'long', 'watch link bina #shorts ke lambi video');
+  const kinded = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
+    { method: 'PATCH', body: { videoKind: 'short' } });
+  assert.equal(kinded.data.short.videoKind, 'short', 'admin video prakar badal sake');
   const sized = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
     { method: 'PATCH', body: { creatorSize: 'bada' } });
   assert.equal(sized.data.short.creatorSize, 'bada', 'admin Short ka size badal sake');
@@ -3147,7 +3152,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222j/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222k/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(html.includes('btn-shorts-search-picker'), 'category screen par search');
@@ -3182,21 +3187,31 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(adminHtml.includes('Automatic feed'), 'admin me auto feed');
   assert.ok(adminHtml.includes('yt-channel-size') && adminHtml.includes('yt-size'),
     'admin me creator size chunav');
+  assert.ok(adminHtml.includes('yt-kind') && adminHtml.includes('lambi video sirf ~4%'),
+    'admin me video prakar + lambi 4% niyam saaf');
+  assert.ok(adminJs.includes('ytKindSelect'), 'admin har Short ka prakar badal sake');
   assert.ok(adminHtml.includes('bade creator sirf ~5%'), 'admin me feed niyam saaf');
   assert.ok(adminHtml.includes('automatic nahi'), 'Instagram auto nahi, imaandaar note');
 
   // Automatic feed: RSS stub se taaza video khud aaye, duplicate na bane
+  const rssNow = new Date().toISOString();
   const rss = `<?xml version="1.0"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
-    <entry><yt:videoId>autoVideo01</yt:videoId><title>Auto Short Ek</title>
-    <published>2026-12-22T00:00:00Z</published><author><name>Test Channel</name></author></entry>
-    <entry><yt:videoId>autoVideo02</yt:videoId><title>Auto Short Do</title>
-    <published>2026-12-22T01:00:00Z</published><author><name>Test Channel</name></author></entry>
+    <entry><yt:videoId>autoVideo01</yt:videoId><title>Auto Short Ek #shorts</title>
+    <link rel="alternate" href="https://www.youtube.com/shorts/autoVideo01"/>
+    <published>${rssNow}</published><author><name>Test Channel</name></author></entry>
+    <entry><yt:videoId>autoVideo02</yt:videoId><title>Auto Lambi Video Do</title>
+    <link rel="alternate" href="https://www.youtube.com/watch?v=autoVideo02"/>
+    <published>${rssNow}</published><author><name>Test Channel</name></author></entry>
     <entry><yt:videoId>q6P3XK6z1q0</yt:videoId><title>Duplicate</title>
-    <published>2026-12-22T02:00:00Z</published><author><name>Muse</name></author></entry>
+    <published>${rssNow}</published><author><name>Muse</name></author></entry>
   </feed>`;
   globalThis.__opentalkTrendFetch = async (url) => {
     assert.match(String(url), /youtube\.com\/feeds\/videos\.xml\?channel_id=UC/);
-    return { ok: true, status: 200, text: async () => rss };
+    // Sirf Rao ke channel se video aaye, baaki khaali — warna ek hi video
+    // kis channel ke naam judegi ye race par nirbhar ho jayega.
+    const body = String(url).includes('UCCtY0k5L4auUOsUfFua029g') ? rss
+      : '<?xml version="1.0"?><feed></feed>';
+    return { ok: true, status: 200, text: async () => body };
   };
   try {
     const adminList = await admin.call('/api/admin/youtube-shorts');
@@ -3224,6 +3239,12 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     assert.ok(ids.includes('autoVideo01') && ids.includes('autoVideo02'));
     assert.equal(new Set(ids).size, ids.length, 'feed me dohrao nahi');
     assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').source, 'auto');
+    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').videoKind, 'short',
+      'RSS shorts link/#shorts se Short pehchana');
+    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo02').videoKind, 'long',
+      'RSS watch link bina nishan ke lambi video');
+    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').isFresh, true,
+      'RSS upload tareekh se nayi pehchani');
     // Category filter + mix me comedy 40%
     for (let i = 1; i <= 6; i++) {
       const c = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
@@ -3301,6 +3322,35 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     }
     assert.ok(sameInFirst10 / repeatRuns <= 3.6,
       `repeat creator pehli 10 me ausatan kam (mila ${sameInFirst10 / repeatRuns})`);
+    // Lambi video ~4% + nayi (1 mahine ke andar) ~60%: pool me lambi
+    // 20% aur nayi 60% hai, feed pehli 60 me lambi ghata kar ~4% aur
+    // nayi ~60% rakhni chahiye.
+    const dayMs = 24 * 60 * 60 * 1000;
+    for (let i = 1; i <= 75; i++) {
+      const videoId = `freshlong${String(i).padStart(2, '0')}`;
+      const isLong = i % 5 === 0;
+      const r = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
+        body: {
+          url: isLong ? `https://youtube.com/watch?v=${videoId}`
+            : `https://youtube.com/shorts/${videoId}`,
+          category: 'motivation', creatorSize: 'medium',
+          channelName: `@freshcreator${i}`, channelHandle: `@freshcreator${i}`,
+          publishedAt: Date.now() - (i <= 45 ? 2 : 90) * dayMs,
+        } });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      assert.equal(r.data.short.videoKind, isLong ? 'long' : 'short');
+      assert.equal(r.data.short.isFresh, i <= 45);
+    }
+    const freshFeed = (await user.call('/api/youtube-shorts?category=motivation'))
+      .data.shorts.slice(0, 60);
+    assert.equal(freshFeed.length, 60);
+    const longInFeed = freshFeed.filter((x) => x.videoKind === 'long').length;
+    assert.ok(longInFeed >= 1 && longInFeed / freshFeed.length <= 0.05,
+      `lambi video ~4% (mili ${longInFeed}/${freshFeed.length})`);
+    const freshInFeed = freshFeed.filter((x) => x.isFresh).length;
+    assert.ok(freshInFeed / freshFeed.length >= 0.55
+      && freshInFeed / freshFeed.length <= 0.65,
+      `nayi Shorts ~60% (mili ${freshInFeed}/${freshFeed.length})`);
     // Channel jodo/hatao
     const chAdded = await admin.call('/api/admin/youtube-auto/channels', {
       method: 'POST',
