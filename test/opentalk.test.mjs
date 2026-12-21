@@ -3382,7 +3382,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222n/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222o/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');
@@ -3395,6 +3395,15 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!appJs.includes('google-login-banner'), 'Google banner code nahi');
   assert.ok(appJs.includes('embedCreatorBar({'), 'creator DP/id/title wala neeche ka hissa');
   assert.ok(appJs.includes("actionLabel: 'Subscribe'"), 'YouTube par safed Subscribe button');
+  // YouTube Shorts ka koi tap bahar nahi bhejta (official embed src chhodkar):
+  // channel tap andar search, share OpenTalk ka apna link, Subscribe andar.
+  assert.ok(!appJs.includes('short.watchUrl'), 'share me YouTube watch link nahi');
+  assert.ok(!appJs.includes('sub_confirmation'), 'Subscribe YouTube par nahi bhejta');
+  assert.ok(!appJs.includes('url: short.channelUrl'), 'channel tap bahari link nahi');
+  assert.ok(appJs.includes('?shorts=${encodeURIComponent(short.videoId)}'),
+    'share par OpenTalk ka apna link');
+  assert.ok(appJs.includes('ot-pending-short'), 'share link khulne par wahi Short andar');
+  assert.ok(appJs.includes('ki Shorts OpenTalk me'), 'channel tap andar search khole');
   assert.ok(appJs.includes("actionLabel: 'Follow'"), 'Instagram par safed Follow button');
   assert.ok(appJs.includes('embed-creator-avatar'), 'creator ki gol DP');
   assert.ok(appJs.includes('embed-creator-title'), 'ek line title');
@@ -3403,6 +3412,9 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!html.includes('btn-shorts-category'), 'upar category button nahi');
   const styleCss = await (await fetch(`${base}/style.css`)).text();
   assert.ok(styleCss.includes('body.reels-active .tab-bar'), 'Reels par kaala bottom navigation');
+  assert.ok(styleCss.includes('inset: 0 0 98px 0'),
+    'asal YouTube player upar saaf, hamari parat neeche alag hisse me');
+  assert.ok(appJs.includes("controls: '1'"), 'player ke apne controls chalu');
   assert.ok(styleCss.includes('.yt-short-action-btn, .reel-action-btn'), 'patle safed rail icon');
   assert.ok(!styleCss.includes('.creator-id-chip'), 'purani creator pill nahi');
   assert.ok(appJs.includes('function enterGuest()'), 'guest mode code');
