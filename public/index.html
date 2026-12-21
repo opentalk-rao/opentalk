@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222f">
+<link rel="stylesheet" href="/style.css?v=20261222h">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -176,17 +176,36 @@
               <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube Shorts</button>
               <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
             </div>
+            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Shorts khojo">🔍</button>
+            <button id="btn-shorts-category" class="shorts-category-btn" type="button">🎲 Sab</button>
             <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Login karo</button>
           </div>
-          <div id="google-login-banner" class="google-login-banner">
-            <a id="btn-google-login" class="google-login-btn" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F" target="_blank" rel="noopener noreferrer">Google se login karo</a>
-            <p>Login Google par hoga. OpenTalk tumhara password nahi dekhta.</p>
+          <div id="shorts-search-bar" class="shorts-search-bar" hidden>
+            <form id="shorts-search-form" class="shorts-search-form">
+              <input id="shorts-search-input" type="search" maxlength="80" placeholder="Shorts khojo — title, channel ya category" aria-label="Shorts khojo" autocomplete="off">
+              <button id="btn-shorts-search-clear" class="shorts-search-clear" type="button" aria-label="Search saaf karo" hidden>✕</button>
+              <button class="shorts-search-go" type="submit">Khojo</button>
+            </form>
+            <div id="shorts-search-suggestions" class="shorts-search-suggestions"></div>
+          </div>
+          <div id="shorts-category-picker" class="shorts-category-picker" hidden>
+            <div class="shorts-category-card">
+              <h3>Kaisi Shorts dekhni hain?</h3>
+              <p class="muted small">Ek category chuno, usi se judi Shorts aayengi.</p>
+              <div id="shorts-category-grid" class="shorts-category-grid"></div>
+              <button id="btn-shorts-search-picker" class="shorts-search-picker-btn" type="button">🔍 Shorts khojo</button>
+              <div id="google-login-banner" class="google-login-banner" hidden>
+                <a id="btn-google-login" class="google-login-btn" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F" target="_blank" rel="noopener noreferrer">Google se login karo</a>
+                <p>Login Google par hoga. OpenTalk tumhara password nahi dekhta.</p>
+              </div>
+            </div>
           </div>
           <div id="reel-feed" class="reel-feed" hidden></div>
           <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed"></div>
           <div id="yt-shorts-empty" class="reels-empty" hidden>
-            <p><strong>Abhi koi YouTube Short nahi hai</strong></p>
-            <p class="muted">Taaza Shorts khud aate rahenge, yahan official YouTube player me chalenge.</p>
+            <p><strong id="yt-shorts-empty-title">Abhi koi YouTube Short nahi hai</strong></p>
+            <p class="muted" id="yt-shorts-empty-text">Taaza Shorts khud aate rahenge, yahan official YouTube player me chalenge.</p>
+            <div id="yt-shorts-empty-suggestions" class="shorts-search-suggestions"></div>
           </div>
           <div id="ig-feed" class="reel-feed ig-feed" hidden></div>
           <div id="ig-empty" class="reels-empty" hidden>
@@ -655,6 +674,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222f"></script>
+<script src="/app.js?v=20261222h"></script>
 </body>
 </html>

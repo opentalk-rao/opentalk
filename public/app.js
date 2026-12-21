@@ -431,6 +431,7 @@ async function restoreGuestReturn() {
     || (ret.embedId && x.dataset.embedId === String(ret.embedId)));
   item = findItem();
   if (!item) {
+    if (!state.ytCategory) state.ytCategory = 'mix';
     await loadReels(true);
     item = findItem();
   }
@@ -755,7 +756,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'chats') loadNotes();
     if (name === 'you') { loadMySocial(); loadCloseFriends(); }
     if (name === 'communities') { renderGroupList(); loadChannels(); loadLifeVerse(); }
-    if (name === 'reels') loadReels(true);
+    if (name === 'reels') { if (state.reelsMode === 'youtube') showShortsCategoryPicker(); else loadReels(true); }
     if (name === 'calls') loadCallHistory();
   });
 });
@@ -5075,6 +5076,12 @@ state.igScriptPromise = null;
 state.ytShorts = [];
 state.ytShortsLoadedAt = 0;
 state.ytShortsMuted = true;
+state.ytCategory = null; // null = pehle category chunni hai
+const YT_CATEGORY_OPTIONS = [
+  ['comedy', '😂 Comedy'], ['facts', '🧠 Facts'], ['news', '📰 News'],
+  ['tech', '💻 Tech'], ['study', '📚 Study'], ['sports', '🏏 Sports'],
+  ['motivation', '🔥 Motivation'], ['mix', '🎲 Sab (mix)'],
+];
 state.ytObserver = null;
 
 function pauseAllReels() {
@@ -5093,8 +5100,35 @@ function unloadYtShorts(exceptItem) {
 async function loadReels() {
   // Reels tab me sirf YouTube Shorts / Instagram embed chalte hain.
   if (state.reelsMode === 'instagram') return loadIgEmbeds();
+  if (!state.ytCategory) { showShortsCategoryPicker(); return; }
   return loadYtShorts();
 }
+function showShortsCategoryPicker() {
+  const picker = $('shorts-category-picker');
+  const grid = $('shorts-category-grid');
+  grid.textContent = '';
+  for (const [id, label] of YT_CATEGORY_OPTIONS) {
+    const btn = el('button', 'shorts-category-option', label);
+    btn.type = 'button';
+    btn.dataset.category = id;
+    if (state.ytCategory === id) btn.classList.add('active');
+    btn.addEventListener('click', () => chooseShortsCategory(id));
+    grid.appendChild(btn);
+  }
+  $('google-login-banner').hidden = state.reelsMode !== 'youtube';
+  if (state.reelsMode !== 'youtube') hideShortsCategoryPicker();
+  picker.hidden = false;
+  unloadYtShorts();
+}
+function hideShortsCategoryPicker() { $('shorts-category-picker').hidden = true; }
+function chooseShortsCategory(id) {
+  state.ytCategory = id;
+  const found = YT_CATEGORY_OPTIONS.find(([c]) => c === id);
+  $('btn-shorts-category').textContent = found ? found[1] : '🎲 Sab';
+  hideShortsCategoryPicker();
+  if (state.reelsMode === 'youtube') loadYtShorts();
+}
+$('btn-shorts-category').addEventListener('click', showShortsCategoryPicker);
 function renderLegacyReels() {
   const feed = $('reel-feed');
   feed.textContent = '';
@@ -5147,7 +5181,7 @@ async function loadYtShorts() {
   feed.appendChild(skeletonFeed());
   $('yt-shorts-empty').hidden = true;
   try {
-    const data = await api('/api/youtube-shorts');
+    const data = await api(`/api/youtube-shorts?category=${encodeURIComponent(state.ytCategory || 'mix')}`);
     state.ytShorts = data.shorts || [];
     state.ytShortsLoadedAt = Date.now();
     renderYtShorts();
@@ -5259,7 +5293,6 @@ function ytShortNode(short) {
   wrap.appendChild(frame);
   item.appendChild(wrap);
 
-  item.appendChild(el('span', 'yt-short-badge', '▶ YouTube Shorts'));
 
   const actions = embedActionRail(
     { mode: 'youtube', shortId: short.id, videoId: short.videoId },
@@ -5285,16 +5318,6 @@ function ytShortNode(short) {
   actions.append(soundWrap);
   item.appendChild(actions);
 
-  const bottom = el('div', 'yt-short-bottom');
-  const channel = el('p', 'yt-short-channel');
-  channel.textContent = short.channelName || 'YouTube channel';
-  if (short.channelHandle) {
-    const handle = el('span', 'yt-handle', ` ${short.channelHandle}`);
-    channel.appendChild(handle);
-  }
-  bottom.appendChild(channel);
-  if (short.title) bottom.appendChild(el('p', 'yt-short-title', short.title));
-  item.appendChild(bottom);
   return item;
 }
 
@@ -5354,7 +5377,6 @@ function igEmbedNode(embed) {
   const item = el('article', 'reel-item ig-item');
   item.dataset.embedId = embed.id;
   item.dataset.shortcode = embed.shortcode;
-  item.appendChild(el('span', 'yt-short-badge', '📷 Instagram'));
   const wrap = el('div', 'ig-embed-wrap');
 
   const quote = document.createElement('blockquote');
@@ -5366,10 +5388,6 @@ function igEmbedNode(embed) {
   wrap.appendChild(quote);
 
   const fallback = el('div', 'ig-fallback');
-  const account = [embed.accountName, embed.accountHandle].filter(Boolean).join(' ')
-    || 'Instagram account';
-  fallback.appendChild(el('p', 'ig-account', account));
-  if (embed.title) fallback.appendChild(el('p', '', embed.title));
   fallback.appendChild(el('p', 'muted small',
     'Reel yahi app me chalegi. Load na ho to scroll karke agli reel dekho.'));
   wrap.appendChild(fallback);

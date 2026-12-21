@@ -1451,18 +1451,6 @@ html[data-theme="dark"] .site-status-note { background: #3a2c12; color: #f2cf8f;
   position: absolute; inset: 0; width: 100%; height: 100%;
   border: 0; display: block; background: #000;
 }
-.yt-short-bottom {
-  position: absolute; left: 0; right: 76px; bottom: 0; z-index: 5;
-  padding: 34px 14px 16px; color: #fff; pointer-events: none;
-  background: linear-gradient(transparent, rgba(0,0,0,.72));
-}
-.yt-short-channel { margin: 0; font-weight: 800; font-size: 15.5px; text-shadow: 0 1px 6px rgba(0,0,0,.75); }
-.yt-short-channel .yt-handle { font-weight: 600; color: rgba(255,255,255,.85); font-size: 13.5px; }
-.yt-short-title {
-  margin: 6px 0 0; font-size: 14.5px; line-height: 1.45;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  text-shadow: 0 1px 6px rgba(0,0,0,.75);
-}
 .yt-short-actions {
   position: absolute; right: 10px; bottom: 92px; z-index: 6;
   display: flex; flex-direction: column; align-items: center; gap: 16px;
@@ -1493,16 +1481,9 @@ html[data-theme="dark"] .site-status-note { background: #3a2c12; color: #f2cf8f;
   border-radius: 16px; padding: 22px 18px;
 }
 .ig-fallback p { margin: 4px 0; }
-.ig-account { font-weight: 800; font-size: 16px; }
 .ig-open-btn {
   display: inline-block; margin-top: 12px; background: #fff; color: #111;
   font-weight: 800; text-decoration: none; padding: 11px 18px; border-radius: 999px;
-}
-.ig-item .yt-short-badge { position: absolute; }
-.yt-short-badge {
-  position: absolute; top: calc(132px + env(safe-area-inset-top)); left: 14px; z-index: 5;
-  background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 750;
-  padding: 5px 10px; border-radius: 999px; pointer-events: none;
 }
 .reel-feed {
   height: 100%; overflow-y: auto; overflow-x: hidden;
@@ -2195,3 +2176,33 @@ body.guest-mode .chat-placeholder { display: none !important; }
 .embed-actions { bottom: 92px; }
 .embed-actions .yt-short-action-btn .icon svg { width: 24px; height: 24px; }
 .ig-item .embed-actions { z-index: 7; }
+
+.shorts-category-btn {
+  pointer-events: auto; border: 1px solid rgba(255,255,255,.28); cursor: pointer;
+  background: rgba(0,0,0,.45); color: #fff; font: inherit; font-size: 12.5px;
+  font-weight: 750; padding: 7px 11px; border-radius: 999px; white-space: nowrap;
+  backdrop-filter: blur(6px);
+}
+.shorts-category-picker {
+  position: absolute; inset: 0; z-index: 8; display: flex;
+  align-items: center; justify-content: center; padding: 18px;
+  background: rgba(0,0,0,.72); backdrop-filter: blur(4px);
+}
+.shorts-category-picker[hidden] { display: none; }
+.shorts-category-card {
+  width: min(420px, 100%); background: var(--surface, #16181d); color: var(--text, #fff);
+  border-radius: 20px; padding: 20px 18px; text-align: center;
+}
+.shorts-category-card h3 { margin: 0 0 6px; font-size: 19px; }
+.shorts-category-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0 6px;
+}
+.shorts-category-option {
+  border: 1px solid rgba(127,127,127,.35); cursor: pointer; font: inherit;
+  font-size: 15px; font-weight: 750; padding: 15px 8px; border-radius: 14px;
+  background: rgba(127,127,127,.12); color: inherit;
+}
+.shorts-category-option.active { background: #fff; color: #111; }
+.shorts-category-picker .google-login-banner {
+  position: static; margin-top: 14px; text-align: left;
+}

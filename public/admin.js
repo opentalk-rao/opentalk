@@ -2096,7 +2096,7 @@ function renderYouTubeAuto(data) {
     title.appendChild(strong);
     const meta = document.createElement('p');
     meta.className = 'muted small';
-    meta.textContent = `${ch.videoCount} auto video` +
+    meta.textContent = `${ch.category || 'mix'} · ${ch.videoCount} auto video` +
       (ch.lastFetchedAt ? ` · aakhri check ${new Date(ch.lastFetchedAt).toLocaleString('hi-IN')}` : ' · abhi check nahi hua') +
       (ch.lastError ? ` · dikkat: ${ch.lastError}` : '');
     info.append(title, meta);
@@ -2144,7 +2144,7 @@ function renderYouTubeShorts(shorts) {
     title.appendChild(strong);
     const channel = document.createElement('p');
     channel.className = 'muted small';
-    channel.textContent = [short.channelName, short.channelHandle].filter(Boolean).join(' ') || 'Channel naam nahi diya';
+    channel.textContent = [short.category || 'mix', short.channelName, short.channelHandle].filter(Boolean).join(' · ') || 'Channel naam nahi diya';
     const link = document.createElement('a');
     link.href = short.watchUrl;
     link.target = '_blank';
@@ -2207,7 +2207,7 @@ $('btn-add-yt-channel').addEventListener('click', async () => {
   if (!url) { toast('Channel link ya ID dalo.', true); return; }
   try {
     const data = await api('/api/admin/youtube-auto/channels', {
-      method: 'POST', body: { url, name: $('yt-channel-name').value.trim() },
+      method: 'POST', body: { url, name: $('yt-channel-name').value.trim(), category: $('yt-channel-category').value },
     });
     renderYouTubeShorts(data.shorts || []); renderYouTubeAuto(data);
     $('yt-channel-url').value = ''; $('yt-channel-name').value = '';
@@ -2226,6 +2226,7 @@ $('btn-add-youtube').addEventListener('click', async () => {
         title: $('yt-title').value.trim(),
         channelName: $('yt-channel').value.trim(),
         channelHandle: $('yt-handle').value.trim(),
+        category: $('yt-category').value,
       }),
       render: renderYouTubeShorts, listKey: 'shorts', noun: 'Short',
     });

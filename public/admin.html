@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222f">
+<link rel="stylesheet" href="/admin.css?v=20261222g">
 </head>
 <body>
 <header class="topbar">
@@ -342,6 +342,8 @@
       <div id="yt-channels-list" class="list"></div>
       <label for="yt-channel-url">Naya channel jodo (youtube.com/channel/UC… link ya channel ID)</label>
       <input id="yt-channel-url" type="text" placeholder="https://youtube.com/channel/UC…">
+      <label for="yt-channel-category">Channel category</label>
+      <select id="yt-channel-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 Sab (mix)</option></select>
       <label for="yt-channel-name">Channel naam (khaali chhod sakte ho)</label>
       <input id="yt-channel-name" type="text" maxlength="80" placeholder="Jaise: Aaj Tak">
       <p><button id="btn-add-yt-channel" class="btn primary" type="button">Channel jodo — video khud aayengi</button></p>
@@ -350,6 +352,8 @@
       <p class="muted small"><strong>Apne ya dusre kisi ke bhi</strong> public Short ka link dal sakte ho — bas link dalo, baaki khaane khaali chhod sakte ho. Ek saath kai link, har line me ek.</p>
       <label for="yt-url">YouTube Short / video link (ek ya kai, har line me ek)</label>
       <textarea id="yt-url" rows="4" placeholder="https://youtube.com/shorts/…&#10;https://youtube.com/shorts/…"></textarea>
+      <label for="yt-category">Short category</label>
+      <select id="yt-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 Sab (mix)</option></select>
       <label for="yt-title">Title (sirf ek link ke liye, khaali chhod sakte ho)</label>
       <input id="yt-title" type="text" maxlength="160" placeholder="Jaise: Kutte Se Jung">
       <label for="yt-channel">Channel naam</label>
@@ -471,6 +475,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222f"></script>
+<script src="/admin.js?v=20261222g"></script>
 </body>
 </html>
