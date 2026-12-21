@@ -45,6 +45,14 @@ const STATUS_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'status-media');
 fs.mkdirSync(STATUS_MEDIA_DIR, { recursive: true });
 const POSTS_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'posts-media');
 fs.mkdirSync(POSTS_MEDIA_DIR, { recursive: true });
+const CHAT_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'chat-media');
+fs.mkdirSync(CHAT_MEDIA_DIR, { recursive: true });
+const HIGHLIGHTS_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'highlights-media');
+fs.mkdirSync(HIGHLIGHTS_MEDIA_DIR, { recursive: true });
+const CHANNELS_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'channels-media');
+fs.mkdirSync(CHANNELS_MEDIA_DIR, { recursive: true });
+const REELS_MEDIA_DIR = path.join(path.dirname(DB_PATH), 'reels-media');
+fs.mkdirSync(REELS_MEDIA_DIR, { recursive: true });
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA foreign_keys = ON;');
@@ -63,6 +71,11 @@ CREATE TABLE IF NOT EXISTS users (
   verified INTEGER NOT NULL DEFAULT 0,
   suspended INTEGER NOT NULL DEFAULT 0,
   suspended_at INTEGER,
+  effect_frame TEXT NOT NULL DEFAULT 'none',
+  effect_name TEXT NOT NULL DEFAULT 'none',
+  effect_bg TEXT NOT NULL DEFAULT 'none',
+  effect_badge_anim TEXT NOT NULL DEFAULT 'none',
+  granted_effects TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS otp_codes (
@@ -286,6 +299,159 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     viewed_at INTEGER NOT NULL,
     PRIMARY KEY (status_id, viewer_id)
   )`);
+  // --- naye features ki migration (purane DB par safe) ---
+  const addCol = (table, col, ddl) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  };
+  addCol('statuses', 'audience', "audience TEXT NOT NULL DEFAULT 'public'");
+  addCol('statuses', 'sticker_type', 'sticker_type TEXT');
+  addCol('statuses', 'sticker_question', 'sticker_question TEXT');
+  addCol('statuses', 'sticker_option_a', 'sticker_option_a TEXT');
+  addCol('statuses', 'sticker_option_b', 'sticker_option_b TEXT');
+  addCol('statuses', 'sticker_emoji', 'sticker_emoji TEXT');
+  addCol('messages', 'media_mime', 'media_mime TEXT');
+  addCol('messages', 'media_path', 'media_path TEXT');
+  addCol('messages', 'media_size', 'media_size INTEGER');
+  addCol('messages', 'duration_seconds', 'duration_seconds REAL');
+  addCol('messages', 'reply_to_id', 'reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL');
+  addCol('messages', 'edited_at', 'edited_at INTEGER');
+  addCol('messages', 'deleted_everyone', 'deleted_everyone INTEGER NOT NULL DEFAULT 0');
+  addCol('messages', 'forwarded', 'forwarded INTEGER NOT NULL DEFAULT 0');
+  addCol('chat_members', 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');
+  addCol('chat_members', 'archived', 'archived INTEGER NOT NULL DEFAULT 0');
+  addCol('chat_members', 'muted', 'muted INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS post_media (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    type TEXT NOT NULL DEFAULT 'image',
+    media_mime TEXT, media_path TEXT, media_size INTEGER,
+    created_at INTEGER NOT NULL,
+    UNIQUE (post_id, sort_order)
+  );
+  CREATE INDEX IF NOT EXISTS idx_post_media_post ON post_media(post_id, sort_order);
+  CREATE TABLE IF NOT EXISTS close_friends (
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    friend_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY (owner_id, friend_id)
+  );
+  CREATE TABLE IF NOT EXISTS status_poll_votes (
+    status_id INTEGER NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option TEXT NOT NULL CHECK (option IN ('a','b')),
+    created_at INTEGER NOT NULL, PRIMARY KEY (status_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS status_slider_votes (
+    status_id INTEGER NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    value INTEGER NOT NULL, created_at INTEGER NOT NULL,
+    PRIMARY KEY (status_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS highlights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_highlights_user ON highlights(user_id, id);
+  CREATE TABLE IF NOT EXISTS highlight_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    highlight_id INTEGER NOT NULL REFERENCES highlights(id) ON DELETE CASCADE,
+    source_status_id INTEGER REFERENCES statuses(id) ON DELETE SET NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    type TEXT NOT NULL DEFAULT 'text', body TEXT NOT NULL DEFAULT '',
+    media_mime TEXT, media_path TEXT, media_size INTEGER, duration_seconds REAL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_highlight_items ON highlight_items(highlight_id, sort_order);
+  CREATE TABLE IF NOT EXISTS user_notes (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS message_reactions (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji TEXT NOT NULL, created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS message_deletions (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY (message_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS channels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_channels_owner ON channels(owner_id, id);
+  CREATE TABLE IF NOT EXISTS channel_followers (
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY (channel_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS channel_posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    body TEXT NOT NULL DEFAULT '',
+    media_mime TEXT, media_path TEXT, media_size INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_channel_posts ON channel_posts(channel_id, id);
+  `);
+  addCol('users', 'badge', "badge TEXT NOT NULL DEFAULT 'none'");
+  addCol('users', 'title', 'title TEXT');
+  // Special effects: owner deta hai, user diye hue me se chunta hai.
+  addCol('users', 'effect_frame', "effect_frame TEXT NOT NULL DEFAULT 'none'");
+  addCol('users', 'effect_name', "effect_name TEXT NOT NULL DEFAULT 'none'");
+  addCol('users', 'effect_bg', "effect_bg TEXT NOT NULL DEFAULT 'none'");
+  addCol('users', 'effect_badge_anim', "effect_badge_anim TEXT NOT NULL DEFAULT 'none'");
+  addCol('users', 'granted_effects', "granted_effects TEXT NOT NULL DEFAULT '[]'");
+  // Purane verified users ko blue badge, aur owner ko auto owner badge
+  db.exec("UPDATE users SET badge = 'blue' WHERE verified = 1 AND (badge IS NULL OR badge = '' OR badge = 'none')");
+  db.prepare(
+    `UPDATE users SET badge = 'owner', verified = 1,
+       title = CASE WHEN title IS NULL OR title = '' THEN 'Founder' ELSE title END
+     WHERE lower(email) = ? AND (badge IS NULL OR badge = '' OR badge = 'none')`
+  ).run(ADMIN_EMAIL);
+  addCol('saved_posts', 'collection', 'collection TEXT');
+  addCol('posts', 'featured', 'featured INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS reels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    caption TEXT NOT NULL DEFAULT '',
+    media_mime TEXT, media_path TEXT, media_size INTEGER, duration_seconds REAL,
+    featured INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_reels_user ON reels(user_id, id);
+  CREATE TABLE IF NOT EXISTS reel_likes (
+    reel_id INTEGER NOT NULL REFERENCES reels(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY (reel_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS reel_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reel_id INTEGER NOT NULL REFERENCES reels(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_reel_comments ON reel_comments(reel_id, id);
+  CREATE TABLE IF NOT EXISTS saved_reels (
+    reel_id INTEGER NOT NULL REFERENCES reels(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY (reel_id, user_id)
+  );
+  `);
+  addCol('reports', 'reel_id', 'reel_id INTEGER REFERENCES reels(id) ON DELETE SET NULL');
+  addCol('notifications', 'reel_id', 'reel_id INTEGER REFERENCES reels(id) ON DELETE CASCADE');
+  addCol('notifications', 'reel_comment_id', 'reel_comment_id INTEGER REFERENCES reel_comments(id) ON DELETE CASCADE');
+  addCol('notifications', 'channel_id', 'channel_id INTEGER REFERENCES channels(id) ON DELETE CASCADE');
+  addCol('notifications', 'channel_post_id', 'channel_post_id INTEGER REFERENCES channel_posts(id) ON DELETE CASCADE');
 }
 
 // ---------------------------------------------------------------- helpers
@@ -323,17 +489,165 @@ function avatarUrl(u) {
   return `/api/users/${encodeURIComponent(u.username)}/avatar?v=${u.avatar_updated_at || 1}`;
 }
 function isAdminUser(u) { return !!u && String(u.email || '').toLowerCase() === ADMIN_EMAIL; }
+const BADGES = ['none', 'blue', 'silver', 'golden', 'owner'];
+function badgeOf(u) {
+  if (!u) return 'none';
+  const raw = u.badge ?? u.actor_badge ?? u.owner_badge ?? u.reported_badge;
+  if (BADGES.includes(raw)) return raw;
+  const verified = u.verified ?? u.actor_verified ?? u.owner_verified ?? u.reported_verified;
+  return verified ? 'blue' : 'none';
+}
+function titleOf(u) {
+  if (!u) return null;
+  const raw = u.title ?? u.actor_title ?? u.owner_title ?? u.reported_title;
+  return raw ? String(raw) : null;
+}
+function verifiedOf(u) { return badgeOf(u) !== 'none'; }
+// Special Effects templates: owner yahi ids user ko de (grant) sakta hai.
+const EFFECT_TEMPLATES = {
+  frames: [
+    { id: 'golden-glow', label: 'Golden Glow' },
+    { id: 'blue-gradient', label: 'Blue Gradient' },
+    { id: 'flame', label: 'Flame' },
+    { id: 'frost', label: 'Frost' },
+    { id: 'lightning', label: 'Lightning' },
+    { id: 'rainbow', label: 'Rainbow' },
+    { id: 'royal-crown', label: 'Royal Crown' },
+    { id: 'vip-shine', label: 'VIP Shine' },
+  ],
+  nameEffects: [
+    { id: 'gold', label: 'Gold' },
+    { id: 'rainbow', label: 'Rainbow' },
+    { id: 'neon-blue', label: 'Neon Blue' },
+    { id: 'fire', label: 'Fire' },
+    { id: 'ice', label: 'Ice' },
+  ],
+  backgrounds: [
+    { id: 'dark-royal', label: 'Dark Royal' },
+    { id: 'sunset', label: 'Sunset' },
+    { id: 'ocean', label: 'Ocean' },
+    { id: 'galaxy', label: 'Galaxy' },
+  ],
+  badgeAnims: [
+    { id: 'shine', label: 'Shine' },
+    { id: 'pulse', label: 'Pulse' },
+    { id: 'spin-slow', label: 'Spin Slow' },
+  ],
+};
+const EFFECT_SLOT_TEMPLATES = {
+  frame: EFFECT_TEMPLATES.frames,
+  name: EFFECT_TEMPLATES.nameEffects,
+  bg: EFFECT_TEMPLATES.backgrounds,
+  badgeAnim: EFFECT_TEMPLATES.badgeAnims,
+};
+const EFFECT_SLOT_COLUMNS = {
+  frame: 'effect_frame', name: 'effect_name',
+  bg: 'effect_bg', badgeAnim: 'effect_badge_anim',
+};
+const ALL_EFFECT_IDS = new Set(
+  Object.values(EFFECT_TEMPLATES).flatMap((list) => list.map((t) => t.id)));
+function validEffectId(slot, value) {
+  const id = String(value || '').trim().toLowerCase();
+  return EFFECT_SLOT_TEMPLATES[slot].some((t) => t.id === id) ? id : 'none';
+}
+function effectsOf(u) {
+  const none = { frame: 'none', name: 'none', bg: 'none', badgeAnim: 'none' };
+  if (!u) return none;
+  const pick = (...keys) => {
+    for (const k of keys) if (u[k] !== undefined && u[k] !== null) return u[k];
+    return 'none';
+  };
+  return {
+    frame: validEffectId('frame',
+      pick('effect_frame', 'actor_effect_frame', 'owner_effect_frame', 'reported_effect_frame')),
+    name: validEffectId('name',
+      pick('effect_name', 'actor_effect_name', 'owner_effect_name', 'reported_effect_name')),
+    bg: validEffectId('bg',
+      pick('effect_bg', 'actor_effect_bg', 'owner_effect_bg', 'reported_effect_bg')),
+    badgeAnim: validEffectId('badgeAnim',
+      pick('effect_badge_anim', 'actor_effect_badge_anim',
+        'owner_effect_badge_anim', 'reported_effect_badge_anim')),
+  };
+}
+function grantedEffectsOf(u) {
+  if (!u) return [];
+  let raw = u.granted_effects ?? u.actor_granted_effects
+    ?? u.owner_granted_effects ?? u.reported_granted_effects;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { return []; }
+  }
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((id) => ALL_EFFECT_IDS.has(id)))];
+}
+// {frame,name,bg,badgeAnim} partial input check karo. Galat id = 400.
+function parseEffectsInput(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: 'Effects sahi format me bhejo.' };
+  }
+  const effects = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (!Object.prototype.hasOwnProperty.call(EFFECT_SLOT_TEMPLATES, key)) {
+      return { ok: false, error: `"${key}" naam ka effect slot nahi hai. frame, name, bg ya badgeAnim bhejo.` };
+    }
+    if (value === null) { effects[key] = 'none'; continue; }
+    if (typeof value !== 'string') {
+      return { ok: false, error: 'Effect ki value text me bhejo.' };
+    }
+    const id = value.trim().toLowerCase();
+    if (id !== 'none' && !EFFECT_SLOT_TEMPLATES[key].some((t) => t.id === id)) {
+      return { ok: false, error: `"${id}" is slot ke liye sahi effect nahi hai.` };
+    }
+    effects[key] = id;
+  }
+  return { ok: true, effects };
+}
+function parseGrantedEffectsInput(input) {
+  if (!Array.isArray(input)) {
+    return { ok: false, error: 'grantedEffects list me bhejo.' };
+  }
+  if (input.length > 100) {
+    return { ok: false, error: 'grantedEffects list bahut lambi hai.' };
+  }
+  const grantedEffects = [];
+  for (const item of input) {
+    if (typeof item !== 'string') {
+      return { ok: false, error: 'grantedEffects me sirf effect id bhejo.' };
+    }
+    const id = item.trim().toLowerCase();
+    if (!ALL_EFFECT_IDS.has(id)) {
+      return { ok: false, error: `"${id}" naam ka effect template nahi hai.` };
+    }
+    if (!grantedEffects.includes(id)) grantedEffects.push(id);
+  }
+  return { ok: true, grantedEffects };
+}
+function activeNote(userId) {
+  if (!userId) return null;
+  try {
+    return db.prepare('SELECT * FROM user_notes WHERE user_id = ? AND expires_at > ?')
+      .get(userId, now()) || null;
+  } catch { return null; }
+}
 function publicUser(u) {
   if (!u) return null;
+  const note = activeNote(u.id);
   return {
     id: u.id, name: u.name, username: u.username, about: u.about || '',
-    avatar: avatarUrl(u), verified: !!u.verified,
+    avatar: avatarUrl(u), verified: verifiedOf(u),
+    badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u),
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
     lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
+    note: note ? note.body : null,
+    noteExpiresAt: note ? note.expires_at : null,
   };
 }
 function meUser(u) {
-  return { ...publicUser(u), email: u.email, isAdmin: isAdminUser(u), profileComplete: !!(u.name && u.username) };
+  // grantedEffects sirf khud ko (aur admin view me) dikhta hai, public me nahi.
+  return {
+    ...publicUser(u), email: u.email, isAdmin: isAdminUser(u),
+    profileComplete: !!(u.name && u.username),
+    grantedEffects: grantedEffectsOf(u),
+  };
 }
 function parseCookies(req) {
   const out = {};
@@ -474,11 +788,17 @@ app.use(helmet({
 const jsonSmall = express.json({ limit: '64kb' });
 const jsonAvatar = express.json({ limit: '450kb' });
 const jsonStatusMedia = express.json({ limit: '15mb' });
-const jsonPostMedia = express.json({ limit: '28mb' });
+// Carousel: 10 photo x 5 MB, base64 me ~67 MB tak ja sakta hai.
+const jsonPostMedia = express.json({ limit: '72mb' });
+const jsonChatMedia = express.json({ limit: '9mb' });
+const jsonReelMedia = express.json({ limit: '42mb' });
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/me/avatar') return jsonAvatar(req, res, next);
   if (req.method === 'POST' && req.path === '/api/status/media') return jsonStatusMedia(req, res, next);
   if (req.method === 'POST' && req.path === '/api/posts') return jsonPostMedia(req, res, next);
+  if (req.method === 'POST' && /^\/api\/chats\/\d+\/media$/.test(req.path)) return jsonChatMedia(req, res, next);
+  if (req.method === 'POST' && /^\/api\/channels\/\d+\/posts$/.test(req.path)) return jsonChatMedia(req, res, next);
+  if (req.method === 'POST' && req.path === '/api/reels') return jsonReelMedia(req, res, next);
   return jsonSmall(req, res, next);
 });
 
@@ -535,8 +855,9 @@ function requireProfile(req, res, next) {
   next();
 }
 
+const limiterMax = (prodMax) => (NODE_ENV === 'test' ? 10000 : prodMax);
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, max: limiterMax(30), standardHeaders: true, legacyHeaders: false,
   message: { ok: false, error: 'Bahut zyada try ho gaya. Thodi der ruk kar try karo.' },
 });
 const otpLimiter = rateLimit({
@@ -544,8 +865,20 @@ const otpLimiter = rateLimit({
   keyGenerator: (req) => `${req.ip}:${cleanEmail(req.body && req.body.email) || '?'}`,
   message: { ok: false, error: 'Bahut zyada code mange gaye. Thodi der ruk kar try karo.' },
 });
+const writeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, max: limiterMax(600), standardHeaders: true, legacyHeaders: false,
+  message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
+});
 
 app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
+app.get('/api/site-status', (req, res) => {
+  const settings = siteSettings();
+  res.json({
+    ok: true,
+    maintenance: settings.maintenanceMode,
+    registrationOpen: settings.registrationOpen,
+  });
+});
 
 // ------------------------------------------------- one-time admin setup
 // Rao website ke /setup page par ek baar setup code + Resend key daalta hai.
@@ -738,14 +1071,36 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
       attemptsLeft: left,
     });
   }
+  const existingUser = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  const settings = siteSettings();
+  if (settings.maintenanceMode && email !== ADMIN_EMAIL) {
+    return res.status(403).json({
+      ok: false, code: 'maintenance',
+      error: 'App abhi maintenance me hai. Thodi der baad dobara login karo.',
+    });
+  }
+  if (!settings.registrationOpen && !existingUser && email !== ADMIN_EMAIL) {
+    return res.status(403).json({
+      ok: false, code: 'registration_closed',
+      error: 'Abhi naye account band hain. Baad me try karo.',
+    });
+  }
   db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
-  let user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  let user = existingUser;
   if (user && user.suspended && email !== ADMIN_EMAIL) {
     return res.status(403).json({ ok: false, code: 'suspended', error: 'Tumhara account admin ne band (suspend) kar diya hai. Galti lagti hai to support se sampark karo.' });
   }
   if (!user) {
     const info = db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?)').run(email, t);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+  }
+  if (email === ADMIN_EMAIL && badgeOf(user) === 'none') {
+    db.prepare(
+      `UPDATE users SET badge = 'owner', verified = 1,
+         title = CASE WHEN title IS NULL OR title = '' THEN 'Founder' ELSE title END
+       WHERE id = ?`
+    ).run(user.id);
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   }
   const token = crypto.randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
@@ -805,14 +1160,51 @@ app.patch('/api/me', requireAuth, (req, res) => {
   res.json({ ok: true, user: meUser(user) });
 });
 
+// Special Effects templates ki list (picker ke liye).
+app.get('/api/effects/templates', (req, res) => {
+  res.json({
+    ok: true,
+    frames: EFFECT_TEMPLATES.frames,
+    nameEffects: EFFECT_TEMPLATES.nameEffects,
+    backgrounds: EFFECT_TEMPLATES.backgrounds,
+    badgeAnims: EFFECT_TEMPLATES.badgeAnims,
+  });
+});
+
+// User khud apna effect chune, lekin sirf owner ke diye hue (granted) me se.
+app.patch('/api/me/effects', requireAuth, writeLimiter, (req, res) => {
+  const body = req.body || {};
+  const input = (body.effects && typeof body.effects === 'object' && !Array.isArray(body.effects))
+    ? body.effects : body;
+  const parsed = parseEffectsInput(input);
+  if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
+  const keys = Object.keys(parsed.effects);
+  if (!keys.length) {
+    return res.status(400).json({ ok: false, error: 'Koi effect nahi chuna gaya.' });
+  }
+  const granted = grantedEffectsOf(req.user);
+  for (const key of keys) {
+    const id = parsed.effects[key];
+    if (id !== 'none' && !granted.includes(id)) {
+      return res.status(403).json({
+        ok: false, code: 'effect_not_granted',
+        error: 'Ye effect tumhe owner ne nahi diya hai. Owner dega tabhi ye chalega.',
+      });
+    }
+  }
+  const sql = `UPDATE users SET ${keys.map((k) => `${EFFECT_SLOT_COLUMNS[k]} = ?`).join(', ')} WHERE id = ?`;
+  db.prepare(sql).run(...keys.map((k) => parsed.effects[k]), req.user.id);
+  const fresh = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({
+    ok: true, user: meUser(fresh),
+    effects: effectsOf(fresh), grantedEffects: grantedEffectsOf(fresh),
+    message: 'Effect lag gaya.',
+  });
+});
+
 app.delete('/api/me', requireAuth, (req, res) => {
   // asal deletion: profile, messages, status, sessions sab jata hai
-  for (const row of db.prepare('SELECT media_path FROM statuses WHERE user_id = ? AND media_path IS NOT NULL').all(req.user.id)) {
-    try { fs.unlinkSync(path.join(STATUS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* file pehle se gayab */ }
-  }
-  for (const row of db.prepare('SELECT media_path FROM posts WHERE user_id = ? AND media_path IS NOT NULL').all(req.user.id)) {
-    try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* gayab */ }
-  }
+  cleanupUserMediaFiles(req.user.id);
   db.prepare('DELETE FROM messages WHERE sender_id = ?').run(req.user.id);
   db.prepare('DELETE FROM users WHERE id = ?').run(req.user.id);
   res.setHeader('Set-Cookie', 'ot_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' + (IS_PROD ? '; Secure' : ''));
@@ -921,6 +1313,8 @@ app.post('/api/users/:username/block', requireAuth, requireProfile, (req, res) =
     .run(req.user.id, target.id, now());
   db.prepare('DELETE FROM follows WHERE (follower_id=? AND following_id=?) OR (follower_id=? AND following_id=?)')
     .run(req.user.id, target.id, target.id, req.user.id);
+  db.prepare('DELETE FROM close_friends WHERE (owner_id=? AND friend_id=?) OR (owner_id=? AND friend_id=?)')
+    .run(req.user.id, target.id, target.id, req.user.id);
   res.json({ ok: true, message: `@${target.username} block ho gaya.` });
 });
 app.delete('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
@@ -960,13 +1354,27 @@ function callMessageBody(m, userId) {
   }
   return isCaller ? `${icon} ${label} • Jawab nahi mila` : `${icon} Missed ${video ? 'video' : 'voice'} call`;
 }
+function messagePreviewBody(m, userId) {
+  if (!m) return '';
+  if (m.deleted_everyone) return 'Ye message hata diya gaya';
+  if (m.type === 'call') return callMessageBody(m, userId);
+  if (m.body) return m.body;
+  if (m.type === 'image') return '📷 Photo';
+  if (m.type === 'audio') return '🎤 Voice message';
+  return m.body || '';
+}
 function chatSummary(chat, userId) {
-  const last = db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(chat.id);
-  const member = db.prepare('SELECT last_read_message_id FROM chat_members WHERE chat_id=? AND user_id=?')
+  const last = db.prepare(
+    `SELECT * FROM messages WHERE chat_id = ?
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
+     ORDER BY id DESC LIMIT 1`).get(chat.id, userId);
+  const member = db.prepare('SELECT last_read_message_id, pinned, archived, muted FROM chat_members WHERE chat_id=? AND user_id=?')
     .get(chat.id, userId);
   const unread = db.prepare(
-    'SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ? AND (COALESCE(actor_id, sender_id) IS NULL OR COALESCE(actor_id, sender_id) != ?)'
-  ).get(chat.id, member ? member.last_read_message_id : 0, userId).c;
+    `SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ?
+       AND (COALESCE(actor_id, sender_id) IS NULL OR COALESCE(actor_id, sender_id) != ?)
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)`
+  ).get(chat.id, member ? member.last_read_message_id : 0, userId, userId).c;
   let title = chat.name;
   let other = null;
   if (chat.type === 'dm') {
@@ -983,7 +1391,10 @@ function chatSummary(chat, userId) {
   const memberCount = db.prepare('SELECT COUNT(*) AS c FROM chat_members WHERE chat_id=?').get(chat.id).c;
   return {
     id: chat.id, type: chat.type, title, other, memberCount,
-    lastMessage: last ? { id: last.id, body: last.type === 'call' ? callMessageBody(last, userId) : last.body, senderId: last.sender_id, type: last.type || 'text', createdAt: last.created_at } : null,
+    pinned: !!(member && member.pinned),
+    archived: !!(member && member.archived),
+    muted: !!(member && member.muted),
+    lastMessage: last ? { id: last.id, body: messagePreviewBody(last, userId), senderId: last.sender_id, type: last.type || 'text', createdAt: last.created_at } : null,
     unread, createdAt: chat.created_at,
   };
 }
@@ -995,6 +1406,7 @@ app.get('/api/chats', requireAuth, requireProfile, (req, res) => {
   ).all(req.user.id);
   const list = chats.map(c => chatSummary(c, req.user.id));
   list.sort((a, b) => {
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     const ta = a.lastMessage ? a.lastMessage.createdAt : a.createdAt;
     const tb = b.lastMessage ? b.lastMessage.createdAt : b.createdAt;
     return tb - ta;
@@ -1060,19 +1472,54 @@ function messageView(m, userId) {
     else if (m.delivered_at) status = 'delivered';
   }
   const sender = m.sender_id
-    ? db.prepare('SELECT name, username, avatar, avatar_updated_at, verified FROM users WHERE id = ?').get(m.sender_id)
+    ? db.prepare('SELECT name, username, avatar, avatar_updated_at, verified, badge, title, effect_frame, effect_name, effect_bg, effect_badge_anim FROM users WHERE id = ?').get(m.sender_id)
     : null;
+  const deleted = !!m.deleted_everyone;
+  let replyTo = null;
+  if (m.reply_to_id) {
+    const r = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.reply_to_id);
+    if (r && r.chat_id === m.chat_id) {
+      const rs = r.sender_id
+        ? db.prepare('SELECT name FROM users WHERE id = ?').get(r.sender_id) : null;
+      replyTo = {
+        id: r.id,
+        body: r.deleted_everyone ? 'Ye message hata diya gaya' : messagePreviewBody(r, userId),
+        senderName: rs ? rs.name : 'Deleted user',
+        type: r.type || 'text',
+      };
+    }
+  }
+  const reactions = deleted ? [] : db.prepare(
+    `SELECT emoji, COUNT(*) AS c,
+       MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS mine
+     FROM message_reactions WHERE message_id = ? GROUP BY emoji ORDER BY MIN(created_at) ASC`
+  ).all(userId, m.id).map((r) => ({ emoji: r.emoji, count: r.c, mine: !!r.mine }));
   return {
     id: m.id, chatId: m.chat_id, senderId: m.sender_id, actorId: m.actor_id || m.sender_id,
     senderName: sender ? sender.name : 'Deleted user',
     senderUsername: sender ? sender.username : null,
     senderAvatar: sender ? avatarUrl(sender) : null,
-    senderVerified: !!(sender && sender.verified),
+    senderVerified: verifiedOf(sender),
+    senderBadge: badgeOf(sender),
+    senderTitle: titleOf(sender),
+    senderEffects: effectsOf(sender),
+    effects: effectsOf(sender),
     type: m.type || 'text',
     callKind: m.call_kind || null,
     callStatus: m.call_status || null,
     callDuration: m.call_duration || 0,
-    body: m.type === 'call' ? callMessageBody(m, userId) : m.body,
+    body: deleted ? 'Ye message hata diya gaya'
+      : (m.type === 'call' ? callMessageBody(m, userId) : m.body),
+    caption: deleted ? '' : (m.body || ''),
+    mediaUrl: !deleted && m.media_path ? `/api/messages/${m.id}/media` : null,
+    mediaMime: deleted ? null : (m.media_mime || null),
+    mediaType: !deleted && m.media_path ? (m.type || null) : null,
+    durationSeconds: deleted ? null : (m.duration_seconds || null),
+    replyTo,
+    editedAt: m.edited_at || null,
+    deletedEveryone: deleted,
+    forwarded: !!m.forwarded,
+    reactions,
     createdAt: m.created_at, status,
   };
 }
@@ -1084,9 +1531,10 @@ app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
   }
   const before = Number(req.query.before) || null;
   const limit = Math.min(Number(req.query.limit) || 50, 100);
+  const notHidden = 'NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)';
   const rows = before
-    ? db.prepare('SELECT * FROM messages WHERE chat_id=? AND id < ? ORDER BY id DESC LIMIT ?').all(chatId, before, limit)
-    : db.prepare('SELECT * FROM messages WHERE chat_id=? ORDER BY id DESC LIMIT ?').all(chatId, limit);
+    ? db.prepare(`SELECT * FROM messages WHERE chat_id=? AND id < ? AND ${notHidden} ORDER BY id DESC LIMIT ?`).all(chatId, before, req.user.id, limit)
+    : db.prepare(`SELECT * FROM messages WHERE chat_id=? AND ${notHidden} ORDER BY id DESC LIMIT ?`).all(chatId, req.user.id, limit);
   rows.reverse();
   // history khulna = delivered
   db.prepare('UPDATE messages SET delivered_at = ? WHERE chat_id=? AND delivered_at IS NULL AND (sender_id IS NULL OR sender_id != ?)')
@@ -1107,15 +1555,29 @@ app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
   });
 });
 
-function insertMessage(chatId, senderId, body) {
+function insertMessage(chatId, senderId, body, opts = {}) {
   const t = now();
   const othersOnline = chatMembers(chatId).some(
     uid => uid !== senderId && presence.has(uid) && presence.get(uid).size > 0
   );
   const info = db.prepare(
-    'INSERT INTO messages (chat_id, sender_id, actor_id, body, delivered_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(chatId, senderId, senderId, body, othersOnline ? t : null, t);
+    `INSERT INTO messages
+       (chat_id, sender_id, actor_id, type, body, media_mime, media_path, media_size,
+        duration_seconds, reply_to_id, forwarded, delivered_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(chatId, senderId, senderId, opts.type || 'text', body,
+    opts.mediaMime || null, opts.mediaPath || null, opts.mediaSize || null,
+    opts.durationSeconds || null, opts.replyToId || null,
+    opts.forwarded ? 1 : 0, othersOnline ? t : null, t);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
+}
+function validateReplyTo(chatId, replyToId) {
+  if (replyToId === undefined || replyToId === null || replyToId === '') return { ok: true, id: null };
+  const id = Number(replyToId);
+  if (!Number.isInteger(id)) return { ok: false, error: 'Reply wala message sahi nahi hai.' };
+  const r = db.prepare('SELECT id FROM messages WHERE id = ? AND chat_id = ?').get(id, chatId);
+  if (!r) return { ok: false, error: 'Reply wala message is chat me nahi mila.' };
+  return { ok: true, id };
 }
 function broadcastMessage(m) {
   for (const uid of chatMembers(m.chat_id)) {
@@ -1188,13 +1650,51 @@ function canSend(chatId, userId) {
   return { ok: true, chat };
 }
 
-app.post('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
+app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const chatId = Number(req.params.id);
-  const body = validateBody(req.body && req.body.body);
-  if (!body) return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
   const check = canSend(chatId, req.user.id);
   if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
-  const m = insertMessage(chatId, req.user.id, body);
+  const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
+  if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
+  let body = validateBody(req.body && req.body.body);
+  const opts = { replyToId: reply.id };
+  let copiedFile = null;
+  const fwdId = req.body && req.body.forwardedFromMessageId;
+  if (fwdId !== undefined && fwdId !== null && fwdId !== '') {
+    const src = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(fwdId));
+    const srcHidden = src && db.prepare(
+      'SELECT 1 FROM message_deletions WHERE message_id = ? AND user_id = ?').get(src.id, req.user.id);
+    if (!src || src.deleted_everyone || srcHidden || !isMember(src.chat_id, req.user.id)
+        || (src.sender_id && src.sender_id !== req.user.id && isBlockedEither(req.user.id, src.sender_id))) {
+      return res.status(404).json({ ok: false, error: 'Forward wala message nahi mila.' });
+    }
+    opts.forwarded = true;
+    if (!body) body = src.body || '';
+    if (src.media_path && (src.type === 'image' || src.type === 'audio')) {
+      const ext = path.extname(src.media_path) || '';
+      copiedFile = `${crypto.randomBytes(16).toString('hex')}${ext}`;
+      try {
+        fs.copyFileSync(path.join(CHAT_MEDIA_DIR, path.basename(src.media_path)),
+          path.join(CHAT_MEDIA_DIR, copiedFile));
+      } catch {
+        return res.status(404).json({ ok: false, error: 'Forward wala media nahi mila.' });
+      }
+      opts.type = src.type;
+      opts.mediaMime = src.media_mime;
+      opts.mediaPath = copiedFile;
+      opts.mediaSize = src.media_size;
+      opts.durationSeconds = src.duration_seconds;
+    } else if (src.type === 'call' && !body) {
+      body = callMessageBody(src, req.user.id);
+    }
+  }
+  if (!body && !opts.mediaPath) {
+    if (copiedFile) { try { fs.unlinkSync(path.join(CHAT_MEDIA_DIR, copiedFile)); } catch { /* ignore */ } }
+    return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+  }
+  if (body && body.length > 4000) return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+  if (body && wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  const m = insertMessage(chatId, req.user.id, body || '', opts);
   broadcastMessage(m);
   res.json({ ok: true, message: messageView(m, req.user.id) });
 });
@@ -1240,20 +1740,90 @@ function cleanupExpiredStatuses() {
     db.prepare('DELETE FROM statuses WHERE id = ?').run(row.id);
   }
 }
+function isCloseFriend(ownerId, friendId) {
+  return !!db.prepare('SELECT 1 FROM close_friends WHERE owner_id=? AND friend_id=?')
+    .get(ownerId, friendId);
+}
 function statusVisibleTo(status, userId) {
   if (!status || status.expires_at <= now()) return false;
   if (status.user_id === userId) return true;
   if (status.suspended) return false;
   if (isBlockedEither(userId, status.user_id)) return false;
+  if (status.audience === 'close' && !isCloseFriend(status.user_id, userId)) return false;
   return true;
+}
+function parseAudienceSticker(body) {
+  const audience = body && body.audience !== undefined ? String(body.audience) : 'public';
+  if (!['public', 'close'].includes(audience)) {
+    return { ok: false, error: 'Status audience public ya close rakho.' };
+  }
+  const raw = body && body.sticker;
+  if (raw === undefined || raw === null) return { ok: true, audience, sticker: null };
+  if (typeof raw !== 'object') return { ok: false, error: 'Sticker sahi bhejo.' };
+  const question = String(raw.question || '').trim();
+  if (!question || question.length > 120) {
+    return { ok: false, error: 'Sticker ka sawaal 1-120 akshar ka rakho.' };
+  }
+  if (raw.type === 'poll') {
+    const optionA = String(raw.optionA || '').trim();
+    const optionB = String(raw.optionB || '').trim();
+    if (!optionA || optionA.length > 40 || !optionB || optionB.length > 40) {
+      return { ok: false, error: 'Poll ke dono option 1-40 akshar ke rakho.' };
+    }
+    return { ok: true, audience, sticker: { type: 'poll', question, optionA, optionB, emoji: null } };
+  }
+  if (raw.type === 'question') {
+    return { ok: true, audience, sticker: { type: 'question', question, optionA: null, optionB: null, emoji: null } };
+  }
+  if (raw.type === 'slider') {
+    const emoji = String(raw.emoji || '🔥').trim().slice(0, 8) || '🔥';
+    return { ok: true, audience, sticker: { type: 'slider', question, optionA: null, optionB: null, emoji } };
+  }
+  return { ok: false, error: 'Sticker type poll, question ya slider rakho.' };
+}
+function stickerView(s, userId) {
+  if (!s.sticker_type) return null;
+  const mine = s.user_id === userId;
+  const out = {
+    type: s.sticker_type, question: s.sticker_question || '',
+    optionA: s.sticker_option_a || null, optionB: s.sticker_option_b || null,
+    emoji: s.sticker_emoji || null,
+    myVote: null, counts: null, total: null, sliderAvg: null, mySlider: null,
+  };
+  if (s.sticker_type === 'poll') {
+    const my = db.prepare('SELECT option FROM status_poll_votes WHERE status_id=? AND user_id=?')
+      .get(s.id, userId);
+    out.myVote = my ? my.option : null;
+    if (mine || my) {
+      const a = db.prepare("SELECT COUNT(*) AS c FROM status_poll_votes WHERE status_id=? AND option='a'").get(s.id).c;
+      const b = db.prepare("SELECT COUNT(*) AS c FROM status_poll_votes WHERE status_id=? AND option='b'").get(s.id).c;
+      out.counts = { a, b };
+      out.total = a + b;
+    }
+  }
+  if (s.sticker_type === 'slider') {
+    const my = db.prepare('SELECT value FROM status_slider_votes WHERE status_id=? AND user_id=?')
+      .get(s.id, userId);
+    out.mySlider = my ? my.value : null;
+    if (mine || my) {
+      const row = db.prepare(
+        'SELECT AVG(value) AS avg, COUNT(*) AS c FROM status_slider_votes WHERE status_id=?').get(s.id);
+      out.sliderAvg = row.c ? Math.round(row.avg) : null;
+      out.total = row.c;
+    }
+  }
+  return out;
 }
 function statusView(s, userId) {
   return {
-    id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s), verified: !!s.verified,
+    id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s), verified: verifiedOf(s), badge: badgeOf(s), title: titleOf(s), effects: effectsOf(s),
     type: s.type || 'text', body: s.body || '', caption: s.body || '',
     mediaUrl: s.media_path ? `/api/statuses/${s.id}/media` : null,
     mediaMime: s.media_mime || null,
     durationSeconds: s.duration_seconds || null,
+    audience: s.audience || 'public',
+    closeFriends: (s.audience || 'public') === 'close',
+    sticker: stickerView(s, userId),
     createdAt: s.created_at, expiresAt: s.expires_at,
     mine: s.user_id === userId,
     seen: s.user_id === userId ? true : !!s.seen_at,
@@ -1262,25 +1832,38 @@ function statusView(s, userId) {
 }
 function getStatusRow(id) {
   return db.prepare(
-    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.suspended
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
      FROM statuses s JOIN users u ON u.id = s.user_id WHERE s.id = ?`
   ).get(id);
 }
-app.post('/api/status', requireAuth, requireProfile, (req, res) => {
+app.post('/api/status', requireAuth, requireProfile, writeLimiter, (req, res) => {
   cleanupExpiredStatuses();
   const body = String((req.body && req.body.body) || '').trim();
-  if (!body || body.length > 280) return res.status(400).json({ ok: false, error: 'Status 1-280 akshar ka rakho.' });
+  const parsed = parseAudienceSticker(req.body || {});
+  if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
+  if ((!body && !parsed.sticker) || body.length > 280) return res.status(400).json({ ok: false, error: 'Status 1-280 akshar ka rakho.' });
+  if (wordFilterHit(body) || (parsed.sticker && wordFilterHit(parsed.sticker.question))) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
   const t = now();
+  const st = parsed.sticker;
   const info = db.prepare(
-    "INSERT INTO statuses (user_id, body, type, created_at, expires_at) VALUES (?, ?, 'text', ?, ?)"
-  ).run(req.user.id, body, t, t + STATUS_TTL_MS);
+    `INSERT INTO statuses
+       (user_id, body, type, audience, sticker_type, sticker_question,
+        sticker_option_a, sticker_option_b, sticker_emoji, created_at, expires_at)
+     VALUES (?, ?, 'text', ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(req.user.id, body, parsed.audience,
+    st ? st.type : null, st ? st.question : null,
+    st ? st.optionA : null, st ? st.optionB : null, st ? st.emoji : null,
+    t, t + STATUS_TTL_MS);
   const row = getStatusRow(Number(info.lastInsertRowid));
   res.json({ ok: true, status: statusView(row, req.user.id) });
 });
-app.post('/api/status/media', requireAuth, requireProfile, (req, res) => {
+app.post('/api/status/media', requireAuth, requireProfile, writeLimiter, (req, res) => {
   cleanupExpiredStatuses();
   const caption = String((req.body && req.body.caption) || '').trim();
   if (caption.length > 280) return res.status(400).json({ ok: false, error: 'Caption 280 akshar se chhota rakho.' });
+  const parsed = parseAudienceSticker(req.body || {});
+  if (!parsed.ok) return res.status(400).json({ ok: false, error: parsed.error });
+  if (wordFilterHit(caption) || (parsed.sticker && wordFilterHit(parsed.sticker.question))) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
   const dataUrl = String((req.body && req.body.media) || '');
   const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
   if (!match || !STATUS_MEDIA_TYPES[match[1]]) {
@@ -1330,11 +1913,17 @@ app.post('/api/status/media', requireAuth, requireProfile, (req, res) => {
   }
   const t = now();
   try {
+    const st = parsed.sticker;
     const info = db.prepare(
       `INSERT INTO statuses
-         (user_id, body, type, media_mime, media_path, media_size, duration_seconds, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(req.user.id, caption, meta.type, mime, fileName, bytes.length, duration, t, t + STATUS_TTL_MS);
+         (user_id, body, type, media_mime, media_path, media_size, duration_seconds,
+          audience, sticker_type, sticker_question, sticker_option_a, sticker_option_b,
+          sticker_emoji, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.user.id, caption, meta.type, mime, fileName, bytes.length, duration,
+      parsed.audience, st ? st.type : null, st ? st.question : null,
+      st ? st.optionA : null, st ? st.optionB : null, st ? st.emoji : null,
+      t, t + STATUS_TTL_MS);
     const row = getStatusRow(Number(info.lastInsertRowid));
     res.json({ ok: true, status: statusView(row, req.user.id), message: 'Status lag gaya.' });
   } catch (e) {
@@ -1346,18 +1935,21 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
   cleanupExpiredStatuses();
   const t = now();
   const rows = db.prepare(
-    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified,
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim,
        sv.viewed_at AS seen_at,
        (SELECT COUNT(*) FROM status_views v WHERE v.status_id = s.id) AS view_count
      FROM statuses s JOIN users u ON u.id = s.user_id
      LEFT JOIN status_views sv ON sv.status_id = s.id AND sv.viewer_id = ?
      WHERE s.expires_at > ? AND (s.user_id = ? OR (
        u.suspended = 0
+       AND (COALESCE(s.audience, 'public') != 'close'
+         OR EXISTS (SELECT 1 FROM close_friends cf
+                    WHERE cf.owner_id = s.user_id AND cf.friend_id = ?))
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = s.user_id)
          OR (b.blocker_id = s.user_id AND b.blocked_id = ?))))
      ORDER BY s.created_at ASC LIMIT 500`
-  ).all(req.user.id, t, req.user.id, req.user.id, req.user.id);
+  ).all(req.user.id, t, req.user.id, req.user.id, req.user.id, req.user.id);
   res.json({ ok: true, statuses: rows.map((s) => statusView(s, req.user.id)) });
 });
 app.get('/api/statuses/:id/media', requireAuth, requireProfile, (req, res) => {
@@ -1392,6 +1984,7 @@ app.post('/api/statuses/:id/reply', requireAuth, requireProfile, (req, res) => {
   }
   const text = validateBody(req.body && req.body.body);
   if (!text) return res.status(400).json({ ok: false, error: 'Reply khaali ya bahut lamba hai.' });
+  if (wordFilterHit(text)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
   const label = row.type === 'image' ? 'photo status' : row.type === 'video' ? 'video status' : 'status';
   const quoted = row.body ? ` "${row.body.slice(0, 120)}"` : '';
   const body = validateBody(`Status par reply (${label}${quoted}): ${text}`);
@@ -1456,19 +2049,24 @@ const POST_IMAGE_MAX = 5 * 1024 * 1024;
 const POST_VIDEO_MAX = 20 * 1024 * 1024;
 const POST_VIDEO_MAX_SECONDS = 60;
 const postLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false,
+  windowMs: 60 * 60 * 1000, max: limiterMax(60), standardHeaders: true, legacyHeaders: false,
   message: { ok: false, error: 'Bahut zyada post ho gaya. Ek ghante baad try karo.' },
 });
 const socialLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, max: 300, standardHeaders: true, legacyHeaders: false,
+  windowMs: 15 * 60 * 1000, max: limiterMax(300), standardHeaders: true, legacyHeaders: false,
   message: { ok: false, error: 'Bahut tez ho raha hai. Thodi der ruk kar try karo.' },
 });
-function notify(userId, actorId, type, postId, commentId, body) {
+function notify(userId, actorId, type, postId, commentId, body, channelId, channelPostId, reelId, reelCommentId) {
   if (!userId || userId === actorId) return;
   try {
     const info = db.prepare(
-      'INSERT INTO notifications (user_id, actor_id, type, post_id, comment_id, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(userId, actorId, type, postId || null, commentId || null, String(body || '').slice(0, 300), now());
+      `INSERT INTO notifications
+         (user_id, actor_id, type, post_id, comment_id, body, channel_id, channel_post_id,
+          reel_id, reel_comment_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(userId, actorId, type, postId || null, commentId || null,
+      String(body || '').slice(0, 300), channelId || null, channelPostId || null,
+      reelId || null, reelCommentId || null, now());
     const row = getNotificationRow(Number(info.lastInsertRowid));
     if (row) emitToUser(userId, 'notification:new', { notification: notificationView(row) });
   } catch (e) { console.error('notify fail', e); }
@@ -1476,17 +2074,33 @@ function notify(userId, actorId, type, postId, commentId, body) {
 function getNotificationRow(id) {
   return db.prepare(
     `SELECT n.*, u.name AS actor_name, u.username AS actor_username,
-       u.avatar, u.avatar_updated_at, u.verified AS actor_verified
+       u.avatar, u.avatar_updated_at, u.verified AS actor_verified, u.badge AS actor_badge, u.title AS actor_title, u.effect_frame AS actor_effect_frame, u.effect_name AS actor_effect_name, u.effect_bg AS actor_effect_bg, u.effect_badge_anim AS actor_effect_badge_anim
      FROM notifications n LEFT JOIN users u ON u.id = n.actor_id WHERE n.id = ?`
   ).get(id);
+}
+function notifyMentions(actorId, text, postId, commentId, whereLabel, reelId, reelCommentId) {
+  const names = new Set();
+  for (const m of String(text || '').matchAll(/@([a-z0-9_]{3,20})/gi)) {
+    names.add(m[1].toLowerCase());
+    if (names.size >= 10) break;
+  }
+  for (const name of names) {
+    const target = db.prepare('SELECT * FROM users WHERE username = ?').get(name);
+    if (!target || target.id === actorId || target.suspended) continue;
+    if (isBlockedEither(actorId, target.id)) continue;
+    notify(target.id, actorId, 'mention', postId, commentId,
+      `ne tumhe ${whereLabel} me mention kiya`, null, null, reelId, reelCommentId);
+  }
 }
 function notificationView(n) {
   return {
     id: n.id, type: n.type, postId: n.post_id, commentId: n.comment_id,
+    channelId: n.channel_id || null, channelPostId: n.channel_post_id || null,
+    reelId: n.reel_id || null, reelCommentId: n.reel_comment_id || null,
     body: n.body, read: !!n.is_read, createdAt: n.created_at,
     actor: n.actor_id ? {
       id: n.actor_id, name: n.actor_name, username: n.actor_username,
-      avatar: avatarUrl(n), verified: !!n.actor_verified,
+      avatar: avatarUrl(n), verified: verifiedOf(n), badge: badgeOf(n), title: titleOf(n), effects: effectsOf(n),
     } : null,
   };
 }
@@ -1502,7 +2116,7 @@ function followCounts(userId) {
 }
 function getPostRow(id) {
   return db.prepare(
-    `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.suspended
+    `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
      FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?`
   ).get(id);
 }
@@ -1513,46 +2127,179 @@ function postVisibleTo(post, userId) {
   if (isBlockedEither(userId, post.user_id)) return false;
   return true;
 }
+function postMediaItems(p) {
+  const rows = db.prepare(
+    'SELECT * FROM post_media WHERE post_id = ? ORDER BY sort_order ASC').all(p.id);
+  if (rows.length) {
+    return rows.map((r, i) => ({
+      url: `/api/posts/${p.id}/media/${i}`,
+      mime: r.media_mime || null,
+      type: r.type || 'image',
+    }));
+  }
+  if (p.media_path) {
+    return [{ url: `/api/posts/${p.id}/media/0`, mime: p.media_mime || null, type: p.type || 'image' }];
+  }
+  return [];
+}
 function postView(p, userId) {
   const likes = db.prepare('SELECT COUNT(*) AS c FROM post_likes WHERE post_id=?').get(p.id).c;
   const comments = db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE post_id=?').get(p.id).c;
+  const mediaItems = postMediaItems(p);
+  const savedRow = db.prepare('SELECT collection FROM saved_posts WHERE post_id=? AND user_id=?')
+    .get(p.id, userId);
+  const likedByPreview = db.prepare(
+    `SELECT u.username, u.name, u.badge, u.title, u.verified, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim FROM post_likes l JOIN users u ON u.id = l.user_id
+     WHERE l.post_id = ? AND u.suspended = 0
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id)
+         OR (b.blocker_id = u.id AND b.blocked_id = ?))
+     ORDER BY l.created_at ASC, l.rowid ASC LIMIT 2`
+  ).all(p.id, userId, userId).map((r) => ({
+      username: r.username, name: r.name, badge: badgeOf(r), title: titleOf(r), effects: effectsOf(r),
+    }));
   return {
     id: p.id, type: p.type, caption: p.caption || '',
     mediaUrl: p.media_path ? `/api/posts/${p.id}/media` : null,
     mediaMime: p.media_mime || null,
+    mediaItems,
+    mediaCount: mediaItems.length,
+    isCarousel: mediaItems.length > 1,
     durationSeconds: p.duration_seconds || null,
     createdAt: p.created_at,
     author: {
       id: p.user_id, name: p.name, username: p.username,
-      avatar: avatarUrl(p), verified: !!p.verified,
+      avatar: avatarUrl(p), verified: verifiedOf(p), badge: badgeOf(p), title: titleOf(p), effects: effectsOf(p),
     },
     mine: p.user_id === userId,
     likeCount: likes, commentCount: comments,
+    likedByPreview,
     liked: !!db.prepare('SELECT 1 FROM post_likes WHERE post_id=? AND user_id=?').get(p.id, userId),
-    saved: !!db.prepare('SELECT 1 FROM saved_posts WHERE post_id=? AND user_id=?').get(p.id, userId),
+    saved: !!savedRow,
+    savedCollection: savedRow ? (savedRow.collection || null) : null,
+    featured: !!p.featured,
     authorFollowing: p.user_id !== userId && isFollowing(userId, p.user_id),
   };
 }
 function deletePostFile(row) {
-  if (!row || !row.media_path) return;
-  try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* gayab */ }
+  if (!row) return;
+  const names = new Set();
+  if (row.media_path) names.add(row.media_path);
+  try {
+    for (const r of db.prepare(
+      'SELECT media_path FROM post_media WHERE post_id = ? AND media_path IS NOT NULL').all(row.id)) {
+      names.add(r.media_path);
+    }
+  } catch { /* purana DB */ }
+  for (const name of names) {
+    try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, path.basename(name))); } catch { /* gayab */ }
+  }
 }
-const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.suspended
+const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
   FROM posts p JOIN users u ON u.id = p.user_id`;
 const POST_VISIBLE_SQL = `(p.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
   SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id)
   OR (b.blocker_id = p.user_id AND b.blocked_id = ?))))`;
 
+function mediaSignatureOk(mime, bytes) {
+  const signatures = {
+    'image/jpeg': bytes[0] === 0xff && bytes[1] === 0xd8,
+    'image/png': bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    'image/webp': bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP',
+    'video/mp4': bytes.subarray(4, 8).toString('ascii') === 'ftyp',
+    'video/quicktime': bytes.subarray(4, 8).toString('ascii') === 'ftyp',
+    'video/webm': bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3,
+    'audio/webm': bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3,
+    'audio/ogg': bytes.subarray(0, 4).toString('ascii') === 'OggS',
+    'audio/mp4': bytes.subarray(4, 8).toString('ascii') === 'ftyp',
+    'audio/mpeg': bytes.subarray(0, 3).toString('ascii') === 'ID3'
+      || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0),
+    'audio/wav': bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+      && bytes.subarray(8, 12).toString('ascii') === 'WAVE',
+    'audio/x-wav': bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+      && bytes.subarray(8, 12).toString('ascii') === 'WAVE',
+  };
+  return !!signatures[mime];
+}
+function parseDataUrl(dataUrl) {
+  const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+  if (!match) return null;
+  let bytes;
+  try { bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64'); } catch { return null; }
+  return { mime: match[1], bytes };
+}
+
 app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
   const caption = String((req.body && req.body.caption) || '').trim();
   if (caption.length > 2200) return res.status(400).json({ ok: false, error: 'Caption 2200 akshar se chhota rakho.' });
+  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  // Carousel: mediaArray me 2-10 photo (sirf image, har photo 5 MB tak)
+  if (req.body && req.body.mediaArray !== undefined) {
+    const arr = req.body.mediaArray;
+    if (!Array.isArray(arr) || arr.length < 2 || arr.length > 10) {
+      return res.status(400).json({ ok: false, error: 'Carousel me 2 se 10 photo rakho.' });
+    }
+    const parsedItems = [];
+    for (const item of arr) {
+      const parsed = parseDataUrl(item);
+      const meta = parsed && STATUS_MEDIA_TYPES[parsed.mime];
+      if (!parsed || !meta || meta.type !== 'image') {
+        return res.status(400).json({ ok: false, error: 'Carousel me sirf photo (JPEG/PNG/WebP) chalegi, video nahi.' });
+      }
+      if (!parsed.bytes || parsed.bytes.length < 50) {
+        return res.status(400).json({ ok: false, error: 'Ek photo sahi nahi lag rahi. Dusri photo chuno.' });
+      }
+      if (parsed.bytes.length > POST_IMAGE_MAX) {
+        return res.status(413).json({ ok: false, error: 'Har photo 5 MB se chhoti rakho.' });
+      }
+      if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
+        return res.status(400).json({ ok: false, error: 'Ye asal photo nahi lag rahi. Dusri photo chuno.' });
+      }
+      parsedItems.push({ ...parsed, ext: meta.ext });
+    }
+    const written = [];
+    try {
+      for (const item of parsedItems) {
+        const fileName = `${crypto.randomBytes(16).toString('hex')}.${item.ext}`;
+        fs.writeFileSync(path.join(POSTS_MEDIA_DIR, fileName), item.bytes);
+        written.push({ ...item, fileName });
+      }
+      const first = written[0];
+      const info = db.prepare(
+        `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, created_at)
+         VALUES (?, 'image', ?, ?, ?, ?, ?)`
+      ).run(req.user.id, caption, first.mime, first.fileName, first.bytes.length, now());
+      const postId = Number(info.lastInsertRowid);
+      const insMedia = db.prepare(
+        `INSERT INTO post_media (post_id, sort_order, type, media_mime, media_path, media_size, created_at)
+         VALUES (?, ?, 'image', ?, ?, ?, ?)`);
+      written.forEach((item, i) => insMedia.run(
+        postId, i, item.mime, item.fileName, item.bytes.length, now()));
+      const post = postView(getPostRow(postId), req.user.id);
+      notifyMentions(req.user.id, caption, postId, null, 'post caption');
+      for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
+        emitToUser(f.follower_id, 'post:new', { postId: post.id, username: req.user.username });
+      }
+      return res.json({ ok: true, post, message: 'Post lag gaya.' });
+    } catch (e) {
+      for (const item of written) {
+        try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, item.fileName)); } catch { /* ignore */ }
+      }
+      if (e && e.code && String(e.code).startsWith('E')) {
+        return res.status(500).json({ ok: false, error: 'Post save nahi ho paya. Dobara try karo.' });
+      }
+      throw e;
+    }
+  }
   const media = req.body && req.body.media;
   if (!media) {
     if (!caption) return res.status(400).json({ ok: false, error: 'Post me kuch likho ya photo/video lagao.' });
     const info = db.prepare(
       "INSERT INTO posts (user_id, type, caption, created_at) VALUES (?, 'text', ?, ?)"
     ).run(req.user.id, caption, now());
-    return res.json({ ok: true, post: postView(getPostRow(Number(info.lastInsertRowid)), req.user.id), message: 'Post lag gaya.' });
+    const textPostId = Number(info.lastInsertRowid);
+    notifyMentions(req.user.id, caption, textPostId, null, 'post caption');
+    return res.json({ ok: true, post: postView(getPostRow(textPostId), req.user.id), message: 'Post lag gaya.' });
   }
   const match = /^data:([a-z]+\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(media));
   if (!match || !STATUS_MEDIA_TYPES[match[1]]) {
@@ -1603,7 +2350,13 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
       `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, duration_seconds, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(req.user.id, meta.type, caption, mime, fileName, bytes.length, duration, now());
-    const post = postView(getPostRow(Number(info.lastInsertRowid)), req.user.id);
+    const singlePostId = Number(info.lastInsertRowid);
+    db.prepare(
+      `INSERT INTO post_media (post_id, sort_order, type, media_mime, media_path, media_size, created_at)
+       VALUES (?, 0, ?, ?, ?, ?, ?)`
+    ).run(singlePostId, meta.type, mime, fileName, bytes.length, now());
+    const post = postView(getPostRow(singlePostId), req.user.id);
+    notifyMentions(req.user.id, caption, singlePostId, null, 'post caption');
     // Followers ko live batao (feed refresh ke liye), notification nahi bhejhte har post par
     for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
       emitToUser(f.follower_id, 'post:new', { postId: post.id, username: req.user.username });
@@ -1621,12 +2374,14 @@ app.get('/api/feed', requireAuth, requireProfile, (req, res) => {
   // Pehle apne + follow kiye hue logon ke post, phir explore mix (baaki sab).
   const rows = db.prepare(
     `${POST_SELECT} WHERE ${POST_VISIBLE_SQL}
-     ORDER BY (p.user_id = ? OR p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)) DESC,
+     ORDER BY COALESCE(p.featured, 0) DESC,
+       (p.user_id = ? OR p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)) DESC,
        p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
   ).all(req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, limit, offset);
   res.json({ ok: true, posts: rows.map((p) => postView(p, req.user.id)), hasMore: rows.length === limit });
 });
 app.get('/api/explore', requireAuth, requireProfile, (req, res) => {
+  // q=#tag aaye to caption ke hashtag me dhundho; q=tag bhi #tag wali caption pakdega
   const q = String(req.query.q || '').trim().toLowerCase();
   const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 60);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
@@ -1634,18 +2389,48 @@ app.get('/api/explore', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
     `${POST_SELECT} WHERE ${POST_VISIBLE_SQL}
        ${q ? "AND (lower(p.caption) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\' OR lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\\')" : ''}
-     ORDER BY ((SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) * 2
+     ORDER BY COALESCE(p.featured, 0) DESC,
+       ((SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) * 2
        + (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id)) DESC,
        p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
   ).all(req.user.id, req.user.id, req.user.id, ...(q ? [like, like, like] : []), limit, offset);
-  res.json({ ok: true, posts: rows.map((p) => postView(p, req.user.id)), hasMore: rows.length === limit });
+  const reelRows = db.prepare(
+    `${REEL_SELECT} WHERE (r.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
+       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
+       OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))
+       ${q ? "AND (lower(r.caption) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\')" : ''}
+     ORDER BY COALESCE(r.featured, 0) DESC,
+       ((SELECT COUNT(*) FROM reel_likes l WHERE l.reel_id = r.id) * 2
+       + (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id)) DESC,
+       r.created_at DESC, r.id DESC LIMIT ?`
+  ).all(req.user.id, req.user.id, req.user.id, ...(q ? [like, like] : []), limit);
+  res.json({
+    ok: true,
+    posts: rows.map((p) => postView(p, req.user.id)),
+    reels: reelRows.map((r) => reelView(r, req.user.id)),
+    hasMore: rows.length === limit,
+  });
 });
 app.get('/api/me/saved', requireAuth, requireProfile, (req, res) => {
+  const collection = req.query.collection !== undefined
+    ? String(req.query.collection).trim().slice(0, 60) : null;
   const rows = db.prepare(
     `${POST_SELECT} JOIN saved_posts sp ON sp.post_id = p.id AND sp.user_id = ?
-     WHERE ${POST_VISIBLE_SQL} ORDER BY sp.created_at DESC LIMIT 100`
-  ).all(req.user.id, req.user.id, req.user.id, req.user.id);
-  res.json({ ok: true, posts: rows.map((p) => postView(p, req.user.id)) });
+     WHERE ${POST_VISIBLE_SQL}
+       ${collection !== null ? 'AND COALESCE(sp.collection, \'\') = ?' : ''}
+     ORDER BY sp.created_at DESC LIMIT 100`
+  ).all(req.user.id, req.user.id, req.user.id, req.user.id,
+    ...(collection !== null ? [collection] : []));
+  const collections = db.prepare(
+    `SELECT COALESCE(collection, '') AS name, COUNT(*) AS c FROM saved_posts
+     WHERE user_id = ? GROUP BY COALESCE(collection, '') ORDER BY name ASC`
+  ).all(req.user.id).map((r) => ({ name: r.name, count: r.c }));
+  res.json({
+    ok: true,
+    posts: rows.map((p) => postView(p, req.user.id)),
+    collections,
+    collection,
+  });
 });
 app.get('/api/posts/:id', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
@@ -1662,6 +2447,25 @@ app.get('/api/posts/:id/media', requireAuth, requireProfile, (req, res) => {
   res.setHeader('Cache-Control', 'private, max-age=86400');
   res.setHeader('Content-Disposition', 'inline');
   res.type(row.media_mime || 'application/octet-stream');
+  res.sendFile(filePath);
+});
+app.get('/api/posts/:id/media/:index', requireAuth, requireProfile, (req, res) => {
+  const row = getPostRow(Number(req.params.id));
+  const index = Number(req.params.index);
+  if (!row || !Number.isInteger(index) || index < 0 || !postVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+  }
+  const item = db.prepare(
+    'SELECT * FROM post_media WHERE post_id = ? ORDER BY sort_order ASC LIMIT 1 OFFSET ?'
+  ).get(row.id, index);
+  const mediaPath = item ? item.media_path : (index === 0 ? row.media_path : null);
+  const mediaMime = item ? item.media_mime : row.media_mime;
+  if (!mediaPath) return res.status(404).json({ ok: false, error: 'Post media nahi mila.' });
+  const filePath = path.join(POSTS_MEDIA_DIR, path.basename(mediaPath));
+  if (!fs.existsSync(filePath)) return res.status(404).json({ ok: false, error: 'Post media nahi mila.' });
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Content-Disposition', 'inline');
+  res.type(mediaMime || 'application/octet-stream');
   res.sendFile(filePath);
 });
 app.delete('/api/posts/:id', requireAuth, requireProfile, (req, res) => {
@@ -1690,24 +2494,47 @@ app.post('/api/posts/:id/like', requireAuth, requireProfile, socialLimiter, (req
 app.post('/api/posts/:id/save', requireAuth, requireProfile, socialLimiter, (req, res) => {
   const row = getPostRow(Number(req.params.id));
   if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
-  const existing = db.prepare('SELECT 1 FROM saved_posts WHERE post_id=? AND user_id=?').get(row.id, req.user.id);
-  if (existing) db.prepare('DELETE FROM saved_posts WHERE post_id=? AND user_id=?').run(row.id, req.user.id);
-  else db.prepare('INSERT INTO saved_posts (post_id, user_id, created_at) VALUES (?, ?, ?)').run(row.id, req.user.id, now());
-  res.json({ ok: true, saved: !existing, message: existing ? 'Save hat gaya.' : 'Post save ho gaya.' });
+  const hasCollection = req.body && req.body.collection !== undefined;
+  const collection = hasCollection
+    ? (String(req.body.collection || '').trim().slice(0, 60) || null) : undefined;
+  if (hasCollection && String(req.body.collection || '').trim().length > 60) {
+    return res.status(400).json({ ok: false, error: 'Collection ka naam 60 akshar se chhota rakho.' });
+  }
+  const existing = db.prepare('SELECT collection FROM saved_posts WHERE post_id=? AND user_id=?')
+    .get(row.id, req.user.id);
+  if (existing && hasCollection && (existing.collection || null) !== collection) {
+    // Collection badalna hai, unsave nahi karna
+    db.prepare('UPDATE saved_posts SET collection = ? WHERE post_id=? AND user_id=?')
+      .run(collection, row.id, req.user.id);
+    return res.json({
+      ok: true, saved: true, savedCollection: collection,
+      message: collection ? `Post "${collection}" collection me save ho gaya.` : 'Post save ho gaya.',
+    });
+  }
+  if (existing) {
+    db.prepare('DELETE FROM saved_posts WHERE post_id=? AND user_id=?').run(row.id, req.user.id);
+    return res.json({ ok: true, saved: false, savedCollection: null, message: 'Save hat gaya.' });
+  }
+  db.prepare('INSERT INTO saved_posts (post_id, user_id, collection, created_at) VALUES (?, ?, ?, ?)')
+    .run(row.id, req.user.id, collection || null, now());
+  res.json({
+    ok: true, saved: true, savedCollection: collection || null,
+    message: collection ? `Post "${collection}" collection me save ho gaya.` : 'Post save ho gaya.',
+  });
 });
 function commentView(c, userId) {
   return {
     id: c.id, postId: c.post_id, body: c.body, createdAt: c.created_at,
     author: {
       id: c.user_id, name: c.name, username: c.username,
-      avatar: avatarUrl(c), verified: !!c.verified,
+      avatar: avatarUrl(c), verified: verifiedOf(c), badge: badgeOf(c), title: titleOf(c), effects: effectsOf(c),
     },
     mine: c.user_id === userId,
     likeCount: db.prepare('SELECT COUNT(*) AS c FROM comment_likes WHERE comment_id=?').get(c.id).c,
     liked: !!db.prepare('SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?').get(c.id, userId),
   };
 }
-const COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified
+const COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim
   FROM post_comments c JOIN users u ON u.id = c.user_id`;
 app.get('/api/posts/:id/comments', requireAuth, requireProfile, (req, res) => {
   const row = getPostRow(Number(req.params.id));
@@ -1726,11 +2553,13 @@ app.post('/api/posts/:id/comments', requireAuth, requireProfile, socialLimiter, 
   if (!postVisibleTo(row, req.user.id)) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
   const body = String((req.body && req.body.body) || '').trim();
   if (!body || body.length > 1000) return res.status(400).json({ ok: false, error: 'Comment 1-1000 akshar ka rakho.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
   const info = db.prepare(
     'INSERT INTO post_comments (post_id, user_id, body, created_at) VALUES (?, ?, ?, ?)'
   ).run(row.id, req.user.id, body, now());
   const comment = db.prepare(`${COMMENT_SELECT} WHERE c.id = ?`).get(Number(info.lastInsertRowid));
   notify(row.user_id, req.user.id, 'comment', row.id, comment.id, `ne comment kiya: ${body.slice(0, 120)}`);
+  notifyMentions(req.user.id, body, row.id, comment.id, 'comment');
   const commentCount = db.prepare('SELECT COUNT(*) AS c FROM post_comments WHERE post_id=?').get(row.id).c;
   res.json({ ok: true, comment: commentView(comment, req.user.id), commentCount });
 });
@@ -1820,6 +2649,11 @@ app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) 
   const posts = db.prepare(
     `${POST_SELECT} WHERE p.user_id = ? ORDER BY p.created_at DESC, p.id DESC LIMIT 100`
   ).all(target.id);
+  const highlights = highlightSummaries(target.id);
+  const reelRows = db.prepare(
+    `${REEL_SELECT} WHERE r.user_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT 100`
+  ).all(target.id);
+  const reels = reelRows.map((r) => reelView(r, req.user.id));
   res.json({
     ok: true,
     profile: {
@@ -1830,7 +2664,13 @@ app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) 
       followsMe: !mine && isFollowing(target.id, req.user.id),
       ...followCounts(target.id),
       postsCount: followCounts(target.id).posts,
+      reelsCount: reels.length,
+      highlights,
+      reels,
     },
+    highlights,
+    reels,
+    reelsCount: reels.length,
     posts: posts.map((p) => postView(p, req.user.id)),
   });
 });
@@ -1869,7 +2709,7 @@ app.get('/api/users/:username/following', requireAuth, requireProfile, followLis
 app.get('/api/notifications', requireAuth, requireProfile, (req, res) => {
   const rows = db.prepare(
     `SELECT n.*, u.name AS actor_name, u.username AS actor_username,
-       u.avatar, u.avatar_updated_at, u.verified AS actor_verified
+       u.avatar, u.avatar_updated_at, u.verified AS actor_verified, u.badge AS actor_badge, u.title AS actor_title, u.effect_frame AS actor_effect_frame, u.effect_name AS actor_effect_name, u.effect_bg AS actor_effect_bg, u.effect_badge_anim AS actor_effect_badge_anim
      FROM notifications n LEFT JOIN users u ON u.id = n.actor_id
      WHERE n.user_id = ? ORDER BY n.id DESC LIMIT 100`
   ).all(req.user.id);
@@ -1892,9 +2732,1345 @@ app.post('/api/notifications/read', requireAuth, requireProfile, (req, res) => {
 });
 
 
+// ---------------------------------------------------------------- naye features
+// Carousel/status-sticker/highlight/note/chat-action/channel/suggestion.
+// Account ya admin delete par user ki saari media files saaf karo.
+function unlinkInDir(dir, name) {
+  if (!name) return;
+  try { fs.unlinkSync(path.join(dir, path.basename(name))); } catch { /* gayab hai */ }
+}
+function cleanupUserMediaFiles(userId) {
+  for (const row of db.prepare(
+    'SELECT media_path FROM statuses WHERE user_id = ? AND media_path IS NOT NULL').all(userId)) {
+    unlinkInDir(STATUS_MEDIA_DIR, row.media_path);
+  }
+  for (const row of db.prepare('SELECT * FROM posts WHERE user_id = ?').all(userId)) {
+    deletePostFile(row);
+  }
+  for (const row of db.prepare(
+    `SELECT hi.media_path FROM highlight_items hi
+     JOIN highlights h ON h.id = hi.highlight_id
+     WHERE h.user_id = ? AND hi.media_path IS NOT NULL`).all(userId)) {
+    unlinkInDir(HIGHLIGHTS_MEDIA_DIR, row.media_path);
+  }
+  for (const row of db.prepare(
+    'SELECT media_path FROM messages WHERE sender_id = ? AND media_path IS NOT NULL').all(userId)) {
+    unlinkInDir(CHAT_MEDIA_DIR, row.media_path);
+  }
+  for (const row of db.prepare(
+    'SELECT media_path FROM reels WHERE user_id = ? AND media_path IS NOT NULL').all(userId)) {
+    unlinkInDir(REELS_MEDIA_DIR, row.media_path);
+  }
+  for (const row of db.prepare(
+    `SELECT cp.media_path FROM channel_posts cp
+     JOIN channels c ON c.id = cp.channel_id
+     WHERE (c.owner_id = ? OR cp.author_id = ?) AND cp.media_path IS NOT NULL`
+  ).all(userId, userId)) {
+    unlinkInDir(CHANNELS_MEDIA_DIR, row.media_path);
+  }
+}
+
+// ---------------------------------------------------------- close friends
+app.get('/api/me/close-friends', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT u.* FROM close_friends cf JOIN users u ON u.id = cf.friend_id
+     WHERE cf.owner_id = ? ORDER BY cf.created_at DESC LIMIT 500`
+  ).all(req.user.id);
+  res.json({ ok: true, users: rows.map((u) => publicUser(u)) });
+});
+app.post('/api/me/close-friends', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const target = findUserByUsername(req.body && req.body.username);
+  if (!target || target.id === req.user.id) {
+    return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  }
+  if (target.suspended || isBlockedEither(req.user.id, target.id)) {
+    return res.status(403).json({ ok: false, error: 'Is user ko close friends me nahi jod sakte.' });
+  }
+  db.prepare(
+    'INSERT OR IGNORE INTO close_friends (owner_id, friend_id, created_at) VALUES (?, ?, ?)'
+  ).run(req.user.id, target.id, now());
+  res.json({ ok: true, user: publicUser(target), message: `@${target.username} close friends me jud gaya.` });
+});
+app.delete('/api/me/close-friends/:username', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  db.prepare('DELETE FROM close_friends WHERE owner_id = ? AND friend_id = ?')
+    .run(req.user.id, target.id);
+  res.json({ ok: true, message: `@${target.username} close friends se hat gaya.` });
+});
+
+// ---------------------------------------------------------- status stickers
+app.post('/api/statuses/:id/poll-vote', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || !statusVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  if (row.sticker_type !== 'poll') {
+    return res.status(400).json({ ok: false, error: 'Is status me poll nahi hai.' });
+  }
+  const option = String((req.body && req.body.option) || '').toLowerCase();
+  if (!['a', 'b'].includes(option)) {
+    return res.status(400).json({ ok: false, error: 'Poll me option a ya b chuno.' });
+  }
+  db.prepare(
+    `INSERT INTO status_poll_votes (status_id, user_id, option, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(status_id, user_id) DO UPDATE SET option = excluded.option`
+  ).run(row.id, req.user.id, option, now());
+  const fresh = getStatusRow(row.id);
+  res.json({ ok: true, status: statusView(fresh, req.user.id), sticker: stickerView(fresh, req.user.id) });
+});
+app.post('/api/statuses/:id/slider-vote', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || !statusVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  if (row.sticker_type !== 'slider') {
+    return res.status(400).json({ ok: false, error: 'Is status me slider nahi hai.' });
+  }
+  const value = Number(req.body && req.body.value);
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    return res.status(400).json({ ok: false, error: 'Slider value 0 se 100 ke beech rakho.' });
+  }
+  db.prepare(
+    `INSERT INTO status_slider_votes (status_id, user_id, value, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(status_id, user_id) DO UPDATE SET value = excluded.value`
+  ).run(row.id, req.user.id, Math.round(value), now());
+  const fresh = getStatusRow(row.id);
+  res.json({ ok: true, status: statusView(fresh, req.user.id), sticker: stickerView(fresh, req.user.id) });
+});
+app.post('/api/statuses/:id/question-answer', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const row = getStatusRow(Number(req.params.id));
+  if (!row || row.user_id === req.user.id || !statusVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+  }
+  if (row.sticker_type !== 'question') {
+    return res.status(400).json({ ok: false, error: 'Is status me sawaal sticker nahi hai.' });
+  }
+  const text = validateBody(req.body && req.body.body);
+  if (!text) return res.status(400).json({ ok: false, error: 'Jawab khaali ya bahut lamba hai.' });
+  if (wordFilterHit(text)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  const body = validateBody(
+    `Status ke sawaal "${String(row.sticker_question || '').slice(0, 120)}" ka jawab: ${text}`);
+  const chat = findOrCreateDm(req.user.id, row.user_id);
+  const m = insertMessage(chat.id, req.user.id, body);
+  broadcastMessage(m);
+  for (const uid of [req.user.id, row.user_id]) {
+    emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
+  }
+  db.prepare(
+    'INSERT OR IGNORE INTO status_views (status_id, viewer_id, viewed_at) VALUES (?, ?, ?)'
+  ).run(row.id, req.user.id, now());
+  res.json({ ok: true, chatId: chat.id, message: messageView(m, req.user.id) });
+});
+
+// ---------------------------------------------------------- highlights
+function highlightSummaries(userId) {
+  return db.prepare(
+    'SELECT * FROM highlights WHERE user_id = ? ORDER BY id DESC LIMIT 100'
+  ).all(userId).map((h) => {
+    const first = db.prepare(
+      `SELECT * FROM highlight_items WHERE highlight_id = ?
+       ORDER BY sort_order ASC LIMIT 1`).get(h.id);
+    const count = db.prepare(
+      'SELECT COUNT(*) AS c FROM highlight_items WHERE highlight_id = ?').get(h.id).c;
+    return {
+      id: h.id, title: h.title, createdAt: h.created_at, itemCount: count,
+      coverUrl: first && first.media_path
+        ? `/api/highlights/${h.id}/items/${first.id}/media` : null,
+    };
+  });
+}
+function highlightItemView(h, item) {
+  return {
+    id: item.id, highlightId: h.id, sourceStatusId: item.source_status_id || null,
+    type: item.type || 'text', body: item.body || '', caption: item.body || '',
+    mediaUrl: item.media_path ? `/api/highlights/${h.id}/items/${item.id}/media` : null,
+    mediaMime: item.media_mime || null,
+    durationSeconds: item.duration_seconds || null,
+    createdAt: item.created_at,
+  };
+}
+function getHighlightRow(id) {
+  return db.prepare(
+    `SELECT h.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended
+     FROM highlights h JOIN users u ON u.id = h.user_id WHERE h.id = ?`
+  ).get(id);
+}
+function highlightVisibleTo(h, userId) {
+  if (!h) return false;
+  if (h.user_id === userId) return true;
+  if (h.suspended) return false;
+  if (isBlockedEither(userId, h.user_id)) return false;
+  return true;
+}
+app.post('/api/me/highlights', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const title = String((req.body && req.body.title) || '').trim();
+  if (!title || title.length > 50) {
+    return res.status(400).json({ ok: false, error: 'Highlight ka naam 1-50 akshar ka rakho.' });
+  }
+  const ids = Array.isArray(req.body && req.body.statusIds)
+    ? [...new Set(req.body.statusIds.map(Number).filter(Number.isInteger))] : [];
+  if (!ids.length || ids.length > 50) {
+    return res.status(400).json({ ok: false, error: 'Highlight ke liye 1-50 apne status chuno.' });
+  }
+  const statuses = ids.map((id) => db.prepare(
+    'SELECT * FROM statuses WHERE id = ? AND user_id = ? AND expires_at > ?'
+  ).get(id, req.user.id, now()));
+  if (statuses.some((st) => !st)) {
+    return res.status(400).json({ ok: false, error: 'Sirf apne chalte hue (24 ghante ke andar wale) status highlight me jod sakte ho.' });
+  }
+  const written = [];
+  try {
+    const info = db.prepare(
+      'INSERT INTO highlights (user_id, title, created_at) VALUES (?, ?, ?)'
+    ).run(req.user.id, title, now());
+    const highlightId = Number(info.lastInsertRowid);
+    const ins = db.prepare(
+      `INSERT INTO highlight_items
+         (highlight_id, source_status_id, sort_order, type, body, media_mime,
+          media_path, media_size, duration_seconds, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    statuses.forEach((st, i) => {
+      let copied = null;
+      if (st.media_path) {
+        const ext = path.extname(st.media_path) || '';
+        copied = `${crypto.randomBytes(16).toString('hex')}${ext}`;
+        // Media copy karke rakho, taaki status 24h baad expire ho tab bhi highlight rahe
+        fs.copyFileSync(path.join(STATUS_MEDIA_DIR, path.basename(st.media_path)),
+          path.join(HIGHLIGHTS_MEDIA_DIR, copied));
+        written.push(copied);
+      }
+      ins.run(highlightId, st.id, i, st.type || 'text', st.body || '',
+        st.media_mime || null, copied, st.media_size || null,
+        st.duration_seconds || null, st.created_at);
+    });
+    const summary = highlightSummaries(req.user.id).find((h) => h.id === highlightId);
+    res.json({ ok: true, highlight: summary, message: 'Highlight ban gaya.' });
+  } catch (e) {
+    for (const name of written) unlinkInDir(HIGHLIGHTS_MEDIA_DIR, name);
+    if (e && e.code && String(e.code).startsWith('E')) {
+      return res.status(500).json({ ok: false, error: 'Highlight save nahi ho paya. Dobara try karo.' });
+    }
+    throw e;
+  }
+});
+app.get('/api/users/:username/highlights', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target || !target.name) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  if (target.id !== req.user.id && (target.suspended || isBlockedEither(req.user.id, target.id))) {
+    return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  }
+  res.json({ ok: true, highlights: highlightSummaries(target.id) });
+});
+app.get('/api/highlights/:id', requireAuth, requireProfile, (req, res) => {
+  const h = getHighlightRow(Number(req.params.id));
+  if (!highlightVisibleTo(h, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Highlight nahi mila.' });
+  }
+  const items = db.prepare(
+    'SELECT * FROM highlight_items WHERE highlight_id = ? ORDER BY sort_order ASC'
+  ).all(h.id);
+  res.json({
+    ok: true,
+    highlight: {
+      id: h.id, title: h.title, createdAt: h.created_at,
+      itemCount: items.length, mine: h.user_id === req.user.id,
+      owner: {
+        id: h.user_id, name: h.name, username: h.username,
+        avatar: avatarUrl(h), verified: verifiedOf(h), badge: badgeOf(h), title: titleOf(h), effects: effectsOf(h),
+      },
+      coverUrl: items.length && items[0].media_path
+        ? `/api/highlights/${h.id}/items/${items[0].id}/media` : null,
+      items: items.map((item) => highlightItemView(h, item)),
+    },
+  });
+});
+app.get('/api/highlights/:id/items/:itemId/media', requireAuth, requireProfile, (req, res) => {
+  const h = getHighlightRow(Number(req.params.id));
+  if (!highlightVisibleTo(h, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Highlight nahi mila.' });
+  }
+  const item = db.prepare(
+    'SELECT * FROM highlight_items WHERE id = ? AND highlight_id = ?'
+  ).get(Number(req.params.itemId), h.id);
+  if (!item || !item.media_path) {
+    return res.status(404).json({ ok: false, error: 'Highlight media nahi mila.' });
+  }
+  const filePath = path.join(HIGHLIGHTS_MEDIA_DIR, path.basename(item.media_path));
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ ok: false, error: 'Highlight media nahi mila.' });
+  }
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Content-Disposition', 'inline');
+  res.type(item.media_mime || 'application/octet-stream');
+  res.sendFile(filePath);
+});
+app.delete('/api/me/highlights/:id', requireAuth, requireProfile, (req, res) => {
+  const h = db.prepare('SELECT * FROM highlights WHERE id = ? AND user_id = ?')
+    .get(Number(req.params.id), req.user.id);
+  if (!h) return res.status(404).json({ ok: false, error: 'Highlight nahi mila.' });
+  for (const row of db.prepare(
+    'SELECT media_path FROM highlight_items WHERE highlight_id = ? AND media_path IS NOT NULL'
+  ).all(h.id)) unlinkInDir(HIGHLIGHTS_MEDIA_DIR, row.media_path);
+  db.prepare('DELETE FROM highlights WHERE id = ?').run(h.id);
+  res.json({ ok: true, message: 'Highlight hat gaya.' });
+});
+
+// ---------------------------------------------------------- notes (24h)
+const NOTE_TTL_MS = 24 * 3600 * 1000;
+app.post('/api/me/note', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const body = String((req.body && req.body.body) || '').trim();
+  if (!body || [...body].length > 60) {
+    return res.status(400).json({ ok: false, error: 'Note 1-60 akshar ka rakho.' });
+  }
+  const t = now();
+  db.prepare(
+    `INSERT INTO user_notes (user_id, body, created_at, expires_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET body = excluded.body,
+       created_at = excluded.created_at, expires_at = excluded.expires_at`
+  ).run(req.user.id, body, t, t + NOTE_TTL_MS);
+  res.json({
+    ok: true,
+    note: { body, createdAt: t, expiresAt: t + NOTE_TTL_MS, mine: true },
+    message: 'Note lag gaya, 24 ghante rahega.',
+  });
+});
+app.delete('/api/me/note', requireAuth, requireProfile, (req, res) => {
+  db.prepare('DELETE FROM user_notes WHERE user_id = ?').run(req.user.id);
+  res.json({ ok: true, message: 'Note hat gaya.' });
+});
+app.get('/api/notes', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT n.*, u.* , n.body AS note_body, n.created_at AS note_created_at,
+       n.expires_at AS note_expires_at, n.user_id AS note_user_id
+     FROM user_notes n JOIN users u ON u.id = n.user_id
+     WHERE n.expires_at > ? AND u.username IS NOT NULL
+       AND (n.user_id = ? OR (
+         u.suspended = 0
+         AND (EXISTS (SELECT 1 FROM follows f
+                      WHERE f.follower_id = ? AND f.following_id = n.user_id)
+           OR EXISTS (SELECT 1 FROM chat_members a
+                      JOIN chat_members b ON b.chat_id = a.chat_id
+                      WHERE a.user_id = ? AND b.user_id = n.user_id))
+         AND NOT EXISTS (SELECT 1 FROM blocks bl WHERE
+           (bl.blocker_id = ? AND bl.blocked_id = n.user_id)
+           OR (bl.blocker_id = n.user_id AND bl.blocked_id = ?))))
+     ORDER BY (n.user_id = ?) DESC, n.created_at DESC LIMIT 200`
+  ).all(now(), req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id);
+  res.json({
+    ok: true,
+    notes: rows.map((r) => ({
+      user: publicUser({ ...r, id: r.note_user_id }),
+      body: r.note_body,
+      createdAt: r.note_created_at,
+      expiresAt: r.note_expires_at,
+      mine: r.note_user_id === req.user.id,
+    })),
+  });
+});
+
+// ---------------------------------------------------------- suggestions
+app.get('/api/suggestions', requireAuth, requireProfile, (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
+  const rows = db.prepare(
+    `SELECT u.*,
+       (SELECT COUNT(*) FROM follows f WHERE f.following_id = u.id) AS followers_count
+     FROM users u
+     WHERE u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL AND u.suspended = 0
+       AND NOT EXISTS (SELECT 1 FROM follows f
+                       WHERE f.follower_id = ? AND f.following_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id)
+         OR (b.blocker_id = u.id AND b.blocked_id = ?))
+     ORDER BY u.verified DESC, followers_count DESC, u.created_at ASC LIMIT ?`
+  ).all(req.user.id, req.user.id, req.user.id, req.user.id, limit);
+  res.json({
+    ok: true,
+    users: rows.map((u) => ({
+      ...publicUser(u),
+      followers: u.followers_count,
+      followersCount: u.followers_count,
+      isFollowing: false,
+      online: presence.has(u.id) && presence.get(u.id).size > 0,
+    })),
+  });
+});
+
+// ---------------------------------------------------------- chat media/actions
+const CHAT_MEDIA_TYPES = {
+  'image/jpeg': { type: 'image', ext: 'jpg' },
+  'image/png': { type: 'image', ext: 'png' },
+  'image/webp': { type: 'image', ext: 'webp' },
+  'audio/webm': { type: 'audio', ext: 'webm' },
+  'audio/ogg': { type: 'audio', ext: 'ogg' },
+  'audio/mp4': { type: 'audio', ext: 'm4a' },
+  'audio/mpeg': { type: 'audio', ext: 'mp3' },
+  'audio/wav': { type: 'audio', ext: 'wav' },
+  'audio/x-wav': { type: 'audio', ext: 'wav' },
+};
+const CHAT_MEDIA_MAX = 5 * 1024 * 1024;
+const CHAT_AUDIO_MAX_SECONDS = 300;
+app.post('/api/chats/:id/media', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const caption = String((req.body && req.body.caption) || '').trim();
+  if (caption.length > 4000) {
+    return res.status(400).json({ ok: false, error: 'Caption bahut lamba hai.' });
+  }
+  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
+  if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
+  const parsed = parseDataUrl(req.body && req.body.media);
+  const meta = parsed && CHAT_MEDIA_TYPES[parsed.mime];
+  if (!parsed || !meta) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Chat me sirf photo (JPEG/PNG/WebP) ya voice (WebM/OGG/MP4/MP3/WAV) chalega.',
+    });
+  }
+  if (!parsed.bytes || parsed.bytes.length < 50) {
+    return res.status(400).json({ ok: false, error: 'Ye file sahi nahi lag rahi. Dobara bhejo.' });
+  }
+  if (parsed.bytes.length > CHAT_MEDIA_MAX) {
+    return res.status(413).json({ ok: false, error: 'Photo/voice 5 MB se chhota rakho.' });
+  }
+  if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
+    return res.status(400).json({ ok: false, error: 'Ye asal photo/voice nahi lag raha. Dobara bhejo.' });
+  }
+  let duration = null;
+  if (meta.type === 'audio') {
+    duration = Number(req.body && req.body.durationSeconds);
+    if (!Number.isFinite(duration) || duration <= 0) duration = null;
+    if (duration !== null && duration > CHAT_AUDIO_MAX_SECONDS + 0.5) {
+      return res.status(400).json({ ok: false, error: 'Voice message 5 minute se lamba hai. Chhota bhejo.' });
+    }
+  }
+  const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
+  const filePath = path.join(CHAT_MEDIA_DIR, fileName);
+  try { fs.writeFileSync(filePath, parsed.bytes); } catch {
+    return res.status(500).json({ ok: false, error: 'Media save nahi ho paya. Dobara try karo.' });
+  }
+  try {
+    const m = insertMessage(chatId, req.user.id, caption, {
+      type: meta.type, mediaMime: parsed.mime, mediaPath: fileName,
+      mediaSize: parsed.bytes.length, durationSeconds: duration, replyToId: reply.id,
+    });
+    broadcastMessage(m);
+    res.json({ ok: true, message: messageView(m, req.user.id) });
+  } catch (e) {
+    unlinkInDir(CHAT_MEDIA_DIR, fileName);
+    throw e;
+  }
+});
+function getMessageForMember(messageId, userId) {
+  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(messageId));
+  if (!m || !isMember(m.chat_id, userId)) return null;
+  const hidden = db.prepare(
+    'SELECT 1 FROM message_deletions WHERE message_id = ? AND user_id = ?').get(m.id, userId);
+  if (hidden) return null;
+  return m;
+}
+app.get('/api/messages/:id/media', requireAuth, requireProfile, (req, res) => {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || !m.media_path || m.deleted_everyone) {
+    return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
+  }
+  if (m.sender_id && m.sender_id !== req.user.id
+      && isBlockedEither(req.user.id, m.sender_id)) {
+    return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
+  }
+  const filePath = path.join(CHAT_MEDIA_DIR, path.basename(m.media_path));
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ ok: false, error: 'Media nahi mila.' });
+  }
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Content-Disposition', 'inline');
+  res.type(m.media_mime || 'application/octet-stream');
+  res.sendFile(filePath);
+});
+const ALLOWED_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍', '🙏', '🔥', '👏'];
+function emitMessageUpdate(m, event) {
+  for (const uid of chatMembers(m.chat_id)) {
+    const view = messageView(m, uid);
+    emitToUser(uid, event, {
+      chatId: m.chat_id, messageId: m.id, message: view, reactions: view.reactions,
+    });
+  }
+}
+app.post('/api/messages/:id/reaction', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || m.deleted_everyone || m.type === 'call') {
+    return res.status(404).json({ ok: false, error: 'Message nahi mila.' });
+  }
+  const emoji = String((req.body && req.body.emoji) || '').trim();
+  if (!ALLOWED_REACTIONS.includes(emoji)) {
+    return res.status(400).json({ ok: false, error: 'Ye reaction nahi chalega. Diye gaye emoji me se chuno.' });
+  }
+  const existing = db.prepare(
+    'SELECT emoji FROM message_reactions WHERE message_id = ? AND user_id = ?'
+  ).get(m.id, req.user.id);
+  if (existing && existing.emoji === emoji) {
+    db.prepare('DELETE FROM message_reactions WHERE message_id = ? AND user_id = ?')
+      .run(m.id, req.user.id);
+  } else {
+    db.prepare(
+      `INSERT INTO message_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji,
+         created_at = excluded.created_at`
+    ).run(m.id, req.user.id, emoji, now());
+  }
+  const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
+  emitMessageUpdate(fresh, 'message:reaction');
+  const view = messageView(fresh, req.user.id);
+  res.json({ ok: true, message: view, reactions: view.reactions });
+});
+app.patch('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || m.deleted_everyone) {
+    return res.status(404).json({ ok: false, error: 'Message nahi mila.' });
+  }
+  if (m.sender_id !== req.user.id) {
+    return res.status(403).json({ ok: false, error: 'Sirf apna message badal sakte ho.' });
+  }
+  if ((m.type || 'text') !== 'text') {
+    return res.status(400).json({ ok: false, error: 'Sirf text message badal sakta hai.' });
+  }
+  if (now() - m.created_at > 15 * 60 * 1000) {
+    return res.status(400).json({ ok: false, error: '15 minute ho gaye, ab message nahi badal sakta.' });
+  }
+  const body = validateBody(req.body && req.body.body);
+  if (!body) return res.status(400).json({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  db.prepare('UPDATE messages SET body = ?, edited_at = ? WHERE id = ?')
+    .run(body, now(), m.id);
+  const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
+  emitMessageUpdate(fresh, 'message:update');
+  res.json({ ok: true, message: messageView(fresh, req.user.id) });
+});
+app.delete('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m) return res.status(404).json({ ok: false, error: 'Message nahi mila.' });
+  const scope = String(req.query.scope || (req.body && req.body.scope) || 'me');
+  if (!['everyone', 'me'].includes(scope)) {
+    return res.status(400).json({ ok: false, error: 'Delete scope everyone ya me rakho.' });
+  }
+  if (scope === 'everyone') {
+    if (m.sender_id !== req.user.id) {
+      return res.status(403).json({ ok: false, error: 'Sirf apna message sabke liye hata sakte ho.' });
+    }
+    if (m.media_path) unlinkInDir(CHAT_MEDIA_DIR, m.media_path);
+    db.prepare(
+      `UPDATE messages SET deleted_everyone = 1, body = '', media_path = NULL,
+         media_mime = NULL, media_size = NULL, duration_seconds = NULL WHERE id = ?`
+    ).run(m.id);
+    db.prepare('DELETE FROM message_reactions WHERE message_id = ?').run(m.id);
+    const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
+    emitMessageUpdate(fresh, 'message:update');
+    return res.json({ ok: true, message: messageView(fresh, req.user.id), scope });
+  }
+  db.prepare(
+    'INSERT OR IGNORE INTO message_deletions (message_id, user_id, created_at) VALUES (?, ?, ?)'
+  ).run(m.id, req.user.id, now());
+  emitToUser(req.user.id, 'message:update', {
+    chatId: m.chat_id, messageId: m.id, deletedForMe: true,
+  });
+  res.json({ ok: true, scope, messageId: m.id, chatId: m.chat_id });
+});
+app.patch('/api/chats/:id/prefs', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+  }
+  const body = req.body || {};
+  const updates = {};
+  if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
+  if (body.archived !== undefined) updates.archived = body.archived ? 1 : 0;
+  if (body.muted !== undefined) updates.muted = body.muted ? 1 : 0;
+  if (!Object.keys(updates).length) {
+    return res.status(400).json({ ok: false, error: 'Pinned, archived ya muted me se kuch bhejo.' });
+  }
+  const keys = Object.keys(updates);
+  db.prepare(
+    `UPDATE chat_members SET ${keys.map((k) => `${k} = ?`).join(', ')}
+     WHERE chat_id = ? AND user_id = ?`
+  ).run(...keys.map((k) => updates[k]), chatId, req.user.id);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  const summary = chatSummary(chat, req.user.id);
+  res.json({
+    ok: true, chat: summary,
+    prefs: { pinned: summary.pinned, archived: summary.archived, muted: summary.muted },
+  });
+});
+app.get('/api/chats/:id/search', requireAuth, requireProfile, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Chat nahi mili.' });
+  }
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ ok: true, messages: [] });
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = db.prepare(
+    `SELECT * FROM messages WHERE chat_id = ? AND deleted_everyone = 0
+       AND lower(body) LIKE lower(?) ESCAPE '\\'
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d
+                       WHERE d.message_id = messages.id AND d.user_id = ?)
+     ORDER BY id DESC LIMIT 50`
+  ).all(chatId, like, req.user.id);
+  res.json({ ok: true, messages: rows.map((m) => messageView(m, req.user.id)) });
+});
+
+// ---------------------------------------------------------- broadcast channels
+// Communities ke liye bhi yahi API hai. Sirf admin ya blue-tick (verified)
+// user channel bana sakta hai; post sirf owner karta hai.
+function channelView(c, userId) {
+  const followerCount = db.prepare(
+    'SELECT COUNT(*) AS c FROM channel_followers WHERE channel_id = ?').get(c.id).c;
+  const last = db.prepare(
+    'SELECT * FROM channel_posts WHERE channel_id = ? ORDER BY id DESC LIMIT 1').get(c.id);
+  const mine = c.owner_id === userId;
+  return {
+    id: c.id, name: c.name, description: c.description || '',
+    owner: {
+      id: c.owner_id, name: c.owner_name, username: c.owner_username,
+      avatar: avatarUrl({ avatar: c.avatar, avatar_updated_at: c.avatar_updated_at, username: c.owner_username }),
+      verified: verifiedOf(c), badge: badgeOf(c), title: titleOf(c), effects: effectsOf(c),
+    },
+    mine, isOwner: mine,
+    following: mine || !!db.prepare(
+      'SELECT 1 FROM channel_followers WHERE channel_id = ? AND user_id = ?').get(c.id, userId),
+    followerCount,
+    lastPost: last ? channelPostView(c, last) : null,
+    createdAt: c.created_at,
+  };
+}
+function channelPostView(c, post) {
+  return {
+    id: post.id, channelId: c.id, body: post.body || '',
+    mediaUrl: post.media_path ? `/api/channels/${c.id}/posts/${post.id}/media` : null,
+    mediaMime: post.media_mime || null,
+    createdAt: post.created_at,
+  };
+}
+const CHANNEL_SELECT = `SELECT c.*, u.name AS owner_name, u.username AS owner_username,
+  u.avatar, u.avatar_updated_at, u.verified AS owner_verified, u.badge AS owner_badge, u.title AS owner_title, u.effect_frame AS owner_effect_frame, u.effect_name AS owner_effect_name, u.effect_bg AS owner_effect_bg, u.effect_badge_anim AS owner_effect_badge_anim, u.suspended AS owner_suspended
+  FROM channels c JOIN users u ON u.id = c.owner_id`;
+function getChannelRow(id) {
+  return db.prepare(`${CHANNEL_SELECT} WHERE c.id = ?`).get(Number(id));
+}
+function channelVisibleTo(c, userId) {
+  if (!c) return false;
+  if (c.owner_id === userId) return true;
+  const viewer = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+  if (viewer && isAdminUser(viewer)) return true;
+  if (c.owner_suspended) return false;
+  if (isBlockedEither(userId, c.owner_id)) return false;
+  return true;
+}
+app.post('/api/channels', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  if (!isAdminUser(req.user) && !verifiedOf(req.user)) {
+    return res.status(403).json({
+      ok: false, code: 'not_verified',
+      error: 'Channel sirf admin ya blue tick wale user bana sakte hain.',
+    });
+  }
+  const name = String((req.body && req.body.name) || '').trim();
+  const description = String((req.body && req.body.description) || '').trim();
+  if (!name || name.length > 60) {
+    return res.status(400).json({ ok: false, error: 'Channel ka naam 1-60 akshar ka rakho.' });
+  }
+  if (description.length > 500) {
+    return res.status(400).json({ ok: false, error: 'Channel ki jaankari 500 akshar se chhoti rakho.' });
+  }
+  const info = db.prepare(
+    'INSERT INTO channels (owner_id, name, description, created_at) VALUES (?, ?, ?, ?)'
+  ).run(req.user.id, name, description, now());
+  const channel = getChannelRow(Number(info.lastInsertRowid));
+  res.json({ ok: true, channel: channelView(channel, req.user.id), message: 'Channel ban gaya.' });
+});
+app.get('/api/channels', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `${CHANNEL_SELECT}
+     WHERE c.owner_id = ? OR (u.suspended = 0 AND NOT EXISTS (
+       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = c.owner_id)
+       OR (b.blocker_id = c.owner_id AND b.blocked_id = ?)))
+     ORDER BY (SELECT MAX(cp.created_at) FROM channel_posts cp WHERE cp.channel_id = c.id) DESC,
+       c.id DESC LIMIT 200`
+  ).all(req.user.id, req.user.id, req.user.id);
+  res.json({ ok: true, channels: rows.map((c) => channelView(c, req.user.id)) });
+});
+app.get('/api/channels/:id', requireAuth, requireProfile, (req, res) => {
+  const channel = getChannelRow(req.params.id);
+  if (!channelVisibleTo(channel, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  }
+  const posts = db.prepare(
+    'SELECT * FROM channel_posts WHERE channel_id = ? ORDER BY id DESC LIMIT 100'
+  ).all(channel.id);
+  res.json({
+    ok: true,
+    channel: channelView(channel, req.user.id),
+    posts: posts.map((post) => channelPostView(channel, post)),
+  });
+});
+app.post('/api/channels/:id/follow', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const channel = getChannelRow(req.params.id);
+  if (!channelVisibleTo(channel, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  }
+  if (channel.owner_id !== req.user.id) {
+    db.prepare(
+      'INSERT OR IGNORE INTO channel_followers (channel_id, user_id, created_at) VALUES (?, ?, ?)'
+    ).run(channel.id, req.user.id, now());
+  }
+  res.json({ ok: true, channel: channelView(channel, req.user.id), following: true });
+});
+app.delete('/api/channels/:id/follow', requireAuth, requireProfile, (req, res) => {
+  const channel = getChannelRow(req.params.id);
+  if (!channelVisibleTo(channel, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  }
+  db.prepare('DELETE FROM channel_followers WHERE channel_id = ? AND user_id = ?')
+    .run(channel.id, req.user.id);
+  const view = channelView(channel, req.user.id);
+  res.json({ ok: true, channel: view, following: view.following });
+});
+app.post('/api/channels/:id/posts', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const channel = getChannelRow(req.params.id);
+  if (!channel) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  if (channel.owner_id !== req.user.id) {
+    return res.status(403).json({ ok: false, error: 'Channel me sirf owner post kar sakta hai.' });
+  }
+  const body = String((req.body && req.body.body) || '').trim();
+  if (body.length > 4000) {
+    return res.status(400).json({ ok: false, error: 'Channel post 4000 akshar se chhota rakho.' });
+  }
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  let fileName = null;
+  let mime = null;
+  let size = null;
+  if (req.body && req.body.media) {
+    const parsed = parseDataUrl(req.body.media);
+    const meta = parsed && STATUS_MEDIA_TYPES[parsed.mime];
+    if (!parsed || !meta || meta.type !== 'image') {
+      return res.status(400).json({ ok: false, error: 'Channel post me sirf photo (JPEG/PNG/WebP) chalegi.' });
+    }
+    if (!parsed.bytes || parsed.bytes.length < 50) {
+      return res.status(400).json({ ok: false, error: 'Photo sahi nahi lag rahi. Dusri photo chuno.' });
+    }
+    if (parsed.bytes.length > POST_IMAGE_MAX) {
+      return res.status(413).json({ ok: false, error: 'Photo 5 MB se chhoti rakho.' });
+    }
+    if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
+      return res.status(400).json({ ok: false, error: 'Ye asal photo nahi lag rahi. Dusri photo chuno.' });
+    }
+    mime = parsed.mime;
+    size = parsed.bytes.length;
+    fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
+    try { fs.writeFileSync(path.join(CHANNELS_MEDIA_DIR, fileName), parsed.bytes); } catch {
+      return res.status(500).json({ ok: false, error: 'Channel post save nahi ho paya. Dobara try karo.' });
+    }
+  }
+  if (!body && !fileName) {
+    return res.status(400).json({ ok: false, error: 'Channel post me kuch likho ya photo lagao.' });
+  }
+  try {
+    const info = db.prepare(
+      `INSERT INTO channel_posts (channel_id, author_id, body, media_mime, media_path, media_size, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(channel.id, req.user.id, body, mime, fileName, size, now());
+    const post = db.prepare('SELECT * FROM channel_posts WHERE id = ?')
+      .get(Number(info.lastInsertRowid));
+    const view = channelPostView(channel, post);
+    for (const f of db.prepare(
+      'SELECT user_id FROM channel_followers WHERE channel_id = ?').all(channel.id)) {
+      if (isBlockedEither(req.user.id, f.user_id)) continue;
+      notify(f.user_id, req.user.id, 'channel', null, null,
+        `ne "${channel.name}" channel me naya post kiya: ${body.slice(0, 120)}`,
+        channel.id, post.id);
+      emitToUser(f.user_id, 'channel:post', { channelId: channel.id, post: view });
+    }
+    res.json({ ok: true, post: view, message: 'Channel post lag gaya.' });
+  } catch (e) {
+    if (fileName) unlinkInDir(CHANNELS_MEDIA_DIR, fileName);
+    throw e;
+  }
+});
+app.get('/api/channels/:id/posts/:postId/media', requireAuth, requireProfile, (req, res) => {
+  const channel = getChannelRow(req.params.id);
+  if (!channelVisibleTo(channel, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  }
+  const post = db.prepare(
+    'SELECT * FROM channel_posts WHERE id = ? AND channel_id = ?'
+  ).get(Number(req.params.postId), channel.id);
+  if (!post || !post.media_path) {
+    return res.status(404).json({ ok: false, error: 'Channel post media nahi mila.' });
+  }
+  const filePath = path.join(CHANNELS_MEDIA_DIR, path.basename(post.media_path));
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ ok: false, error: 'Channel post media nahi mila.' });
+  }
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Content-Disposition', 'inline');
+  res.type(post.media_mime || 'application/octet-stream');
+  res.sendFile(filePath);
+});
+app.delete('/api/channels/:id', requireAuth, requireProfile, (req, res) => {
+  const channel = getChannelRow(req.params.id);
+  if (!channel) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  if (channel.owner_id !== req.user.id && !isAdminUser(req.user)) {
+    return res.status(403).json({ ok: false, error: 'Channel sirf owner ya admin hata sakta hai.' });
+  }
+  for (const row of db.prepare(
+    'SELECT media_path FROM channel_posts WHERE channel_id = ? AND media_path IS NOT NULL'
+  ).all(channel.id)) unlinkInDir(CHANNELS_MEDIA_DIR, row.media_path);
+  db.prepare('DELETE FROM channels WHERE id = ?').run(channel.id);
+  res.json({ ok: true, message: 'Channel hat gaya.' });
+});
+
+
+// ---------------------------------------------------------- site settings
+function siteSettings() {
+  let wordFilter = [];
+  try {
+    const parsed = JSON.parse(getSetting('word_filter') || '[]');
+    if (Array.isArray(parsed)) {
+      wordFilter = parsed.map((w) => String(w).trim().toLowerCase()).filter(Boolean).slice(0, 200);
+    }
+  } catch { wordFilter = []; }
+  return {
+    maintenanceMode: getSetting('maintenance_mode') === '1',
+    registrationOpen: getSetting('registration_open') !== '0',
+    wordFilter,
+  };
+}
+function wordFilterHit(text) {
+  if (!text) return null;
+  const lower = String(text).toLowerCase();
+  for (const word of siteSettings().wordFilter) {
+    if (!word) continue;
+    if (/^[a-z0-9_]+$/.test(word)) {
+      const re = new RegExp(`(^|[^a-z0-9_])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9_]|$)`);
+      if (re.test(lower)) return word;
+    } else if (lower.includes(word)) {
+      return word;
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------- reels
+const REEL_VIDEO_MAX = 30 * 1024 * 1024;
+const REEL_MAX_SECONDS = 90;
+const REEL_SELECT = `SELECT r.*, u.name, u.username, u.avatar, u.avatar_updated_at,
+  u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended FROM reels r JOIN users u ON u.id = r.user_id`;
+function getReelRow(id) {
+  return db.prepare(`${REEL_SELECT} WHERE r.id = ?`).get(Number(id));
+}
+function reelVisibleTo(reel, userId) {
+  if (!reel) return false;
+  if (reel.user_id === userId) return true;
+  if (reel.suspended) return false;
+  if (isBlockedEither(userId, reel.user_id)) return false;
+  return true;
+}
+function reelView(r, userId) {
+  return {
+    id: r.id, caption: r.caption || '',
+    mediaUrl: r.media_path ? `/api/reels/${r.id}/media` : null,
+    mediaMime: r.media_mime || null,
+    durationSeconds: r.duration_seconds || null,
+    createdAt: r.created_at,
+    author: {
+      id: r.user_id, name: r.name, username: r.username,
+      avatar: avatarUrl(r), verified: verifiedOf(r), badge: badgeOf(r), title: titleOf(r), effects: effectsOf(r),
+    },
+    mine: r.user_id === userId,
+    likeCount: db.prepare('SELECT COUNT(*) AS c FROM reel_likes WHERE reel_id=?').get(r.id).c,
+    commentCount: db.prepare('SELECT COUNT(*) AS c FROM reel_comments WHERE reel_id=?').get(r.id).c,
+    liked: !!db.prepare('SELECT 1 FROM reel_likes WHERE reel_id=? AND user_id=?').get(r.id, userId),
+    saved: !!db.prepare('SELECT 1 FROM saved_reels WHERE reel_id=? AND user_id=?').get(r.id, userId),
+    authorFollowing: r.user_id !== userId && isFollowing(userId, r.user_id),
+    featured: !!r.featured,
+  };
+}
+function deleteReelFile(row) {
+  if (row && row.media_path) unlinkInDir(REELS_MEDIA_DIR, row.media_path);
+}
+app.post('/api/reels', requireAuth, requireProfile, postLimiter, (req, res) => {
+  const caption = String((req.body && req.body.caption) || '').trim();
+  if (caption.length > 2200) {
+    return res.status(400).json({ ok: false, error: 'Caption 2200 akshar se chhota rakho.' });
+  }
+  if (wordFilterHit(caption)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  }
+  const parsed = parseDataUrl(req.body && req.body.media);
+  const meta = parsed && STATUS_MEDIA_TYPES[parsed.mime];
+  if (!parsed || !meta || meta.type !== 'video') {
+    return res.status(400).json({ ok: false, error: 'Reel me sirf video (MP4/WebM/MOV) chalega.' });
+  }
+  if (!parsed.bytes || parsed.bytes.length < 50) {
+    return res.status(400).json({ ok: false, error: 'Ye video sahi nahi lag raha. Dusra video chuno.' });
+  }
+  if (parsed.bytes.length > REEL_VIDEO_MAX) {
+    return res.status(413).json({ ok: false, error: 'Reel video 30 MB se chhota rakho.' });
+  }
+  if (!mediaSignatureOk(parsed.mime, parsed.bytes)) {
+    return res.status(400).json({ ok: false, error: 'Ye asal video nahi lag raha. Dusra video chuno.' });
+  }
+  let duration = Number(req.body && req.body.durationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) duration = null;
+  if (duration !== null && duration > REEL_MAX_SECONDS + 0.5) {
+    return res.status(400).json({ ok: false, error: 'Reel 90 second se lambi hai. Chhoti reel chuno.' });
+  }
+  const fileName = `${crypto.randomBytes(16).toString('hex')}.${meta.ext}`;
+  try { fs.writeFileSync(path.join(REELS_MEDIA_DIR, fileName), parsed.bytes); } catch {
+    return res.status(500).json({ ok: false, error: 'Reel save nahi ho payi. Dobara try karo.' });
+  }
+  try {
+    const info = db.prepare(
+      `INSERT INTO reels (user_id, caption, media_mime, media_path, media_size, duration_seconds, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.user.id, caption, parsed.mime, fileName, parsed.bytes.length, duration, now());
+    const reelId = Number(info.lastInsertRowid);
+    const reel = reelView(getReelRow(reelId), req.user.id);
+    notifyMentions(req.user.id, caption, null, null, 'reel caption', reelId, null);
+    for (const f of db.prepare('SELECT follower_id FROM follows WHERE following_id = ?').all(req.user.id)) {
+      emitToUser(f.follower_id, 'reel:new', { reelId, username: req.user.username });
+    }
+    res.json({ ok: true, reel, message: 'Reel lag gayi.' });
+  } catch (e) {
+    unlinkInDir(REELS_MEDIA_DIR, fileName);
+    throw e;
+  }
+});
+app.get('/api/reels', requireAuth, requireProfile, (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const rows = db.prepare(
+    `${REEL_SELECT}
+     WHERE (r.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
+       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
+       OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))
+     ORDER BY COALESCE(r.featured, 0) DESC,
+       (r.user_id = ? OR r.user_id IN (SELECT following_id FROM follows WHERE follower_id = ?)) DESC,
+       ((SELECT COUNT(*) FROM reel_likes l WHERE l.reel_id = r.id) * 2
+         + (SELECT COUNT(*) FROM reel_comments c WHERE c.reel_id = r.id)) DESC,
+       r.created_at DESC, r.id DESC LIMIT ? OFFSET ?`
+  ).all(req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, limit, offset);
+  res.json({
+    ok: true,
+    reels: rows.map((r) => reelView(r, req.user.id)),
+    hasMore: rows.length === limit,
+  });
+});
+app.get('/api/me/saved-reels', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `${REEL_SELECT} JOIN saved_reels sr ON sr.reel_id = r.id AND sr.user_id = ?
+     WHERE (r.user_id = ? OR (u.suspended = 0 AND NOT EXISTS (
+       SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = r.user_id)
+       OR (b.blocker_id = r.user_id AND b.blocked_id = ?))))
+     ORDER BY sr.created_at DESC LIMIT 100`
+  ).all(req.user.id, req.user.id, req.user.id, req.user.id);
+  res.json({ ok: true, reels: rows.map((r) => reelView(r, req.user.id)) });
+});
+app.get('/api/reels/:id', requireAuth, requireProfile, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  res.json({ ok: true, reel: reelView(row, req.user.id) });
+});
+app.get('/api/reels/:id/media', requireAuth, requireProfile, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!row || !row.media_path || !reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const filePath = path.join(REELS_MEDIA_DIR, path.basename(row.media_path));
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ ok: false, error: 'Reel media nahi mila.' });
+  }
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('Content-Disposition', 'inline');
+  res.type(row.media_mime || 'application/octet-stream');
+  // sendFile Range header sambhalta hai (video seek ke liye 206)
+  res.sendFile(filePath);
+});
+app.delete('/api/reels/:id', requireAuth, requireProfile, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!row || row.user_id !== req.user.id) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  deleteReelFile(row);
+  db.prepare('DELETE FROM reels WHERE id = ?').run(row.id);
+  res.json({ ok: true, message: 'Reel hat gayi.' });
+});
+app.post('/api/reels/:id/like', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const existing = db.prepare('SELECT 1 FROM reel_likes WHERE reel_id=? AND user_id=?')
+    .get(row.id, req.user.id);
+  let liked;
+  if (existing) {
+    db.prepare('DELETE FROM reel_likes WHERE reel_id=? AND user_id=?').run(row.id, req.user.id);
+    liked = false;
+  } else {
+    db.prepare('INSERT INTO reel_likes (reel_id, user_id, created_at) VALUES (?, ?, ?)')
+      .run(row.id, req.user.id, now());
+    liked = true;
+    notify(row.user_id, req.user.id, 'reel_like', null, null,
+      'ne tumhari reel like ki', null, null, row.id, null);
+  }
+  const likeCount = db.prepare('SELECT COUNT(*) AS c FROM reel_likes WHERE reel_id=?').get(row.id).c;
+  res.json({ ok: true, liked, likeCount });
+});
+app.post('/api/reels/:id/save', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const existing = db.prepare('SELECT 1 FROM saved_reels WHERE reel_id=? AND user_id=?')
+    .get(row.id, req.user.id);
+  if (existing) db.prepare('DELETE FROM saved_reels WHERE reel_id=? AND user_id=?').run(row.id, req.user.id);
+  else db.prepare('INSERT INTO saved_reels (reel_id, user_id, created_at) VALUES (?, ?, ?)').run(row.id, req.user.id, now());
+  res.json({ ok: true, saved: !existing, message: existing ? 'Save hat gaya.' : 'Reel save ho gayi.' });
+});
+function reelCommentView(c, userId) {
+  return {
+    id: c.id, reelId: c.reel_id, body: c.body, createdAt: c.created_at,
+    author: {
+      id: c.user_id, name: c.name, username: c.username,
+      avatar: avatarUrl(c), verified: verifiedOf(c), badge: badgeOf(c), title: titleOf(c), effects: effectsOf(c),
+    },
+    mine: c.user_id === userId,
+  };
+}
+const REEL_COMMENT_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim
+  FROM reel_comments c JOIN users u ON u.id = c.user_id`;
+app.get('/api/reels/:id/comments', requireAuth, requireProfile, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const rows = db.prepare(
+    `${REEL_COMMENT_SELECT} WHERE c.reel_id = ?
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = c.user_id)
+         OR (b.blocker_id = c.user_id AND b.blocked_id = ?))
+     ORDER BY c.id ASC LIMIT 200`
+  ).all(row.id, req.user.id, req.user.id);
+  res.json({ ok: true, comments: rows.map((c) => reelCommentView(c, req.user.id)) });
+});
+app.post('/api/reels/:id/comments', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const body = String((req.body && req.body.body) || '').trim();
+  if (!body || body.length > 1000) {
+    return res.status(400).json({ ok: false, error: 'Comment 1-1000 akshar ka rakho.' });
+  }
+  if (wordFilterHit(body)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
+  }
+  const info = db.prepare(
+    'INSERT INTO reel_comments (reel_id, user_id, body, created_at) VALUES (?, ?, ?, ?)'
+  ).run(row.id, req.user.id, body, now());
+  const comment = db.prepare(`${REEL_COMMENT_SELECT} WHERE c.id = ?`)
+    .get(Number(info.lastInsertRowid));
+  notify(row.user_id, req.user.id, 'reel_comment', null, null,
+    `ne reel par comment kiya: ${body.slice(0, 120)}`, null, null, row.id, comment.id);
+  notifyMentions(req.user.id, body, null, null, 'reel comment', row.id, comment.id);
+  const commentCount = db.prepare(
+    'SELECT COUNT(*) AS c FROM reel_comments WHERE reel_id=?').get(row.id).c;
+  res.json({ ok: true, comment: reelCommentView(comment, req.user.id), commentCount });
+});
+app.delete('/api/reels/comments/:id', requireAuth, requireProfile, (req, res) => {
+  const comment = db.prepare('SELECT * FROM reel_comments WHERE id = ?').get(Number(req.params.id));
+  if (!comment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+  const reel = getReelRow(comment.reel_id);
+  if (comment.user_id !== req.user.id && (!reel || reel.user_id !== req.user.id)) {
+    return res.status(403).json({ ok: false, error: 'Ye comment tum nahi hata sakte.' });
+  }
+  db.prepare('DELETE FROM reel_comments WHERE id = ?').run(comment.id);
+  res.json({ ok: true, message: 'Comment hat gaya.' });
+});
+app.post('/api/reels/:id/report', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id) || row.user_id === req.user.id) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
+  if (!reason) return res.status(400).json({ ok: false, error: 'Report ki wajah likho.' });
+  db.prepare(
+    'INSERT INTO reports (reporter_id, reported_id, reason, reel_id, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(req.user.id, row.user_id, reason, row.id, now());
+  res.json({ ok: true, message: 'Report mil gayi. Dhanyavaad.' });
+});
+app.post('/api/reels/:id/share', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!reelVisibleTo(row, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  }
+  const target = findUserByUsername(req.body && req.body.username);
+  if (!target || target.id === req.user.id) {
+    return res.status(404).json({ ok: false, error: 'Is @username wala user nahi mila.' });
+  }
+  if (target.suspended || isBlockedEither(req.user.id, target.id)) {
+    return res.status(403).json({ ok: false, error: 'Is user ko reel nahi bhej sakte.' });
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const link = `${proto}://${req.get('host')}/?r=${row.id}`;
+  const captionBit = row.caption ? ` "${row.caption.slice(0, 100)}"` : '';
+  const chat = findOrCreateDm(req.user.id, target.id);
+  const m = insertMessage(chat.id, req.user.id, `Reel bheji (@${row.username} ki${captionBit}): ${link}`);
+  broadcastMessage(m);
+  for (const uid of [req.user.id, target.id]) emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
+  res.json({ ok: true, chatId: chat.id, message: `@${target.username} ko reel bhej di.` });
+});
+
+// ---------------------------------------------------------- admin: analytics/content/featured/settings
+app.get('/api/admin/analytics', requireAuth, requireAdmin, (req, res) => {
+  const days = Number(req.query.days || 7);
+  if (![7, 30].includes(days)) {
+    return res.status(400).json({ ok: false, error: 'Analytics ke liye days 7 ya 30 rakho.' });
+  }
+  const IST = 5.5 * 3600 * 1000;
+  const todayStart = istDayStart(now());
+  const series = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const start = todayStart - i * 86400000;
+    const end = start + 86400000;
+    const count = (sql) => db.prepare(sql).get(start, end).c;
+    series.push({
+      date: new Date(start + IST).toISOString().slice(0, 10),
+      users: count('SELECT COUNT(*) AS c FROM users WHERE created_at >= ? AND created_at < ?'),
+      posts: count('SELECT COUNT(*) AS c FROM posts WHERE created_at >= ? AND created_at < ?'),
+      reels: count('SELECT COUNT(*) AS c FROM reels WHERE created_at >= ? AND created_at < ?'),
+      messages: count("SELECT COUNT(*) AS c FROM messages WHERE created_at >= ? AND created_at < ? AND type != 'call'"),
+    });
+  }
+  const total = (sql, ...args) => db.prepare(sql).get(...args).c;
+  res.json({
+    ok: true, days, series,
+    totals: {
+      users: total('SELECT COUNT(*) AS c FROM users'),
+      posts: total('SELECT COUNT(*) AS c FROM posts'),
+      reels: total('SELECT COUNT(*) AS c FROM reels'),
+      messages: total("SELECT COUNT(*) AS c FROM messages WHERE type != 'call'"),
+      channels: total('SELECT COUNT(*) AS c FROM channels'),
+      statusesActive: total('SELECT COUNT(*) AS c FROM statuses WHERE expires_at > ?', now()),
+    },
+    periodTotals: {
+      users: series.reduce((a, d) => a + d.users, 0),
+      posts: series.reduce((a, d) => a + d.posts, 0),
+      reels: series.reduce((a, d) => a + d.reels, 0),
+      messages: series.reduce((a, d) => a + d.messages, 0),
+    },
+  });
+});
+app.get('/api/admin/content', requireAuth, requireAdmin, (req, res) => {
+  const type = String(req.query.type || 'posts') === 'status' ? 'statuses' : String(req.query.type || 'posts');
+  if (!['posts', 'reels', 'statuses', 'comments'].includes(type)) {
+    return res.status(400).json({ ok: false, error: 'Content type posts, reels, statuses ya comments rakho.' });
+  }
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+  let items = [];
+  if (type === 'posts') {
+    const rows = db.prepare(
+      `${POST_SELECT}
+       ${q ? "WHERE lower(p.caption) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'" : ''}
+       ORDER BY p.id DESC LIMIT ?`
+    ).all(...(q ? [like, like] : []), limit);
+    items = rows.map((row) => ({
+      ...postView(row, req.user.id), kind: 'post',
+      authorEmail: db.prepare('SELECT email FROM users WHERE id=?').get(row.user_id)?.email || null,
+    }));
+  } else if (type === 'reels') {
+    const rows = db.prepare(
+      `${REEL_SELECT}
+       ${q ? "WHERE lower(r.caption) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'" : ''}
+       ORDER BY r.id DESC LIMIT ?`
+    ).all(...(q ? [like, like] : []), limit);
+    items = rows.map((row) => ({
+      ...reelView(row, req.user.id), kind: 'reel',
+      authorEmail: db.prepare('SELECT email FROM users WHERE id=?').get(row.user_id)?.email || null,
+    }));
+  } else if (type === 'statuses') {
+    const rows = db.prepare(
+      `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim,
+         u.suspended, u.email AS author_email
+       FROM statuses s JOIN users u ON u.id = s.user_id
+       ${q ? "WHERE lower(s.body) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'" : ''}
+       ORDER BY s.id DESC LIMIT ?`
+    ).all(...(q ? [like, like] : []), limit);
+    items = rows.map((row) => ({
+      ...statusView(row, req.user.id), kind: 'status', authorEmail: row.author_email,
+    }));
+  } else {
+    const postComments = db.prepare(
+      `${COMMENT_SELECT}
+       ${q ? "WHERE lower(c.body) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'" : ''}
+       ORDER BY c.id DESC LIMIT ?`
+    ).all(...(q ? [like, like] : []), limit)
+      .map((c) => ({ ...commentView(c, req.user.id), kind: 'post' }));
+    const reelComments = db.prepare(
+      `${REEL_COMMENT_SELECT}
+       ${q ? "WHERE lower(c.body) LIKE ? ESCAPE '\\' OR u.username LIKE ? ESCAPE '\\'" : ''}
+       ORDER BY c.id DESC LIMIT ?`
+    ).all(...(q ? [like, like] : []), limit)
+      .map((c) => ({ ...reelCommentView(c, req.user.id), kind: 'reel' }));
+    items = [...postComments, ...reelComments]
+      .sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  }
+  res.json({ ok: true, type, items, [type]: items });
+});
+app.delete('/api/admin/content/:type/:id', requireAuth, requireAdmin, (req, res) => {
+  const type = String(req.params.type) === 'status' ? 'statuses' : String(req.params.type);
+  const id = Number(req.params.id);
+  if (!['posts', 'reels', 'statuses', 'comments'].includes(type) || !Number.isInteger(id)) {
+    return res.status(400).json({ ok: false, error: 'Content type/id sahi bhejo.' });
+  }
+  if (type === 'posts') {
+    const row = getPostRow(id);
+    if (!row) return res.status(404).json({ ok: false, error: 'Post nahi mila.' });
+    deletePostFile(row);
+    db.prepare('DELETE FROM posts WHERE id = ?').run(id);
+    auditAdmin(req, 'content.post.delete', 'post', id, `@${row.username}`);
+  } else if (type === 'reels') {
+    const row = getReelRow(id);
+    if (!row) return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+    deleteReelFile(row);
+    db.prepare('DELETE FROM reels WHERE id = ?').run(id);
+    auditAdmin(req, 'content.reel.delete', 'reel', id, `@${row.username}`);
+  } else if (type === 'statuses') {
+    const row = getStatusRow(id);
+    if (!row) return res.status(404).json({ ok: false, error: 'Status nahi mila.' });
+    deleteStatusFile(row);
+    db.prepare('DELETE FROM statuses WHERE id = ?').run(id);
+    auditAdmin(req, 'content.status.delete', 'status', id, `@${row.username}`);
+  } else {
+    const kind = String(req.query.kind || (req.body && req.body.kind) || '');
+    const postComment = db.prepare('SELECT * FROM post_comments WHERE id = ?').get(id);
+    const reelComment = db.prepare('SELECT * FROM reel_comments WHERE id = ?').get(id);
+    if (!kind && postComment && reelComment) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Ye comment id post aur reel dono me hai. ?kind=post ya ?kind=reel bhejo.',
+      });
+    }
+    if (kind === 'reel' || (!kind && reelComment && !postComment)) {
+      if (!reelComment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+      db.prepare('DELETE FROM reel_comments WHERE id = ?').run(id);
+      auditAdmin(req, 'content.reel_comment.delete', 'reel_comment', id, '');
+    } else {
+      if (!postComment) return res.status(404).json({ ok: false, error: 'Comment nahi mila.' });
+      db.prepare('DELETE FROM post_comments WHERE id = ?').run(id);
+      auditAdmin(req, 'content.comment.delete', 'comment', id, '');
+    }
+  }
+  res.json({ ok: true, message: 'Content delete ho gaya.' });
+});
+app.delete('/api/admin/reels/:id', requireAuth, requireAdmin, (req, res) => {
+  const row = getReelRow(req.params.id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Reel nahi mili.' });
+  deleteReelFile(row);
+  db.prepare('DELETE FROM reels WHERE id = ?').run(row.id);
+  auditAdmin(req, 'reel.delete', 'reel', row.id, `@${row.username}: ${(row.caption || '').slice(0, 120)}`);
+  res.json({ ok: true, message: 'Reel delete ho gayi.' });
+});
+app.patch('/api/admin/content/:type/:id', requireAuth, requireAdmin, (req, res) => {
+  const typeMap = { posts: 'post', reels: 'reel' };
+  const type = typeMap[String(req.params.type)];
+  const id = Number(req.params.id);
+  if (!type || !Number.isInteger(id) || (req.body && req.body.featured) === undefined) {
+    return res.status(400).json({ ok: false, error: 'Featured sirf post/reel par lagta hai.' });
+  }
+  const featured = req.body.featured ? 1 : 0;
+  const table = type === 'post' ? 'posts' : 'reels';
+  const row = db.prepare(`SELECT id FROM ${table} WHERE id = ?`).get(id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Content nahi mila.' });
+  db.prepare(`UPDATE ${table} SET featured = ? WHERE id = ?`).run(featured, id);
+  auditAdmin(req, featured ? `${type}.feature` : `${type}.unfeature`, type, id, '');
+  res.json({ ok: true, featured: !!featured, message: featured ? 'Featured lag gaya.' : 'Featured hat gaya.' });
+});
+app.post('/api/admin/featured', requireAuth, requireAdmin, (req, res) => {
+  const type = String((req.body && req.body.type) || '');
+  const id = Number(req.body && req.body.id);
+  if (!['post', 'reel'].includes(type) || !Number.isInteger(id)
+      || (req.body && req.body.featured) === undefined) {
+    return res.status(400).json({ ok: false, error: 'Type post/reel, id aur featured bhejo.' });
+  }
+  const featured = req.body.featured ? 1 : 0;
+  const table = type === 'post' ? 'posts' : 'reels';
+  const row = db.prepare(`SELECT id FROM ${table} WHERE id = ?`).get(id);
+  if (!row) return res.status(404).json({ ok: false, error: type === 'post' ? 'Post nahi mila.' : 'Reel nahi mili.' });
+  db.prepare(`UPDATE ${table} SET featured = ? WHERE id = ?`).run(featured, id);
+  auditAdmin(req, featured ? `${type}.feature` : `${type}.unfeature`, type, id, '');
+  const item = type === 'post'
+    ? postView(getPostRow(id), req.user.id)
+    : reelView(getReelRow(id), req.user.id);
+  res.json({
+    ok: true, type, id, featured: !!featured, item,
+    message: featured ? 'Featured lag gaya, explore/feed me upar dikhega.' : 'Featured hat gaya.',
+  });
+});
+function settingsView() {
+  const s = siteSettings();
+  return {
+    maintenanceMode: s.maintenanceMode,
+    registrationOpen: s.registrationOpen,
+    wordFilter: s.wordFilter,
+    maintenance_mode: s.maintenanceMode,
+    registration_open: s.registrationOpen,
+    word_filter: s.wordFilter,
+  };
+}
+app.get('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
+  res.json({ ok: true, settings: settingsView() });
+});
+app.patch('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const changed = [];
+  const maintenance = body.maintenanceMode !== undefined ? body.maintenanceMode
+    : (body.maintenance_mode !== undefined ? body.maintenance_mode : body.maintenance);
+  if (maintenance !== undefined) {
+    setSetting('maintenance_mode', maintenance ? '1' : '0');
+    changed.push(maintenance ? 'maintenance on' : 'maintenance off');
+  }
+  const registration = body.registrationOpen !== undefined ? body.registrationOpen
+    : body.registration_open;
+  if (registration !== undefined) {
+    setSetting('registration_open', registration ? '1' : '0');
+    changed.push(registration ? 'registration open' : 'registration band');
+  }
+  const wordFilter = body.wordFilter !== undefined ? body.wordFilter : body.word_filter;
+  if (wordFilter !== undefined) {
+    if (!Array.isArray(wordFilter) || wordFilter.length > 200
+        || wordFilter.some((w) => typeof w !== 'string' || !w.trim() || w.trim().length > 60)) {
+      return res.status(400).json({ ok: false, error: 'Word filter me 200 tak shabd rakho, har shabd 1-60 akshar ka.' });
+    }
+    const cleaned = [...new Set(wordFilter.map((w) => w.trim().toLowerCase()))];
+    setSetting('word_filter', JSON.stringify(cleaned));
+    changed.push(`word filter ${cleaned.length} shabd`);
+  }
+  if (!changed.length) {
+    return res.status(400).json({ ok: false, error: 'Koi setting nahi bheji gayi.' });
+  }
+  auditAdmin(req, 'settings.update', 'settings', null, changed.join(', '));
+  res.json({ ok: true, settings: settingsView(), message: `Setting badal gayi: ${changed.join(', ')}.` });
+});
+
+
 // ---------------------------------------------------------------- feedback + announcements (user)
 const feedbackLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, max: 10, standardHeaders: true, legacyHeaders: false,
+  windowMs: 60 * 60 * 1000, max: limiterMax(10), standardHeaders: true, legacyHeaders: false,
   message: { ok: false, error: 'Bahut zyada feedback bhej diya. Ek ghante baad try karo.' },
 });
 const FEEDBACK_CATEGORIES = ['bug', 'feature', 'account', 'other'];
@@ -1931,7 +4107,7 @@ app.get('/api/announcements', requireAuth, requireProfile, (req, res) => {
 function adminUserView(u) {
   return {
     id: u.id, name: u.name, username: u.username, email: u.email,
-    avatar: avatarUrl(u), verified: !!u.verified, suspended: !!u.suspended,
+    avatar: avatarUrl(u), verified: verifiedOf(u), badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u), grantedEffects: grantedEffectsOf(u), suspended: !!u.suspended,
     suspendedAt: u.suspended_at, isAdmin: isAdminUser(u),
     profileComplete: !!(u.name && u.username),
     createdAt: u.created_at, lastSeenAt: u.last_seen_at,
@@ -1989,16 +4165,105 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
   const body = req.body || {};
   const changes = [];
-  if (body.verified !== undefined) {
-    db.prepare('UPDATE users SET verified = ? WHERE id = ?').run(body.verified ? 1 : 0, target.id);
+  // Effects pehle validate karo, taaki galat id par aadha badlav na ho.
+  // Owner khud ko bhi effects/badge/title de sakta hai; suspend/delete ki
+  // rok neeche waisi hi hai.
+  let parsedEffects = null;
+  if (body.effects !== undefined) {
+    parsedEffects = parseEffectsInput(body.effects);
+    if (!parsedEffects.ok) {
+      return res.status(400).json({ ok: false, error: parsedEffects.error });
+    }
+    if (!Object.keys(parsedEffects.effects).length && body.grantedEffects === undefined) {
+      return res.status(400).json({ ok: false, error: 'Koi effect nahi bheja gaya.' });
+    }
+  }
+  let parsedGranted = null;
+  if (body.grantedEffects !== undefined) {
+    parsedGranted = parseGrantedEffectsInput(body.grantedEffects);
+    if (!parsedGranted.ok) {
+      return res.status(400).json({ ok: false, error: parsedGranted.error });
+    }
+  }
+  if (body.suspended !== undefined && isAdminUser(target)) {
+    return res.status(400).json({ ok: false, error: 'Admin account suspend nahi ho sakta.' });
+  }
+  if (body.badge !== undefined) {
+    const badge = String(body.badge).trim().toLowerCase();
+    if (!BADGES.includes(badge)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Badge none, blue, silver, golden ya owner rakho.',
+      });
+    }
+    db.prepare('UPDATE users SET badge = ?, verified = ? WHERE id = ?')
+      .run(badge, badge !== 'none' ? 1 : 0, target.id);
+    changes.push(badge === 'none' ? 'Badge hataya' : `${badge} badge diya`);
+    auditAdmin(req, 'user.badge', 'user', target.id,
+      `@${target.username || target.email}: ${badge}`);
+  } else if (body.verified !== undefined) {
+    if (body.verified) {
+      db.prepare(
+        `UPDATE users SET verified = 1,
+           badge = CASE WHEN badge IS NULL OR badge = '' OR badge = 'none'
+             THEN 'blue' ELSE badge END WHERE id = ?`
+      ).run(target.id);
+    } else {
+      db.prepare("UPDATE users SET verified = 0, badge = 'none' WHERE id = ?").run(target.id);
+    }
     changes.push(body.verified ? 'Blue tick diya' : 'Blue tick hataya');
     auditAdmin(req, body.verified ? 'user.verify' : 'user.unverify', 'user', target.id,
       `@${target.username || target.email}`);
   }
-  if (body.suspended !== undefined) {
-    if (isAdminUser(target)) {
-      return res.status(400).json({ ok: false, error: 'Admin account suspend nahi ho sakta.' });
+  if (body.title !== undefined) {
+    const title = body.title === null ? '' : String(body.title).trim();
+    if (title.length > 40) {
+      return res.status(400).json({ ok: false, error: 'Title 40 akshar se chhota rakho.' });
     }
+    db.prepare('UPDATE users SET title = ? WHERE id = ?').run(title || null, target.id);
+    changes.push(title ? `Title "${title}" diya` : 'Title hataya');
+    auditAdmin(req, 'user.title', 'user', target.id,
+      `@${target.username || target.email}: ${title || '(hataya)'}`);
+  }
+  if (parsedEffects || parsedGranted) {
+    const next = { ...effectsOf(target), ...(parsedEffects ? parsedEffects.effects : {}) };
+    const granted = parsedGranted
+      ? [...parsedGranted.grantedEffects] : grantedEffectsOf(target);
+    if (parsedGranted) {
+      // Jo active effect granted list se wapas liya, wo band karo
+      // (jo isi request me lagaya gaya hai, use chhod kar).
+      for (const slot of Object.keys(next)) {
+        const assignedHere = parsedEffects
+          && Object.prototype.hasOwnProperty.call(parsedEffects.effects, slot);
+        if (!assignedHere && next[slot] !== 'none' && !granted.includes(next[slot])) {
+          next[slot] = 'none';
+        }
+      }
+    }
+    if (parsedEffects) {
+      // Owner ne jo effect lagaya, wo user ko diya hua bhi mana jayega,
+      // taaki user baad me khud bhi wahi chun sake.
+      for (const id of Object.values(parsedEffects.effects)) {
+        if (id !== 'none' && !granted.includes(id)) granted.push(id);
+      }
+    }
+    db.prepare(
+      `UPDATE users SET effect_frame = ?, effect_name = ?, effect_bg = ?,
+         effect_badge_anim = ?, granted_effects = ? WHERE id = ?`
+    ).run(next.frame, next.name, next.bg, next.badgeAnim,
+      JSON.stringify(granted), target.id);
+    if (parsedEffects) {
+      changes.push('Special effects lagaye');
+      auditAdmin(req, 'user.effects', 'user', target.id,
+        `@${target.username || target.email}: frame=${next.frame}, name=${next.name}, bg=${next.bg}, badgeAnim=${next.badgeAnim}`);
+    }
+    if (parsedGranted) {
+      changes.push('Diye hue effects ki list badli');
+      auditAdmin(req, 'user.granted_effects', 'user', target.id,
+        `@${target.username || target.email}: ${granted.join(', ') || '(koi nahi)'}`);
+    }
+  }
+  if (body.suspended !== undefined) {
     if (body.suspended) {
       db.prepare('UPDATE users SET suspended = 1, suspended_at = ? WHERE id = ?').run(now(), target.id);
       db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
@@ -2027,12 +4292,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
   if (isAdminUser(target)) {
     return res.status(400).json({ ok: false, error: 'Admin account delete nahi ho sakta.' });
   }
-  for (const row of db.prepare('SELECT media_path FROM statuses WHERE user_id = ? AND media_path IS NOT NULL').all(target.id)) {
-    try { fs.unlinkSync(path.join(STATUS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* gayab */ }
-  }
-  for (const row of db.prepare('SELECT media_path FROM posts WHERE user_id = ? AND media_path IS NOT NULL').all(target.id)) {
-    try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, path.basename(row.media_path))); } catch { /* gayab */ }
-  }
+  cleanupUserMediaFiles(target.id);
   const set = presence.get(target.id);
   if (set) {
     for (const sid of [...set]) {
@@ -2051,11 +4311,12 @@ app.get('/api/admin/reports', requireAuth, requireAdmin, (req, res) => {
     `SELECT r.*,
        ru.name AS reporter_name, ru.username AS reporter_username,
        tu.name AS reported_name, tu.username AS reported_username,
-       tu.email AS reported_email, tu.verified AS reported_verified,
+       tu.email AS reported_email, tu.verified AS reported_verified, tu.badge AS reported_badge, tu.title AS reported_title, tu.effect_frame AS reported_effect_frame, tu.effect_name AS reported_effect_name, tu.effect_bg AS reported_effect_bg, tu.effect_badge_anim AS reported_effect_badge_anim, tu.granted_effects AS reported_granted_effects,
        tu.suspended AS reported_suspended,
-       po.caption AS post_caption, po.type AS post_type
+       po.caption AS post_caption, po.type AS post_type, re.caption AS reel_caption
      FROM reports r
      LEFT JOIN posts po ON po.id = r.post_id
+     LEFT JOIN reels re ON re.id = r.reel_id
      JOIN users ru ON ru.id = r.reporter_id
      JOIN users tu ON tu.id = r.reported_id
      ${status ? 'WHERE r.status = ?' : ''}
@@ -2067,10 +4328,11 @@ app.get('/api/admin/reports', requireAuth, requireAdmin, (req, res) => {
       id: r.id, reason: r.reason, status: r.status, createdAt: r.created_at,
       resolvedAt: r.resolved_at,
       post: r.post_id ? { id: r.post_id, type: r.post_type, caption: r.post_caption || '' } : null,
+      reel: r.reel_id ? { id: r.reel_id, caption: r.reel_caption || '' } : null,
       reporter: { id: r.reporter_id, name: r.reporter_name, username: r.reporter_username },
       reported: {
         id: r.reported_id, name: r.reported_name, username: r.reported_username,
-        email: r.reported_email, verified: !!r.reported_verified, suspended: !!r.reported_suspended,
+        email: r.reported_email, verified: verifiedOf(r), badge: badgeOf(r), title: titleOf(r), effects: effectsOf(r), grantedEffects: grantedEffectsOf(r), suspended: !!r.reported_suspended,
       },
     })),
   });
@@ -2090,7 +4352,7 @@ app.patch('/api/admin/reports/:id', requireAuth, requireAdmin, (req, res) => {
 app.get('/api/admin/feedback', requireAuth, requireAdmin, (req, res) => {
   const status = ['new', 'read', 'resolved'].includes(req.query.status) ? req.query.status : null;
   const rows = db.prepare(
-    `SELECT f.*, u.name, u.username, u.email, u.verified
+    `SELECT f.*, u.name, u.username, u.email, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.granted_effects
      FROM feedback f JOIN users u ON u.id = f.user_id
      ${status ? 'WHERE f.status = ?' : ''}
      ORDER BY (f.status = 'new') DESC, f.id DESC LIMIT 100`
@@ -2100,7 +4362,7 @@ app.get('/api/admin/feedback', requireAuth, requireAdmin, (req, res) => {
     feedback: rows.map((f) => ({
       id: f.id, category: f.category, message: f.message, status: f.status,
       adminReply: f.admin_reply, createdAt: f.created_at, updatedAt: f.updated_at,
-      user: { id: f.user_id, name: f.name, username: f.username, email: f.email, verified: !!f.verified },
+      user: { id: f.user_id, name: f.name, username: f.username, email: f.email, verified: verifiedOf(f), badge: badgeOf(f), title: titleOf(f), effects: effectsOf(f), grantedEffects: grantedEffectsOf(f) },
     })),
   });
 });
@@ -2244,7 +4506,7 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.ht
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, next) => {
   if (err && err.type === 'entity.too.large') {
-    return res.status(413).json({ ok: false, error: 'File bahut badi hai. Status video 10 MB, post video 20 MB se chhota rakho.' });
+    return res.status(413).json({ ok: false, error: 'File bahut badi hai. Photo 5 MB, status video 10 MB, post video 20 MB se chhota rakho.' });
   }
   console.error(err);
   res.status(500).json({ ok: false, error: 'Server me kuch gadbad ho gayi. Dobara try karo.' });
@@ -2283,9 +4545,12 @@ io.on('connection', (socket) => {
     const body = validateBody(payload && payload.body);
     const reply = (obj) => { if (typeof ack === 'function') ack(obj); };
     if (!body) return reply({ ok: false, error: 'Message khaali ya bahut lamba hai.' });
+    if (wordFilterHit(body)) return reply({ ok: false, code: 'word_filter', error: 'Isme ek band shabd hai. Shabd badal kar dobara likho.' });
     const check = canSend(chatId, user.id);
     if (!check.ok) return reply({ ok: false, error: check.error });
-    const m = insertMessage(chatId, user.id, body);
+    const replyCheck = validateReplyTo(chatId, payload && payload.replyToId);
+    if (!replyCheck.ok) return reply({ ok: false, error: replyCheck.error });
+    const m = insertMessage(chatId, user.id, body, { replyToId: replyCheck.id });
     broadcastMessage(m);
     reply({ ok: true, message: messageView(m, user.id) });
   });
