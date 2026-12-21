@@ -3152,7 +3152,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222m/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222n/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');
@@ -3394,5 +3394,178 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
       { method: 'POST', body: { refresh: true } })).status, 403);
   } finally {
     delete globalThis.__opentalkTrendFetch;
+  }
+});
+
+test('Continue with Google: setup message, OAuth mock login, state CSRF, unverified rok', async () => {
+  const http = await import('node:http');
+  const googleEnvKeys = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
+    'GOOGLE_TOKEN_URL', 'GOOGLE_USERINFO_URL', 'GOOGLE_REDIRECT_URI'];
+  for (const k of googleEnvKeys) delete process.env[k];
+
+  // Env na ho: button ke liye saaf setup haalat, route bhi setup error de
+  const statusOff = await client().call('/api/site-status');
+  assert.equal(statusOff.data.googleLoginConfigured, false, 'setup baaki haalat');
+  const offResp = await fetch(`${base}/auth/google`, { redirect: 'manual' });
+  assert.equal(offResp.status, 302);
+  assert.match(offResp.headers.get('location') || '', /google_error=setup/);
+
+  // Google ka mock: token + userinfo (asal Google par nirbhar nahi)
+  const idToken = [
+    Buffer.from(JSON.stringify({ alg: 'none' })).toString('base64url'),
+    Buffer.from(JSON.stringify({
+      aud: 'test-google-client',
+      iss: 'https://accounts.google.com',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      email: 'googleuser@example.com',
+    })).toString('base64url'),
+    'sig',
+  ].join('.');
+  const mock = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/token') {
+        const form = new URLSearchParams(body);
+        assert.equal(form.get('client_secret'), 'test-google-secret');
+        assert.equal(form.get('grant_type'), 'authorization_code');
+        assert.ok((form.get('code_verifier') || '').length >= 20, 'PKCE verifier gaya');
+        const code = form.get('code');
+        res.end(JSON.stringify({
+          access_token: code === 'unverified-code' ? 'unverified-token' : 'good-token',
+          id_token: idToken,
+          token_type: 'Bearer',
+        }));
+      } else if (req.url === '/userinfo') {
+        const auth = req.headers.authorization || '';
+        if (auth === 'Bearer unverified-token') {
+          res.end(JSON.stringify({
+            sub: 'g2', email: 'unverified@example.com',
+            email_verified: false, name: 'Unverified User',
+          }));
+        } else {
+          assert.equal(auth, 'Bearer good-token');
+          res.end(JSON.stringify({
+            sub: 'g1', email: 'googleuser@example.com',
+            email_verified: true, name: 'Google User',
+          }));
+        }
+      } else {
+        res.statusCode = 404;
+        res.end('{}');
+      }
+    });
+  });
+  await new Promise((resolve) => mock.listen(0, '127.0.0.1', resolve));
+  const mockBase = `http://127.0.0.1:${mock.address().port}`;
+  process.env.GOOGLE_CLIENT_ID = 'test-google-client';
+  process.env.GOOGLE_CLIENT_SECRET = 'test-google-secret';
+  process.env.GOOGLE_TOKEN_URL = `${mockBase}/token`;
+  process.env.GOOGLE_USERINFO_URL = `${mockBase}/userinfo`;
+  process.env.GOOGLE_REDIRECT_URI = `${base}/auth/google/callback`;
+  try {
+    const statusOn = await client().call('/api/site-status');
+    assert.equal(statusOn.data.googleLoginConfigured, true, 'setup ke baad chalu');
+
+    async function startFlow() {
+      const resp = await fetch(`${base}/auth/google`, { redirect: 'manual' });
+      assert.equal(resp.status, 302);
+      const loc = new URL(resp.headers.get('location'));
+      assert.equal(loc.origin + loc.pathname,
+        'https://accounts.google.com/o/oauth2/v2/auth', 'official Google page');
+      assert.equal(loc.searchParams.get('client_id'), 'test-google-client');
+      assert.equal(loc.searchParams.get('redirect_uri'), `${base}/auth/google/callback`);
+      assert.match(loc.searchParams.get('scope') || '', /email/);
+      assert.equal(loc.searchParams.get('code_challenge_method'), 'S256', 'PKCE');
+      const state = loc.searchParams.get('state');
+      assert.ok(state && state.length >= 32, 'CSRF state');
+      const cookies = resp.headers.getSetCookie
+        ? resp.headers.getSetCookie() : [resp.headers.get('set-cookie')];
+      const stateCookie = cookies.map((c) => String(c).split(';')[0])
+        .find((c) => c.startsWith('ot_google_state='));
+      assert.ok(stateCookie, 'state cookie HttpOnly set');
+      assert.match(cookies.join(' '), /HttpOnly/);
+      return { state, stateCookie };
+    }
+
+    // Galat state: CSRF rok, session nahi
+    const flow1 = await startFlow();
+    const wrongState = await fetch(
+      `${base}/auth/google/callback?code=good-code&state=galatstate`,
+      { redirect: 'manual', headers: { Cookie: flow1.stateCookie } });
+    assert.match(wrongState.headers.get('location') || '', /google_error=state/);
+
+    // Sahi flow: session bane, profile banane ko aaye (username baaki)
+    const callback = await fetch(
+      `${base}/auth/google/callback?code=good-code&state=${flow1.state}`,
+      { redirect: 'manual', headers: { Cookie: flow1.stateCookie } });
+    assert.equal(callback.status, 302);
+    assert.equal(callback.headers.get('location'), '/');
+    const cbCookies = callback.headers.getSetCookie
+      ? callback.headers.getSetCookie() : [callback.headers.get('set-cookie')];
+    const sessionCookie = cbCookies.map((c) => String(c).split(';')[0])
+      .find((c) => c.startsWith('ot_session='));
+    assert.ok(sessionCookie, 'OpenTalk session cookie');
+    const meResp = await fetch(`${base}/api/me`, { headers: { Cookie: sessionCookie } });
+    const me = await meResp.json();
+    assert.equal(me.user.email, 'googleuser@example.com');
+    assert.equal(me.user.name, 'Google User', 'Google naam pehle se bhara');
+    assert.equal(me.user.profileComplete, false, 'profile (@username) banane ko aaye');
+    const profileResp = await fetch(`${base}/api/me`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+      body: JSON.stringify({ name: 'Google User', username: 'google_user' }),
+    });
+    assert.equal(profileResp.status, 200, 'profile ban gaya');
+
+    // Wahi state dobara: ek hi baar chalega
+    const reuse = await fetch(
+      `${base}/auth/google/callback?code=good-code&state=${flow1.state}`,
+      { redirect: 'manual', headers: { Cookie: flow1.stateCookie } });
+    assert.match(reuse.headers.get('location') || '', /google_error=state/,
+      'state dobara nahi chalega');
+
+    // Email verified na ho: login rok
+    const flow2 = await startFlow();
+    const unverified = await fetch(
+      `${base}/auth/google/callback?code=unverified-code&state=${flow2.state}`,
+      { redirect: 'manual', headers: { Cookie: flow2.stateCookie } });
+    assert.match(unverified.headers.get('location') || '', /google_error=unverified/);
+    const unCookies = unverified.headers.getSetCookie
+      ? unverified.headers.getSetCookie() : [unverified.headers.get('set-cookie')];
+    assert.ok(!unCookies.join(' ').includes('ot_session='),
+      'unverified par session nahi');
+
+    // Admin settings me Google haalat + redirect URI, secret kabhi nahi
+    const admin = client();
+    await admin.call('/api/auth/request-otp',
+      { method: 'POST', body: { email: 'admin@example.com' } });
+    const { code: adminCode } = await (await fetch(
+      `${base}/api/test/last-code?email=admin%40example.com`)).json();
+    await admin.call('/api/auth/verify-otp',
+      { method: 'POST', body: { email: 'admin@example.com', code: adminCode } });
+    const settings = await admin.call('/api/admin/settings');
+    assert.equal(settings.data.settings.googleLogin.configured, true);
+    assert.equal(settings.data.settings.googleLogin.redirectUri,
+      `${base}/auth/google/callback`);
+    assert.ok(!JSON.stringify(settings.data).includes('test-google-secret'),
+      'secret response me kabhi nahi');
+
+    // UI: login page + guest sheet button, setup message, admin kadam
+    const html = await (await fetch(`${base}/`)).text();
+    assert.ok(html.includes('btn-google-login'), 'login page Google button');
+    assert.ok(html.includes('Continue with Google'), 'button ka naam');
+    const appJs = await (await fetch(`${base}/app.js`)).text();
+    assert.ok(appJs.includes('Google login setup baaki hai'), 'setup baaki message');
+    assert.ok(appJs.includes('googleButton(googleError)'), 'guest sheet Google button');
+    const adminHtml = await (await fetch(`${base}/admin`)).text();
+    assert.ok(adminHtml.includes(
+      'https://opentalk-production.up.railway.app/auth/google/callback'),
+    'admin me redirect URI');
+    assert.ok(adminHtml.includes('GOOGLE_CLIENT_SECRET'), 'admin me setup kadam');
+  } finally {
+    for (const k of googleEnvKeys) delete process.env[k];
+    await new Promise((resolve) => mock.close(resolve));
   }
 });
