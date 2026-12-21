@@ -13,6 +13,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { Server } = require('socket.io');
+const QRCode = require('qrcode');
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const IS_PROD = NODE_ENV === 'production';
@@ -49,6 +50,8 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT,
   username TEXT UNIQUE,
   about TEXT DEFAULT '',
+  avatar TEXT,
+  avatar_updated_at INTEGER,
   show_last_seen INTEGER NOT NULL DEFAULT 1,
   read_receipts INTEGER NOT NULL DEFAULT 1,
   last_seen_at INTEGER,
@@ -88,6 +91,11 @@ CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   sender_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  type TEXT NOT NULL DEFAULT 'text',
+  call_kind TEXT,
+  call_status TEXT,
+  call_duration INTEGER NOT NULL DEFAULT 0,
+  actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   body TEXT NOT NULL,
   delivered_at INTEGER,
   created_at INTEGER NOT NULL
@@ -138,6 +146,15 @@ CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_id, id);
   const otpCols = db.prepare('PRAGMA table_info(otp_codes)').all().map((c) => c.name);
   if (!otpCols.includes('prev_salt')) db.exec('ALTER TABLE otp_codes ADD COLUMN prev_salt TEXT');
   if (!otpCols.includes('prev_hash')) db.exec('ALTER TABLE otp_codes ADD COLUMN prev_hash TEXT');
+  const userCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userCols.includes('avatar')) db.exec('ALTER TABLE users ADD COLUMN avatar TEXT');
+  if (!userCols.includes('avatar_updated_at')) db.exec('ALTER TABLE users ADD COLUMN avatar_updated_at INTEGER');
+  const msgCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+  if (!msgCols.includes('type')) db.exec("ALTER TABLE messages ADD COLUMN type TEXT NOT NULL DEFAULT 'text'");
+  if (!msgCols.includes('call_kind')) db.exec('ALTER TABLE messages ADD COLUMN call_kind TEXT');
+  if (!msgCols.includes('call_status')) db.exec('ALTER TABLE messages ADD COLUMN call_status TEXT');
+  if (!msgCols.includes('call_duration')) db.exec('ALTER TABLE messages ADD COLUMN call_duration INTEGER NOT NULL DEFAULT 0');
+  if (!msgCols.includes('actor_id')) db.exec('ALTER TABLE messages ADD COLUMN actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
 }
 
 // ---------------------------------------------------------------- helpers
@@ -170,10 +187,15 @@ function cleanEmail(v) {
   const e = String(v || '').trim().toLowerCase();
   return EMAIL_RE.test(e) && e.length <= 254 ? e : null;
 }
+function avatarUrl(u) {
+  if (!u || !u.avatar || !u.username) return null;
+  return `/api/users/${encodeURIComponent(u.username)}/avatar?v=${u.avatar_updated_at || 1}`;
+}
 function publicUser(u) {
   if (!u) return null;
   return {
     id: u.id, name: u.name, username: u.username, about: u.about || '',
+    avatar: avatarUrl(u),
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
     lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
   };
@@ -317,7 +339,12 @@ app.use(helmet({
     },
   },
 }));
-app.use(express.json({ limit: '64kb' }));
+const jsonSmall = express.json({ limit: '64kb' });
+const jsonAvatar = express.json({ limit: '450kb' });
+app.use((req, res, next) => {
+  if (req.method === 'POST' && req.path === '/api/me/avatar') return jsonAvatar(req, res, next);
+  return jsonSmall(req, res, next);
+});
 
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 256 * 1024 });
@@ -326,6 +353,7 @@ const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 256 
 const presence = new Map();
 // active calls: userId -> { peerId, callId, callerId, kind, state, startedAt, answeredAt }
 const activeCalls = new Map();
+const callGraceTimers = new Map();
 function emitToUser(userId, event, payload) {
   const set = presence.get(userId);
   if (!set) return;
@@ -629,17 +657,82 @@ app.delete('/api/me', requireAuth, (req, res) => {
   res.json({ ok: true, message: 'Tumhara account aur data delete ho gaya.' });
 });
 
+
+// Profile photo: client square resize karke chhoti JPEG bhejta hai.
+// DB me data URL rehta hai; API payload me sirf chhota avatar URL jata hai.
+const AVATAR_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/;
+app.post('/api/me/avatar', requireAuth, requireProfile, (req, res) => {
+  const avatar = req.body ? req.body.avatar : undefined;
+  if (avatar === null || avatar === '') {
+    db.prepare('UPDATE users SET avatar = NULL, avatar_updated_at = ? WHERE id = ?').run(now(), req.user.id);
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    return res.json({ ok: true, user: meUser(user), message: 'Profile photo hat gayi.' });
+  }
+  if (typeof avatar !== 'string') {
+    return res.status(400).json({ ok: false, error: 'Sahi photo bhejo.' });
+  }
+  const match = AVATAR_RE.exec(avatar.trim());
+  if (!match) {
+    return res.status(400).json({ ok: false, error: 'Photo JPEG, PNG ya WebP honi chahiye.' });
+  }
+  let bytes;
+  try { bytes = Buffer.from(match[2], 'base64'); } catch { bytes = null; }
+  if (!bytes || bytes.length < 50 || bytes.length > 300 * 1024) {
+    return res.status(400).json({ ok: false, error: 'Photo bahut badi hai. Chhoti photo chuno.' });
+  }
+  const signatures = {
+    jpeg: bytes[0] === 0xff && bytes[1] === 0xd8,
+    png: bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    webp: bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP',
+  };
+  if (!signatures[match[1]]) {
+    return res.status(400).json({ ok: false, error: 'Ye asal photo nahi lag rahi. Dusri photo chuno.' });
+  }
+  db.prepare('UPDATE users SET avatar = ?, avatar_updated_at = ? WHERE id = ?')
+    .run(`data:image/${match[1]};base64,${match[2]}`, now(), req.user.id);
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ ok: true, user: meUser(user), message: 'Profile photo lag gayi.' });
+});
+
+app.get('/api/users/:username/avatar', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target || !target.avatar) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
+  const match = AVATAR_RE.exec(target.avatar);
+  if (!match) return res.status(404).json({ ok: false, error: 'Photo nahi mili.' });
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.type(`image/${match[1]}`).send(Buffer.from(match[2], 'base64'));
+});
+
+// Profile QR server par banta hai, kisi bahari QR service ko username nahi jata.
+app.get('/api/users/:username/qr.png', requireAuth, requireProfile, async (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target) return res.status(404).json({ ok: false, error: 'User nahi mila.' });
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = req.get('host');
+  const profileUrl = `${proto}://${host}/?u=${encodeURIComponent(target.username)}`;
+  try {
+    const png = await QRCode.toBuffer(profileUrl, {
+      type: 'png', width: 640, margin: 2, errorCorrectionLevel: 'M',
+      color: { dark: '#0b2f4d', light: '#ffffff' },
+    });
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.type('image/png').send(png);
+  } catch {
+    res.status(500).json({ ok: false, error: 'QR code nahi ban paya. Dobara try karo.' });
+  }
+});
+
 // ---------------------------------------------------------------- users
 app.get('/api/users/search', requireAuth, requireProfile, (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
   if (q.length < 1) return res.json({ ok: true, users: [] });
   const rows = db.prepare(
     `SELECT u.* FROM users u
-     WHERE u.username LIKE ? AND u.id != ?
+     WHERE u.username LIKE ? ESCAPE '\\' AND u.id != ?
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
          (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
      ORDER BY u.username LIMIT 20`
-  ).all(`${q.replace(/[%_]/g, '')}%`, req.user.id, req.user.id, req.user.id);
+  ).all(`${q.replace(/[\\%_]/g, '\\$&')}%`, req.user.id, req.user.id, req.user.id);
   res.json({
     ok: true,
     users: rows.map(u => ({ ...publicUser(u), online: presence.has(u.id) && presence.get(u.id).size > 0 })),
@@ -676,12 +769,32 @@ app.post('/api/users/:username/report', requireAuth, requireProfile, (req, res) 
 });
 
 // ---------------------------------------------------------------- chats
+function fmtCallDuration(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${r}` : `${m}:${r}`;
+}
+function callMessageBody(m, userId) {
+  const video = m.call_kind === 'video';
+  const label = video ? 'Video call' : 'Voice call';
+  const icon = video ? '🎥' : '📞';
+  const isCaller = m.sender_id === userId;
+  if (m.call_status === 'ended' || m.call_status === 'answered') {
+    return `${icon} ${label} • ${fmtCallDuration(m.call_duration)}`;
+  }
+  if (m.call_status === 'rejected') {
+    return isCaller ? `${icon} ${label} reject hui` : `${icon} ${label} reject ki`;
+  }
+  return isCaller ? `${icon} ${label} • Jawab nahi mila` : `${icon} Missed ${video ? 'video' : 'voice'} call`;
+}
 function chatSummary(chat, userId) {
   const last = db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1').get(chat.id);
   const member = db.prepare('SELECT last_read_message_id FROM chat_members WHERE chat_id=? AND user_id=?')
     .get(chat.id, userId);
   const unread = db.prepare(
-    'SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ? AND (sender_id IS NULL OR sender_id != ?)'
+    'SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ? AND (COALESCE(actor_id, sender_id) IS NULL OR COALESCE(actor_id, sender_id) != ?)'
   ).get(chat.id, member ? member.last_read_message_id : 0, userId).c;
   let title = chat.name;
   let other = null;
@@ -699,7 +812,7 @@ function chatSummary(chat, userId) {
   const memberCount = db.prepare('SELECT COUNT(*) AS c FROM chat_members WHERE chat_id=?').get(chat.id).c;
   return {
     id: chat.id, type: chat.type, title, other, memberCount,
-    lastMessage: last ? { id: last.id, body: last.body, senderId: last.sender_id, createdAt: last.created_at } : null,
+    lastMessage: last ? { id: last.id, body: last.type === 'call' ? callMessageBody(last, userId) : last.body, senderId: last.sender_id, type: last.type || 'text', createdAt: last.created_at } : null,
     unread, createdAt: chat.created_at,
   };
 }
@@ -775,13 +888,19 @@ function messageView(m, userId) {
     else if (m.delivered_at) status = 'delivered';
   }
   const sender = m.sender_id
-    ? db.prepare('SELECT name, username FROM users WHERE id = ?').get(m.sender_id)
+    ? db.prepare('SELECT name, username, avatar, avatar_updated_at FROM users WHERE id = ?').get(m.sender_id)
     : null;
   return {
-    id: m.id, chatId: m.chat_id, senderId: m.sender_id,
+    id: m.id, chatId: m.chat_id, senderId: m.sender_id, actorId: m.actor_id || m.sender_id,
     senderName: sender ? sender.name : 'Deleted user',
     senderUsername: sender ? sender.username : null,
-    body: m.body, createdAt: m.created_at, status,
+    senderAvatar: sender ? avatarUrl(sender) : null,
+    type: m.type || 'text',
+    callKind: m.call_kind || null,
+    callStatus: m.call_status || null,
+    callDuration: m.call_duration || 0,
+    body: m.type === 'call' ? callMessageBody(m, userId) : m.body,
+    createdAt: m.created_at, status,
   };
 }
 
@@ -821,13 +940,55 @@ function insertMessage(chatId, senderId, body) {
     uid => uid !== senderId && presence.has(uid) && presence.get(uid).size > 0
   );
   const info = db.prepare(
-    'INSERT INTO messages (chat_id, sender_id, body, delivered_at, created_at) VALUES (?, ?, ?, ?, ?)'
-  ).run(chatId, senderId, body, othersOnline ? t : null, t);
+    'INSERT INTO messages (chat_id, sender_id, actor_id, body, delivered_at, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(chatId, senderId, senderId, body, othersOnline ? t : null, t);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
 }
 function broadcastMessage(m) {
   for (const uid of chatMembers(m.chat_id)) {
     emitToUser(uid, 'message:new', { message: messageView(m, uid) });
+  }
+}
+function findOrCreateDm(a, b) {
+  const existing = db.prepare(
+    `SELECT c.* FROM chats c
+     JOIN chat_members x ON x.chat_id = c.id AND x.user_id = ?
+     JOIN chat_members y ON y.chat_id = c.id AND y.user_id = ?
+     WHERE c.type = 'dm' LIMIT 1`
+  ).get(a, b);
+  if (existing) return existing;
+  const t = now();
+  const info = db.prepare("INSERT INTO chats (type, created_by, created_at) VALUES ('dm', ?, ?)").run(a, t);
+  const chatId = Number(info.lastInsertRowid);
+  const ins = db.prepare('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)');
+  ins.run(chatId, a, t);
+  ins.run(chatId, b, t);
+  return db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+}
+function insertCallSystemMessage({ callerId, calleeId, kind, status, durationSeconds, actorId }) {
+  try {
+    const chat = findOrCreateDm(callerId, calleeId);
+    const t = now();
+    const delivered = [callerId, calleeId].some(
+      (uid) => uid !== actorId && presence.has(uid) && presence.get(uid).size > 0
+    ) ? t : null;
+    const info = db.prepare(
+      `INSERT INTO messages
+         (chat_id, sender_id, actor_id, type, call_kind, call_status, call_duration, body, delivered_at, created_at)
+       VALUES (?, ?, ?, 'call', ?, ?, ?, '', ?, ?)`
+    ).run(chat.id, callerId, actorId || callerId, kind, status, durationSeconds || 0, delivered, t);
+    const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
+    // body har viewer ke hisaab se banta hai; DB me asal text ke liye caller wala roop rakho
+    db.prepare('UPDATE messages SET body = ? WHERE id = ?').run(callMessageBody(m, callerId), m.id);
+    const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
+    broadcastMessage(fresh);
+    for (const uid of [callerId, calleeId]) {
+      emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
+    }
+    return fresh;
+  } catch (e) {
+    console.error('call system message fail', e);
+    return null;
   }
 }
 function validateBody(body) {
@@ -884,7 +1045,7 @@ app.post('/api/status', requireAuth, requireProfile, (req, res) => {
 app.get('/api/status', requireAuth, requireProfile, (req, res) => {
   const t = now();
   const rows = db.prepare(
-    `SELECT s.*, u.name, u.username FROM statuses s JOIN users u ON u.id = s.user_id
+    `SELECT s.*, u.name, u.username, u.avatar, u.avatar_updated_at FROM statuses s JOIN users u ON u.id = s.user_id
      WHERE s.expires_at > ? AND (s.user_id = ? OR s.user_id IN (
        SELECT DISTINCT cm2.user_id FROM chat_members cm1
        JOIN chat_members cm2 ON cm2.chat_id = cm1.chat_id
@@ -894,7 +1055,7 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
   res.json({
     ok: true,
     statuses: rows.map(s => ({
-      id: s.id, userId: s.user_id, name: s.name, username: s.username,
+      id: s.id, userId: s.user_id, name: s.name, username: s.username, avatar: avatarUrl(s),
       body: s.body, createdAt: s.created_at, mine: s.user_id === req.user.id,
     })),
   });
@@ -970,6 +1131,19 @@ io.on('connection', (socket) => {
   presence.get(user.id).add(socket.id);
   db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now(), user.id);
   emitPresence(user.id);
+  // Reconnect/login par pending ringing call dobara bhejo (45s window ke andar).
+  {
+    const pending = activeCalls.get(user.id);
+    if (pending && pending.state === 'ringing' && pending.callerId !== user.id &&
+        pending.offerSdp && now() - pending.startedAt < 45000) {
+      clearTimeout(callGraceTimers.get(pending.callId));
+      callGraceTimers.delete(pending.callId);
+      socket.emit('call:invite', {
+        callId: pending.callId, kind: pending.kind, sdp: pending.offerSdp, redelivered: true,
+        from: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(pending.callerId)),
+      });
+    }
+  }
 
   socket.on('message:send', (payload, ack) => {
     const chatId = Number(payload && payload.chatId);
@@ -1039,6 +1213,13 @@ io.on('connection', (socket) => {
     db.prepare(
       'UPDATE calls SET status = ?, ended_at = ?, duration_seconds = ? WHERE id = ?'
     ).run(status, t, duration, call.callId);
+    clearTimeout(callGraceTimers.get(call.callId));
+    callGraceTimers.delete(call.callId);
+    const calleeId = call.callerId === user.id ? call.peerId : user.id;
+    insertCallSystemMessage({
+      callerId: call.callerId, calleeId, kind: call.kind,
+      status, durationSeconds: duration, actorId: user.id,
+    });
     activeCalls.delete(call.callerId);
     activeCalls.delete(call.peerId === call.callerId ? user.id : call.peerId);
     // dono taraf se saaf karo, chahe koi bhi khatam kare
@@ -1075,17 +1256,19 @@ io.on('connection', (socket) => {
     const callId = Number(info.lastInsertRowid);
     if (activeCalls.has(toUserId)) {
       db.prepare("UPDATE calls SET status = 'missed', ended_at = ? WHERE id = ?").run(t, callId);
+      insertCallSystemMessage({ callerId: user.id, calleeId: toUserId, kind, status: 'missed', durationSeconds: 0, actorId: user.id });
       socket.emit('call:busy', { fromUserId: toUserId, callId, reason: 'busy' });
       return ackReply(ack, { ok: false, busy: true, callId, error: 'Dost abhi dusri call par hai.' });
     }
     if (!presence.has(toUserId) || presence.get(toUserId).size === 0) {
       db.prepare("UPDATE calls SET status = 'missed', ended_at = ? WHERE id = ?").run(t, callId);
+      insertCallSystemMessage({ callerId: user.id, calleeId: toUserId, kind, status: 'missed', durationSeconds: 0, actorId: user.id });
       socket.emit('call:unavailable', { fromUserId: toUserId, callId, reason: 'offline' });
       return ackReply(ack, { ok: false, offline: true, callId, error: 'Dost abhi online nahi hai. Baad me try karo.' });
     }
     const call = {
       peerId: toUserId, callId, callerId: user.id, kind,
-      state: 'ringing', startedAt: t, answeredAt: null,
+      state: 'ringing', startedAt: t, answeredAt: null, offerSdp: payload.sdp,
     };
     activeCalls.set(user.id, call);
     activeCalls.set(toUserId, { ...call, peerId: user.id });
@@ -1163,7 +1346,23 @@ io.on('connection', (socket) => {
     // Dusra tab/device abhi bhi online ho to call mat todo.
     if (!presence.has(user.id)) {
       const call = callPeer();
-      if (call) {
+      if (call && call.state === 'ringing' && call.callerId !== user.id) {
+        // Callee ka net/tab gaya: 45s window tak ringing rakho, reconnect par
+        // invite dobara jayega. Window khatam ho to missed system message.
+        const remaining = Math.max(0, 45000 - (now() - call.startedAt));
+        clearTimeout(callGraceTimers.get(call.callId));
+        callGraceTimers.set(call.callId, setTimeout(() => {
+          callGraceTimers.delete(call.callId);
+          const still = activeCalls.get(user.id);
+          if (still && still.callId === call.callId && still.state === 'ringing') {
+            const peerId = still.peerId;
+            const done = finishCall(still, 'missed');
+            emitToUser(peerId, 'call:end', {
+              callId: still.callId, fromUserId: user.id, reason: 'disconnect', ...done,
+            });
+          }
+        }, remaining).unref?.());
+      } else if (call) {
         const peerId = call.peerId;
         const done = finishCall(call);
         emitToUser(peerId, 'call:end', {

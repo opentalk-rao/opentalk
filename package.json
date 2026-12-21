@@ -3,6 +3,7 @@
     "express": "4.21.2",
     "express-rate-limit": "7.5.0",
     "helmet": "8.0.0",
+    "qrcode": "1.5.4",
     "socket.io": "4.8.1"
   },
   "description": "OpenTalk - email login chat website, bina SIM ke, @username pehchan ke saath",
