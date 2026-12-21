@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  code_verifier TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   type TEXT NOT NULL CHECK (type IN ('dm','group')),
@@ -944,6 +950,13 @@ function setSessionCookie(res, token) {
   if (IS_PROD) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
+function createSession(res, userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(sha256(token), userId, now() + SESSION_DAYS * 24 * 3600 * 1000, now());
+  setSessionCookie(res, token);
+  return token;
+}
 function isBlockedEither(a, b) {
   return !!db.prepare(
     'SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)'
@@ -1156,6 +1169,7 @@ app.get('/api/site-status', (req, res) => {
     registrationOpen: settings.registrationOpen,
     fileSharingEnabled: settings.fileSharingEnabled,
     fileMaxMb: settings.fileMaxMb,
+    googleLoginConfigured: googleLoginConfigured(),
   });
 });
 
@@ -1292,6 +1306,195 @@ app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
 });
 
 // ---------------------------------------------------------------- auth
+// ---------------------------------------------------------- Google login
+// "Continue with Google": official OAuth 2.0 flow accounts.google.com par.
+// Password kabhi OpenTalk me nahi aata; Google sirf verified email + naam
+// deta hai. Client ID/secret sirf server env se aate hain, kabhi code,
+// response ya log me nahi jate.
+const GOOGLE_DEFAULT_REDIRECT_URI =
+  'https://opentalk-production.up.railway.app/auth/google/callback';
+function googleConfig() {
+  return {
+    clientId: String(process.env.GOOGLE_CLIENT_ID || '').trim(),
+    clientSecret: String(process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+    authUrl: String(process.env.GOOGLE_AUTH_URL
+      || 'https://accounts.google.com/o/oauth2/v2/auth').trim(),
+    tokenUrl: String(process.env.GOOGLE_TOKEN_URL
+      || 'https://oauth2.googleapis.com/token').trim(),
+    userinfoUrl: String(process.env.GOOGLE_USERINFO_URL
+      || 'https://openidconnect.googleapis.com/v1/userinfo').trim(),
+  };
+}
+function googleLoginConfigured() {
+  const c = googleConfig();
+  return !!(c.clientId && c.clientSecret);
+}
+function googleRedirectUri(req) {
+  const fromEnv = String(process.env.GOOGLE_REDIRECT_URI || '').trim();
+  if (fromEnv) return fromEnv;
+  if (IS_PROD) return GOOGLE_DEFAULT_REDIRECT_URI;
+  if (req) {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+      .split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0].trim();
+    if (host) return `${proto}://${host}/auth/google/callback`;
+  }
+  return GOOGLE_DEFAULT_REDIRECT_URI;
+}
+function googleErrorRedirect(res, code) {
+  return res.redirect(302, `/?google_error=${encodeURIComponent(code)}`);
+}
+function setGoogleStateCookie(res, state) {
+  const parts = [
+    `ot_google_state=${encodeURIComponent(state)}`,
+    'Path=/auth/google', 'HttpOnly', 'SameSite=Lax', 'Max-Age=600',
+  ];
+  if (IS_PROD) parts.push('Secure');
+  res.setHeader('Set-Cookie', parts.join('; '));
+}
+function clearGoogleStateCookie(res) {
+  res.setHeader('Set-Cookie',
+    'ot_google_state=; Path=/auth/google; HttpOnly; SameSite=Lax; Max-Age=0'
+    + (IS_PROD ? '; Secure' : ''));
+}
+
+app.get('/auth/google', authLimiter, (req, res) => {
+  const cfg = googleConfig();
+  if (!cfg.clientId || !cfg.clientSecret) {
+    // Setup baaki hai: button par bhi yahi saaf message dikhta hai.
+    return googleErrorRedirect(res, 'setup');
+  }
+  const t = now();
+  db.prepare('DELETE FROM oauth_states WHERE expires_at <= ?').run(t);
+  const state = crypto.randomBytes(32).toString('hex');
+  // PKCE: verifier sirf server DB me, challenge Google ko jata hai.
+  const verifier = crypto.randomBytes(32).toString('base64url');
+  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+  db.prepare(
+    'INSERT INTO oauth_states (state_hash, code_verifier, expires_at, created_at) VALUES (?, ?, ?, ?)'
+  ).run(sha256(state), verifier, t + 10 * 60 * 1000, t);
+  setGoogleStateCookie(res, state);
+  const url = new URL(cfg.authUrl);
+  url.searchParams.set('client_id', cfg.clientId);
+  url.searchParams.set('redirect_uri', googleRedirectUri(req));
+  url.searchParams.set('response_type', 'code');
+  url.searchParams.set('scope', 'openid email profile');
+  url.searchParams.set('state', state);
+  url.searchParams.set('code_challenge', challenge);
+  url.searchParams.set('code_challenge_method', 'S256');
+  url.searchParams.set('prompt', 'select_account');
+  return res.redirect(302, url.toString());
+});
+
+app.get('/auth/google/callback', authLimiter, async (req, res) => {
+  const cfg = googleConfig();
+  if (!cfg.clientId || !cfg.clientSecret) return googleErrorRedirect(res, 'setup');
+  if (req.query.error) {
+    clearGoogleStateCookie(res);
+    return googleErrorRedirect(res, 'cancelled');
+  }
+  const code = String(req.query.code || '');
+  const state = String(req.query.state || '');
+  const cookieState = parseCookies(req).ot_google_state || '';
+  clearGoogleStateCookie(res);
+  // CSRF: state cookie + query + DB teeno match, ek hi baar chalega.
+  const stateOk = !!state && !!cookieState
+    && state.length === cookieState.length
+    && crypto.timingSafeEqual(Buffer.from(state), Buffer.from(cookieState));
+  const row = stateOk
+    ? db.prepare('SELECT * FROM oauth_states WHERE state_hash = ?').get(sha256(state))
+    : null;
+  if (row) db.prepare('DELETE FROM oauth_states WHERE state_hash = ?').run(sha256(state));
+  if (!code || !row || row.expires_at <= now()) {
+    return googleErrorRedirect(res, 'state');
+  }
+  let profile;
+  try {
+    const tokenResp = await fetch(cfg.tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: cfg.clientId,
+        client_secret: cfg.clientSecret,
+        redirect_uri: googleRedirectUri(req),
+        grant_type: 'authorization_code',
+        code_verifier: row.code_verifier,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const tokens = await tokenResp.json().catch(() => null);
+    if (!tokenResp.ok || !tokens || !tokens.access_token) {
+      return googleErrorRedirect(res, 'failed');
+    }
+    // id_token seedha Google token endpoint se TLS par aaya hai; phir bhi
+    // aud/iss/exp check karo taaki galat app ka token na chale.
+    if (tokens.id_token) {
+      const parts = String(tokens.id_token).split('.');
+      let claims = null;
+      try {
+        claims = JSON.parse(Buffer.from(parts[1] || '', 'base64url').toString('utf8'));
+      } catch { claims = null; }
+      const issOk = claims
+        && ['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss);
+      if (!claims || claims.aud !== cfg.clientId || !issOk
+        || (claims.exp && claims.exp * 1000 <= now())) {
+        return googleErrorRedirect(res, 'failed');
+      }
+    }
+    const infoResp = await fetch(cfg.userinfoUrl, {
+      headers: { Authorization: `Bearer ${tokens.access_token}` },
+      signal: AbortSignal.timeout(10000),
+    });
+    profile = await infoResp.json().catch(() => null);
+    if (!infoResp.ok || !profile) return googleErrorRedirect(res, 'failed');
+  } catch {
+    return googleErrorRedirect(res, 'failed');
+  }
+  const email = cleanEmail(profile.email);
+  const emailVerified = profile.email_verified === true
+    || profile.email_verified === 'true';
+  if (!email || !emailVerified) return googleErrorRedirect(res, 'unverified');
+  if (email.endsWith('@bots.opentalk.invalid')) {
+    return googleErrorRedirect(res, 'failed');
+  }
+  const existingUser = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (existingUser && existingUser.is_bot) return googleErrorRedirect(res, 'failed');
+  const settings = siteSettings();
+  if (settings.maintenanceMode && email !== ADMIN_EMAIL) {
+    return googleErrorRedirect(res, 'maintenance');
+  }
+  if (!settings.registrationOpen && !existingUser && email !== ADMIN_EMAIL) {
+    return googleErrorRedirect(res, 'registration_closed');
+  }
+  if (existingUser && existingUser.suspended && email !== ADMIN_EMAIL) {
+    return googleErrorRedirect(res, 'suspended');
+  }
+  let user = existingUser;
+  if (!user) {
+    const googleName = String(profile.name || '').trim().slice(0, 50) || null;
+    const info = db.prepare('INSERT INTO users (email, name, created_at) VALUES (?, ?, ?)')
+      .run(email, googleName, now());
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid);
+  } else if (!user.name && profile.name) {
+    db.prepare('UPDATE users SET name = ? WHERE id = ?')
+      .run(String(profile.name).trim().slice(0, 50), user.id);
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  }
+  if (email === ADMIN_EMAIL && badgeOf(user) === 'none') {
+    db.prepare(
+      `UPDATE users SET badge = 'owner', verified = 1,
+         title = CASE WHEN title IS NULL OR title = '' THEN 'Founder' ELSE title END
+       WHERE id = ?`
+    ).run(user.id);
+    user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  }
+  createSession(res, user.id);
+  // Profile (@username) na ho to app boot par profile banane ko aayega.
+  return res.redirect(302, '/');
+});
+
 app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
   const email = cleanEmail(req.body && req.body.email);
   if (!email) return res.status(400).json({ ok: false, error: 'Sahi email daalo.' });
@@ -1389,10 +1592,7 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
     ).run(user.id);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   }
-  const token = crypto.randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
-    .run(sha256(token), user.id, t + SESSION_DAYS * 24 * 3600 * 1000, t);
-  setSessionCookie(res, token);
+  createSession(res, user.id);
   res.json({ ok: true, user: meUser(user) });
 });
 
@@ -5311,6 +5511,10 @@ function settingsView() {
     word_filter: s.wordFilter,
     fileSharingEnabled: s.fileSharingEnabled,
     fileMaxMb: s.fileMaxMb,
+    googleLogin: {
+      configured: googleLoginConfigured(),
+      redirectUri: googleRedirectUri(null),
+    },
   };
 }
 app.get('/api/admin/settings', requireAuth, requireAdmin, (req, res) => {
