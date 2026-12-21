@@ -648,10 +648,23 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
     channel_name TEXT NOT NULL DEFAULT '',
     channel_handle TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'manual',
+    channel_id TEXT NOT NULL DEFAULT '',
+    published_at INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_youtube_shorts_order
     ON youtube_shorts(sort_order, id);
+  CREATE TABLE IF NOT EXISTS youtube_auto_channels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    handle TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_fetched_at INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS instagram_embeds (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     shortcode TEXT NOT NULL UNIQUE,
@@ -4140,6 +4153,8 @@ function youtubeShortView(row) {
     channelName: row.channel_name || '',
     channelHandle: row.channel_handle || '',
     sortOrder: row.sort_order,
+    source: row.source || 'manual',
+    publishedAt: row.published_at || 0,
     embedUrl: `https://www.youtube-nocookie.com/embed/${row.video_id}`,
     watchUrl: `https://youtube.com/shorts/${row.video_id}`,
     thumbnailUrl: `https://i.ytimg.com/vi/${row.video_id}/hqdefault.jpg`,
@@ -4167,11 +4182,190 @@ function seedYouTubeShorts() {
   });
   setSetting('youtube_shorts_seeded_v1', '1');
 }
-app.get('/api/youtube-shorts', requireAuth, requireProfile, (req, res) => {
-  res.json({ ok: true, shorts: listYouTubeShorts() });
+
+// ---- YouTube Shorts automatic feed (channel RSS, official embed) ----
+// Mashhoor channel ke public RSS se taaza video khud aati hain; admin ko
+// har video ka link dalna nahi padta. Download/copy kabhi nahi.
+const YT_CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{22}$/;
+const YT_AUTO_TTL_MS = 30 * 60 * 1000;
+function ensureYouTubeColumns() {
+  const cols = db.prepare('PRAGMA table_info(youtube_shorts)').all().map((c) => c.name);
+  if (!cols.includes('source')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
+  if (!cols.includes('channel_id')) db.exec("ALTER TABLE youtube_shorts ADD COLUMN channel_id TEXT NOT NULL DEFAULT ''");
+  if (!cols.includes('published_at')) db.exec('ALTER TABLE youtube_shorts ADD COLUMN published_at INTEGER NOT NULL DEFAULT 0');
+}
+function parseYouTubeChannelId(input) {
+  const raw = String(input || '').trim();
+  if (YT_CHANNEL_ID_RE.test(raw)) return raw;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  const host = url.hostname.replace(/^www\.|^m\./, '');
+  if (host !== 'youtube.com') return null;
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parts[0] === 'channel' && YT_CHANNEL_ID_RE.test(parts[1] || '')) return parts[1];
+  return null;
+}
+function youtubeAutoEnabled() {
+  return getSetting('youtube_auto_enabled') !== '0';
+}
+function youtubeChannelView(row) {
+  return {
+    id: row.id, channelId: row.channel_id, name: row.name || '',
+    handle: row.handle || '', enabled: !!row.enabled,
+    lastFetchedAt: row.last_fetched_at || 0, lastError: row.last_error || '',
+    videoCount: db.prepare(
+      "SELECT COUNT(*) AS c FROM youtube_shorts WHERE source='auto' AND channel_id=?"
+    ).get(row.channel_id).c,
+  };
+}
+function listYouTubeChannels() {
+  return db.prepare('SELECT * FROM youtube_auto_channels ORDER BY id ASC').all()
+    .map(youtubeChannelView);
+}
+function seedYouTubeChannels() {
+  ensureYouTubeColumns();
+  if (getSetting('youtube_auto_channels_seeded_v1') === '1') return;
+  const seed = [
+    ['UCCtY0k5L4auUOsUfFua029g', 'Muse Shorts Creat', '@MuseCreat'],
+    ['UCt4t-jeY85JegMlZ-E5UWtA', 'Aaj Tak', '@aajtak'],
+    ['UCj22tfcQrWG7EMEKS0qLeEg', 'CarryMinati', '@CarryMinati'],
+    ['UCOhHO2ICt0ti9KAh-QHvttQ', 'Technical Guruji', '@TechnicalGuruji'],
+  ];
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO youtube_auto_channels
+       (channel_id, name, handle, enabled, created_at) VALUES (?, ?, ?, 1, ?)`
+  );
+  for (const [cid, name, handle] of seed) insert.run(cid, name, handle, now());
+  setSetting('youtube_auto_channels_seeded_v1', '1');
+}
+function parseYouTubeRss(xml) {
+  const items = [];
+  const blocks = String(xml || '').match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
+  for (const block of blocks.slice(0, 15)) {
+    const videoId = xmlTag(block, 'yt:videoId');
+    if (!YT_VIDEO_ID_RE.test(videoId || '')) continue;
+    const title = xmlTag(block, 'title').slice(0, 160);
+    const published = Date.parse(xmlTag(block, 'published')) || 0;
+    const authorBlock = /<author>([\s\S]*?)<\/author>/i.exec(block);
+    const author = authorBlock ? xmlTag(authorBlock[1], 'name').slice(0, 80) : '';
+    items.push({ videoId, title, published, author });
+  }
+  return items;
+}
+let ytAutoRefreshing = null;
+async function refreshYouTubeAutoFeed(force = false) {
+  ensureYouTubeColumns();
+  if (!youtubeAutoEnabled()) return { skipped: 'disabled', added: 0 };
+  if (ytAutoRefreshing) return ytAutoRefreshing;
+  ytAutoRefreshing = (async () => {
+    let added = 0;
+    const channels = db.prepare(
+      'SELECT * FROM youtube_auto_channels WHERE enabled=1'
+    ).all().filter((ch) => force || now() - (ch.last_fetched_at || 0) > YT_AUTO_TTL_MS);
+    await Promise.all(channels.map(async (ch) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const resp = await trendFetch(
+          `https://www.youtube.com/feeds/videos.xml?channel_id=${ch.channel_id}`,
+          { signal: controller.signal, headers: {
+            'User-Agent': 'OpenTalkBot/1.0 (+https://opentalk-production.up.railway.app)',
+            Accept: 'application/atom+xml, application/xml, text/xml',
+          } }
+        );
+        if (!resp || !resp.ok) throw new Error(`YouTube RSS jawab nahi de raha (${resp ? resp.status : 'network'})`);
+        const text = await resp.text();
+        if (text.length > 1024 * 1024) throw new Error('RSS jawab bahut bada hai');
+        const items = parseYouTubeRss(text);
+        const maxRow = db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM youtube_shorts').get();
+        let order = maxRow.m;
+        const insert = db.prepare(
+          `INSERT OR IGNORE INTO youtube_shorts
+             (video_id, title, channel_name, channel_handle, sort_order, source, channel_id, published_at, created_at)
+           VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, ?)`
+        );
+        for (const item of items) {
+          order += 1;
+          const info = insert.run(item.videoId, item.title,
+            item.author || ch.name, ch.handle, order, ch.channel_id,
+            item.published, now());
+          if (info.changes) added += 1;
+        }
+        db.prepare('UPDATE youtube_auto_channels SET last_fetched_at=?, last_error=? WHERE id=?')
+          .run(now(), '', ch.id);
+      } catch (e) {
+        // Network fail: purani list waise hi chalti rahegi.
+        db.prepare('UPDATE youtube_auto_channels SET last_fetched_at=?, last_error=? WHERE id=?')
+          .run(now(), String(e.message || e).slice(0, 200), ch.id);
+      } finally { clearTimeout(timer); }
+    }));
+    return { added, channels: channels.length };
+  })();
+  try { return await ytAutoRefreshing; } finally { ytAutoRefreshing = null; }
+}
+function shuffledYouTubeShorts() {
+  ensureYouTubeColumns();
+  const rows = db.prepare('SELECT * FROM youtube_shorts LIMIT 300').all();
+  // Har baar alag kram (shuffle); video_id unique hai isliye dohrao nahi.
+  for (let i = rows.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [rows[i], rows[j]] = [rows[j], rows[i]];
+  }
+  return rows.slice(0, 200).map(youtubeShortView);
+}
+
+app.get('/api/youtube-shorts', requireAuth, requireProfile, async (req, res) => {
+  await refreshYouTubeAutoFeed(false).catch(() => {});
+  res.json({ ok: true, shorts: shuffledYouTubeShorts(), autoEnabled: youtubeAutoEnabled() });
 });
 app.get('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
-  res.json({ ok: true, shorts: listYouTubeShorts() });
+  ensureYouTubeColumns();
+  res.json({ ok: true, shorts: listYouTubeShorts(),
+    autoEnabled: youtubeAutoEnabled(), channels: listYouTubeChannels() });
+});
+app.post('/api/admin/youtube-auto', requireAuth, requireAdmin, async (req, res) => {
+  const body = req.body || {};
+  if (body.enabled !== undefined) {
+    setSetting('youtube_auto_enabled', body.enabled ? '1' : '0');
+    auditAdmin(req, 'youtube_auto.toggle', 'youtube_auto', 0, body.enabled ? 'on' : 'off');
+  }
+  let refresh = null;
+  if (body.refresh) {
+    refresh = await refreshYouTubeAutoFeed(true).catch((e) => ({ error: String(e.message || e) }));
+    auditAdmin(req, 'youtube_auto.refresh', 'youtube_auto', 0, JSON.stringify(refresh));
+  }
+  res.json({ ok: true, autoEnabled: youtubeAutoEnabled(),
+    channels: listYouTubeChannels(), shorts: listYouTubeShorts(), refresh,
+    message: body.refresh ? 'Auto feed taaza ho gaya.' : 'Setting save ho gayi.' });
+});
+app.post('/api/admin/youtube-auto/channels', requireAuth, requireAdmin, async (req, res) => {
+  const body = req.body || {};
+  const channelId = parseYouTubeChannelId(body.url || body.channelId);
+  if (!channelId) {
+    return res.status(400).json({ ok: false,
+      error: 'Channel link sahi nahi laga. youtube.com/channel/UC… wala link ya UC se shuru channel ID dalo. (@handle wale link se ID nahi milti.)' });
+  }
+  const exists = db.prepare('SELECT id FROM youtube_auto_channels WHERE channel_id=?').get(channelId);
+  if (exists) return res.status(409).json({ ok: false, error: 'Ye channel pehle se auto list me hai.' });
+  const info = db.prepare(
+    `INSERT INTO youtube_auto_channels (channel_id, name, handle, enabled, created_at)
+     VALUES (?, ?, ?, 1, ?)`
+  ).run(channelId, String(body.name || '').trim().slice(0, 80),
+    String(body.handle || '').trim().slice(0, 40), now());
+  auditAdmin(req, 'youtube_auto.channel_add', 'youtube_channel', Number(info.lastInsertRowid), channelId);
+  const refresh = await refreshYouTubeAutoFeed(true).catch(() => null);
+  res.status(201).json({ ok: true, channels: listYouTubeChannels(),
+    shorts: listYouTubeShorts(), refresh, message: 'Channel jud gaya, uski taaza video khud aayengi.' });
+});
+app.delete('/api/admin/youtube-auto/channels/:id', requireAuth, requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const row = db.prepare('SELECT * FROM youtube_auto_channels WHERE id=?').get(id);
+  if (!row) return res.status(404).json({ ok: false, error: 'Channel nahi mila.' });
+  db.prepare("DELETE FROM youtube_shorts WHERE source='auto' AND channel_id=?").run(row.channel_id);
+  db.prepare('DELETE FROM youtube_auto_channels WHERE id=?').run(id);
+  auditAdmin(req, 'youtube_auto.channel_delete', 'youtube_channel', id, row.channel_id);
+  res.json({ ok: true, channels: listYouTubeChannels(), shorts: listYouTubeShorts(),
+    message: 'Channel aur uski auto video hat gayi.' });
 });
 app.post('/api/admin/youtube-shorts', requireAuth, requireAdmin, (req, res) => {
   const body = req.body || {};
@@ -8983,6 +9177,11 @@ io.on('connection', (socket) => {
 
 seedBots();
 seedYouTubeShorts();
+seedYouTubeChannels();
+if (process.env.NODE_ENV !== 'test') {
+  refreshYouTubeAutoFeed(false).catch(() => {});
+  setInterval(() => refreshYouTubeAutoFeed(false).catch(() => {}), 30 * 60 * 1000).unref?.();
+}
 ensureLifeVerse();
 startBotScheduler();
 if (require.main === module) {
