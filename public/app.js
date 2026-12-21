@@ -20,6 +20,7 @@ const state = {
   fileMaxMb: 25,
   guest: false,
   guestReturn: null,
+  googleLoginConfigured: null,
 };
 
 
@@ -371,6 +372,49 @@ function showView(id) {
   }
 }
 
+// ---------------------------------------------------------------- Google login
+// "Continue with Google": browser Google ke official login page par jata
+// hai, password wahi rehta hai. Setup baaki ho to saaf message, nakli
+// login bilkul nahi.
+const GOOGLE_SETUP_MSG = 'Google login setup baaki hai. Abhi email code se login karo.';
+async function startGoogleLogin(errorEl) {
+  if (state.googleLoginConfigured === null) {
+    try {
+      const data = await api('/api/site-status');
+      state.googleLoginConfigured = !!data.googleLoginConfigured;
+    } catch { state.googleLoginConfigured = false; }
+  }
+  if (!state.googleLoginConfigured) {
+    if (errorEl) errorEl.textContent = GOOGLE_SETUP_MSG;
+    return;
+  }
+  if (state.guestReturn) {
+    try {
+      sessionStorage.setItem('ot-guest-return', JSON.stringify(state.guestReturn));
+    } catch { /* private mode me wapas wahi video nahi milega, login chalega */ }
+  }
+  window.location.href = '/auth/google';
+}
+function googleButton(errorEl) {
+  const btn = el('button', 'btn google-btn block');
+  btn.type = 'button';
+  const g = el('span', 'google-g-letter', 'G');
+  g.setAttribute('aria-hidden', 'true');
+  btn.append(g, document.createTextNode('Continue with Google'));
+  btn.addEventListener('click', () => startGoogleLogin(errorEl));
+  return btn;
+}
+const GOOGLE_ERROR_MESSAGES = {
+  setup: GOOGLE_SETUP_MSG,
+  cancelled: 'Google login beech me ruk gaya. Dobara try karo ya email code se login karo.',
+  state: 'Google login ka link purana ho gaya. Dobara Continue with Google dabao.',
+  unverified: 'Tumhare Google email ki pushti (verify) nahi hui. Email code se login karo.',
+  maintenance: 'App abhi maintenance me hai. Thodi der baad dobara login karo.',
+  registration_closed: 'Abhi naye account band hain. Baad me try karo.',
+  suspended: 'Tumhara account admin ne band (suspend) kar diya hai.',
+  failed: 'Google login nahi ho paya. Dobara try karo ya email code se login karo.',
+};
+
 // ---------------------------------------------------------------- guest mode
 // Bina login sirf public YouTube Shorts / Instagram reel. Like/comment/
 // share/save/chat/post dabane par email OTP sign-up sheet khulti hai,
@@ -456,8 +500,13 @@ function openGuestSignup(action, context) {
     login: 'OpenTalk me login karo',
   };
   openGenericSheet(labels[action] || labels.login, (body, close) => {
-    body.appendChild(el('p', 'muted',
-      'Email par 6-digit code aayega. SIM ya number ki zaroorat nahi. '
+    const googleError = el('p', 'error');
+    googleError.setAttribute('role', 'alert');
+    body.appendChild(googleButton(googleError));
+    body.appendChild(googleError);
+    body.appendChild(el('p', 'muted small',
+      'Apne Gmail account se login karo — password Google par hi rahega. '
+      + 'Ya neeche email par 6-digit code mangao. SIM ya number ki zaroorat nahi. '
       + 'Login ke baad tum wahi video par wapas aa jaoge.'));
     const emailLabel = el('label', '', 'Tumhara email');
     const email = el('input', 'guest-signup-input');
@@ -579,6 +628,7 @@ async function verifyCode() {
     $('btn-verify-code').disabled = false;
   }
 }
+$('btn-google-login').addEventListener('click', () => startGoogleLogin($('login-error')));
 $('btn-send-code').addEventListener('click', sendCode);
 $('login-email').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCode(); });
 $('btn-verify-code').addEventListener('click', verifyCode);
@@ -614,9 +664,19 @@ $('btn-save-profile').addEventListener('click', async () => {
 });
 
 function afterLogin() {
+  if (!state.guestReturn) {
+    try {
+      const saved = sessionStorage.getItem('ot-guest-return');
+      if (saved) state.guestReturn = JSON.parse(saved);
+      sessionStorage.removeItem('ot-guest-return');
+    } catch { /* ignore */ }
+  }
   exitGuestUi();
   hideSplash();
   if (!state.me.profileComplete) {
+    if (state.me.name && !$('profile-name').value) {
+      $('profile-name').value = state.me.name;
+    }
     showView('view-profile');
   } else {
     enterApp();
@@ -5758,6 +5818,7 @@ async function loadSiteStatus() {
     const registrationOpen = data.registrationOpen !== false && data.registration !== false;
     state.fileSharingEnabled = data.fileSharingEnabled !== false;
     state.fileMaxMb = Number(data.fileMaxMb) || 25;
+    state.googleLoginConfigured = !!data.googleLoginConfigured;
     const attachBtn = $('btn-attach-file');
     if (attachBtn) attachBtn.hidden = !state.fileSharingEnabled;
     const banner = $('maintenance-banner');
@@ -6784,6 +6845,10 @@ $('btn-close-lifeverse').addEventListener('click', () => { $('lifeverse-screen')
 hydrateIcons();
 rememberQrUserFromUrl();
 (async () => {
+  const googleError = new URLSearchParams(location.search).get('google_error');
+  if (googleError) {
+    history.replaceState(null, '', location.pathname);
+  }
   try {
     const data = await api('/api/me');
     state.me = data.user;
@@ -6792,12 +6857,16 @@ rememberQrUserFromUrl();
     const suspended = e && /suspend|band/.test(e.message || '');
     const pending = sessionStorage.getItem('ot-pending-user')
       || sessionStorage.getItem('ot-pending-post');
-    if (!suspended && !pending) {
+    if (!suspended && !pending && !googleError) {
       enterGuest();
     } else {
       hideSplash();
       showView('view-login');
       if (suspended) $('login-error').textContent = e.message;
+      else if (googleError) {
+        $('login-error').textContent =
+          GOOGLE_ERROR_MESSAGES[googleError] || GOOGLE_ERROR_MESSAGES.failed;
+      }
     }
   }
 })();

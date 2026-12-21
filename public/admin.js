@@ -674,6 +674,15 @@ async function loadSettings() {
   $('set-file-sharing').checked = settings.fileSharingEnabled !== false;
   $('set-file-max').value = settings.fileMaxMb || 25;
   $('settings-msg').textContent = '';
+  const google = settings.googleLogin || {};
+  const gStatus = $('google-login-status');
+  if (gStatus) {
+    gStatus.textContent = google.configured
+      ? '✅ Google login chalu hai — GOOGLE_CLIENT_ID aur GOOGLE_CLIENT_SECRET lage hue hain.'
+      : '⚠️ Google login setup baaki hai — Railway Variables me GOOGLE_CLIENT_ID aur GOOGLE_CLIENT_SECRET nahi lage hain. Neeche ke kadam follow karo.';
+  }
+  const gUri = $('google-redirect-uri');
+  if (gUri && google.redirectUri) gUri.textContent = google.redirectUri;
 }
 $('btn-save-settings').addEventListener('click', async () => {
   const btn = $('btn-save-settings');

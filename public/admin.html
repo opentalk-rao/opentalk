@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222m">
+<link rel="stylesheet" href="/admin.css?v=20261222n">
 </head>
 <body>
 <header class="topbar">
@@ -421,6 +421,19 @@
       <p class="muted small">In shabdon wali post/comment/status backend rokega ya chhupayega (backend setting ke hisaab se).</p>
       <button id="btn-save-settings" class="btn primary" type="button">Settings save karo</button>
       <p id="settings-msg" class="muted small" role="status"></p>
+
+      <h3>Continue with Google (Google login)</h3>
+      <p id="google-login-status" class="muted small" role="status">Haalat dekhi ja rahi hai…</p>
+      <ol class="muted small google-setup-steps">
+        <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console → APIs &amp; Services → Credentials</a> kholo, apna project chuno (na ho to naya banao).</li>
+        <li>Pehle <strong>OAuth consent screen</strong> bharo: app naam <strong>OpenTalk</strong>, apna support email, aur test users me apna Gmail jodo (jab tak app publish na ho).</li>
+        <li><strong>Create Credentials → OAuth client ID → Web application</strong> chuno.</li>
+        <li><strong>Authorized redirect URIs</strong> me ye ek line jodo:<br><code id="google-redirect-uri">https://opentalk-production.up.railway.app/auth/google/callback</code></li>
+        <li>Create dabane par <strong>Client ID</strong> aur <strong>Client secret</strong> milega.</li>
+        <li>Railway project → opentalk service → <strong>Variables</strong> me do cheezein jodo: <code>GOOGLE_CLIENT_ID</code> aur <code>GOOGLE_CLIENT_SECRET</code>. Phir redeploy hone do.</li>
+        <li>Secret kabhi chat, code ya GitHub me mat dalo — sirf Railway Variables me rakho.</li>
+      </ol>
+      <p class="muted small">Setup ho jate hi login page aur guest Shorts par "Continue with Google" button kaam karne lagega. Tab tak button dabane par "Google login setup baaki hai" dikhega aur email code wala login chalega.</p>
     </section>
 
     <section id="section-reports" class="section" hidden>
@@ -481,6 +494,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222m"></script>
+<script src="/admin.js?v=20261222n"></script>
 </body>
 </html>

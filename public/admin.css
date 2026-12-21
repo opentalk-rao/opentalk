@@ -437,3 +437,7 @@ html[data-theme="dark"] .tag.job-failed { background: #4a1d1a; color: #ff9d94; }
 .yt-admin-info { flex: 1; min-width: 0; }
 .yt-admin-info p { margin: 2px 0; overflow-wrap: anywhere; }
 .yt-admin-actions { display: flex; flex-wrap: wrap; gap: 6px; flex: 0 0 auto; }
+
+.google-setup-steps { padding-left: 20px; line-height: 1.55; }
+.google-setup-steps li { margin: 6px 0; overflow-wrap: anywhere; }
+.google-setup-steps code { overflow-wrap: anywhere; }
