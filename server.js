@@ -117,6 +117,19 @@ CREATE TABLE IF NOT EXISTS reports (
   reason TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  caller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  callee_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('audio','video')),
+  status TEXT NOT NULL DEFAULT 'missed' CHECK (status IN ('missed','answered','rejected','ended')),
+  started_at INTEGER NOT NULL,
+  answered_at INTEGER,
+  ended_at INTEGER,
+  duration_seconds INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_calls_caller ON calls(caller_id, id);
+CREATE INDEX IF NOT EXISTS idx_calls_callee ON calls(callee_id, id);
 `);
 
 // Migration: purane DB me prev_salt/prev_hash column jodo (resend ke baad
@@ -297,6 +310,7 @@ app.use(helmet({
       scriptSrc: ["'self'"],
       styleSrc: ["'self'"],
       imgSrc: ["'self'", 'data:', 'blob:'],
+      mediaSrc: ["'self'", 'blob:'],
       connectSrc: ["'self'", 'ws:', 'wss:'],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"],
@@ -306,10 +320,12 @@ app.use(helmet({
 app.use(express.json({ limit: '64kb' }));
 
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: false } });
+const io = new Server(server, { cors: { origin: false }, maxHttpBufferSize: 256 * 1024 });
 
 // presence: userId -> Set<socketId>
 const presence = new Map();
+// active calls: userId -> { peerId, callId, callerId, kind, state, startedAt, answeredAt }
+const activeCalls = new Map();
 function emitToUser(userId, event, payload) {
   const set = presence.get(userId);
   if (!set) return;
@@ -884,6 +900,37 @@ app.get('/api/status', requireAuth, requireProfile, (req, res) => {
   });
 });
 
+// ---------------------------------------------------------------- calls
+app.get('/api/calls', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT c.*,
+       CASE WHEN c.caller_id = ? THEN c.callee_id ELSE c.caller_id END AS other_id
+     FROM calls c
+     WHERE c.caller_id = ? OR c.callee_id = ?
+     ORDER BY c.id DESC LIMIT 100`
+  ).all(req.user.id, req.user.id, req.user.id);
+  res.json({
+    ok: true,
+    calls: rows.map((c) => {
+      const other = db.prepare('SELECT * FROM users WHERE id = ?').get(c.other_id);
+      return {
+        id: c.id,
+        kind: c.kind,
+        status: c.status,
+        direction: c.caller_id === req.user.id ? 'outgoing' : 'incoming',
+        startedAt: c.started_at,
+        answeredAt: c.answered_at,
+        endedAt: c.ended_at,
+        durationSeconds: c.duration_seconds,
+        other: other ? {
+          ...publicUser(other),
+          online: presence.has(other.id) && presence.get(other.id).size > 0,
+        } : null,
+      };
+    }),
+  });
+});
+
 // ---------------------------------------------------------------- pages
 function servePage(file) {
   return (req, res) => {
@@ -964,11 +1011,165 @@ io.on('connection', (socket) => {
     }
   });
 
+  // ---------------------------------------------------------- calling
+  // WebRTC signaling sirf relay hota hai; awaaz/video seedha dono phone ke
+  // beech jaati hai (STUN). Server koi media nahi dekhta, fake "connected"
+  // kabhi nahi bolta — connected sirf browser ka RTCPeerConnection batata hai.
+  const ackReply = (ack, obj) => { if (typeof ack === 'function') ack(obj); };
+  const validSdp = (sdp, type) => !!(
+    sdp && typeof sdp === 'object' && sdp.type === type &&
+    typeof sdp.sdp === 'string' && sdp.sdp.length > 0 && sdp.sdp.length <= 65536
+  );
+  const validCandidate = (c) => {
+    if (!c || typeof c !== 'object') return false;
+    try {
+      if (JSON.stringify(c).length > 4096) return false;
+    } catch { return false; }
+    return typeof c.candidate === 'string' && c.candidate.length <= 2048;
+  };
+  const callPeer = () => {
+    const call = activeCalls.get(user.id);
+    return call && activeCalls.get(call.peerId) &&
+      activeCalls.get(call.peerId).callId === call.callId ? call : null;
+  };
+  function finishCall(call, finalStatus) {
+    const t = now();
+    const duration = call.answeredAt ? Math.max(0, Math.round((t - call.answeredAt) / 1000)) : 0;
+    const status = finalStatus || (call.answeredAt ? 'ended' : 'missed');
+    db.prepare(
+      'UPDATE calls SET status = ?, ended_at = ?, duration_seconds = ? WHERE id = ?'
+    ).run(status, t, duration, call.callId);
+    activeCalls.delete(call.callerId);
+    activeCalls.delete(call.peerId === call.callerId ? user.id : call.peerId);
+    // dono taraf se saaf karo, chahe koi bhi khatam kare
+    for (const [uid, c] of activeCalls) {
+      if (c.callId === call.callId) activeCalls.delete(uid);
+    }
+    return { status, durationSeconds: duration };
+  }
+
+  socket.on('call:invite', (payload, ack) => {
+    const toUserId = Number(payload && payload.toUserId);
+    const kind = payload && payload.kind;
+    if (!Number.isInteger(toUserId) || (kind !== 'audio' && kind !== 'video') ||
+        !validSdp(payload && payload.sdp, 'offer')) {
+      return ackReply(ack, { ok: false, error: 'Call ki jaankari sahi nahi hai.' });
+    }
+    if (toUserId === user.id) {
+      return ackReply(ack, { ok: false, error: 'Khud ko call nahi kar sakte.' });
+    }
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(toUserId);
+    if (!target || !target.username) {
+      return ackReply(ack, { ok: false, error: 'Ye user nahi mila.' });
+    }
+    if (isBlockedEither(user.id, toUserId)) {
+      return ackReply(ack, { ok: false, error: 'Is user ko call nahi ja sakti.' });
+    }
+    if (activeCalls.has(user.id)) {
+      return ackReply(ack, { ok: false, error: 'Tum pehle se ek call par ho.' });
+    }
+    const t = now();
+    const info = db.prepare(
+      "INSERT INTO calls (caller_id, callee_id, kind, status, started_at) VALUES (?, ?, ?, 'missed', ?)"
+    ).run(user.id, toUserId, kind, t);
+    const callId = Number(info.lastInsertRowid);
+    if (activeCalls.has(toUserId)) {
+      db.prepare("UPDATE calls SET status = 'missed', ended_at = ? WHERE id = ?").run(t, callId);
+      socket.emit('call:busy', { fromUserId: toUserId, callId, reason: 'busy' });
+      return ackReply(ack, { ok: false, busy: true, callId, error: 'Dost abhi dusri call par hai.' });
+    }
+    if (!presence.has(toUserId) || presence.get(toUserId).size === 0) {
+      db.prepare("UPDATE calls SET status = 'missed', ended_at = ? WHERE id = ?").run(t, callId);
+      socket.emit('call:unavailable', { fromUserId: toUserId, callId, reason: 'offline' });
+      return ackReply(ack, { ok: false, offline: true, callId, error: 'Dost abhi online nahi hai. Baad me try karo.' });
+    }
+    const call = {
+      peerId: toUserId, callId, callerId: user.id, kind,
+      state: 'ringing', startedAt: t, answeredAt: null,
+    };
+    activeCalls.set(user.id, call);
+    activeCalls.set(toUserId, { ...call, peerId: user.id });
+    emitToUser(toUserId, 'call:invite', {
+      callId, kind, sdp: payload.sdp,
+      from: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id)),
+    });
+    return ackReply(ack, { ok: true, callId });
+  });
+
+  socket.on('call:answer', (payload, ack) => {
+    const call = callPeer();
+    if (!call || call.callerId === user.id || call.state !== 'ringing' ||
+        Number(payload && payload.toUserId) !== call.peerId ||
+        !validSdp(payload && payload.sdp, 'answer')) {
+      return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+    }
+    const t = now();
+    for (const uid of [user.id, call.peerId]) {
+      const c = activeCalls.get(uid);
+      if (c && c.callId === call.callId) { c.state = 'active'; c.answeredAt = t; }
+    }
+    db.prepare("UPDATE calls SET status = 'answered', answered_at = ? WHERE id = ?").run(t, call.callId);
+    emitToUser(call.peerId, 'call:answer', { callId: call.callId, fromUserId: user.id, sdp: payload.sdp });
+    return ackReply(ack, { ok: true, callId: call.callId });
+  });
+
+  socket.on('call:ice', (payload) => {
+    const call = callPeer();
+    if (!call || Number(payload && payload.toUserId) !== call.peerId ||
+        !validCandidate(payload && payload.candidate)) return;
+    emitToUser(call.peerId, 'call:ice', {
+      callId: call.callId, fromUserId: user.id, candidate: payload.candidate,
+    });
+  });
+
+  socket.on('call:reject', (payload, ack) => {
+    const call = callPeer();
+    if (!call || call.callerId === user.id) {
+      return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+    }
+    const peerId = call.peerId;
+    const done = finishCall(call, 'rejected');
+    emitToUser(peerId, 'call:reject', { callId: call.callId, fromUserId: user.id, ...done });
+    return ackReply(ack, { ok: true, callId: call.callId });
+  });
+
+  socket.on('call:busy', (payload, ack) => {
+    // Client pehle se call par ho to caller ko busy batao.
+    const call = callPeer();
+    if (!call || call.callerId === user.id) {
+      return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+    }
+    const peerId = call.peerId;
+    const done = finishCall(call, 'missed');
+    emitToUser(peerId, 'call:busy', { callId: call.callId, fromUserId: user.id, reason: 'busy', ...done });
+    return ackReply(ack, { ok: true, callId: call.callId });
+  });
+
+  socket.on('call:end', (payload, ack) => {
+    const call = callPeer();
+    if (!call) return ackReply(ack, { ok: false, error: 'Ye call ab nahi hai.' });
+    const peerId = call.peerId;
+    const done = finishCall(call);
+    emitToUser(peerId, 'call:end', { callId: call.callId, fromUserId: user.id, ...done });
+    return ackReply(ack, { ok: true, callId: call.callId, ...done });
+  });
+
   socket.on('disconnect', () => {
     const set = presence.get(user.id);
     if (set) {
       set.delete(socket.id);
       if (set.size === 0) presence.delete(user.id);
+    }
+    // Dusra tab/device abhi bhi online ho to call mat todo.
+    if (!presence.has(user.id)) {
+      const call = callPeer();
+      if (call) {
+        const peerId = call.peerId;
+        const done = finishCall(call);
+        emitToUser(peerId, 'call:end', {
+          callId: call.callId, fromUserId: user.id, reason: 'disconnect', ...done,
+        });
+      }
     }
     db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(now(), user.id);
     emitPresence(user.id);
