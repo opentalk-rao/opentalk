@@ -19,6 +19,8 @@ const IS_PROD = NODE_ENV === 'production';
 const PORT = Number(process.env.PORT || 3000);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'opentalk.db');
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
+const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
+const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || '';
 const OTP_FROM = process.env.OTP_FROM || 'OpenTalk <onboarding@resend.dev>';
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@example.com';
 const SESSION_SECRET = process.env.SESSION_SECRET || 'dev-only-change-me';
@@ -30,6 +32,8 @@ const OTP_MAX_ATTEMPTS = 5;
 // One-time admin setup code ka sirf SHA-256 hash hai, asal code yahan nahi hai.
 // Setup ek baar ho jane ke baad ye code kabhi dobara kaam nahi karega.
 const SETUP_CODE_HASH = '475235de7732b1f08753bf289cfc91082617d8f5b24cb0096460d98da62e6106';
+// Brevo setup ka alag one-time code (sirf hash). Resend setup ho chuka ho tab bhi ye chalega.
+const BREVO_SETUP_CODE_HASH = '1000e50dae3d81aa78252211cffbd53019dc7523262c2f41cd4a604f115ee8bd';
 
 // ---------------------------------------------------------------- DB layer
 // DB layer alag rakha hai taaki baad me Postgres par jaana aasan ho.
@@ -144,6 +148,10 @@ function setSetting(key, value) {
 function getResendKey() {
   return RESEND_API_KEY || getSetting('resend_api_key') || '';
 }
+// Brevo key: pehle server env, phir one-time setup se save hui key.
+function getBrevoKey() {
+  return BREVO_API_KEY || getSetting('brevo_api_key') || '';
+}
 
 function cleanEmail(v) {
   const e = String(v || '').trim().toLowerCase();
@@ -201,10 +209,45 @@ function isMember(chatId, userId) {
 
 // ---------------------------------------------------------------- mailer
 const testMail = new Map(); // sirf MAILER=stub + NODE_ENV=test me bharta hai
+// Brevo transactional API se email bhejo. Bina domain ke bhi sabko jaata hai
+// (sender email Brevo me verified hona chahiye). Key kabhi log nahi hoti.
+async function sendViaBrevo(apiKey, { to, subject, text, html }) {
+  return fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: {
+      'api-key': apiKey,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      'User-Agent': 'OpenTalk/1.0',
+    },
+    body: JSON.stringify({
+      sender: { name: 'OpenTalk', email: BREVO_SENDER_EMAIL || SUPPORT_EMAIL },
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      ...(html ? { htmlContent: html } : {}),
+    }),
+  });
+}
 async function sendOtpEmail(email, code) {
   if (MAILER === 'stub') {
     if (NODE_ENV === 'test') testMail.set(email, code);
     return { ok: true };
+  }
+  const subject = 'OpenTalk login code';
+  const text = `OpenTalk login code: ${code}\n\nYe code 5 minute me expire ho jayega. Kisi ke saath share mat karo.\nAgar tumne ye code nahi manga, to is email ko ignore karo.`;
+  const html = `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">OpenTalk</h2><p>Tumhara login code hai:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>Ye code 5 minute me expire ho jayega. Kisi ke saath share mat karo.</p></div>`;
+  // Brevo key lagi ho to wahi pehle — bina domain sabke email par OTP jayega.
+  const brevoKey = getBrevoKey();
+  if (brevoKey) {
+    let resp;
+    try {
+      resp = await sendViaBrevo(brevoKey, { to: email, subject, text, html });
+    } catch {
+      return { ok: false, status: 502, error: 'Email service se connect nahi ho paya. Thodi der baad try karo.' };
+    }
+    if (resp.ok) return { ok: true };
+    return { ok: false, status: 502, error: 'Code email nahi ja paya. Thodi der baad dobara try karo.' };
   }
   const resendKey = getResendKey();
   if (!resendKey) {
@@ -222,9 +265,9 @@ async function sendOtpEmail(email, code) {
       body: JSON.stringify({
         from: OTP_FROM,
         to: [email],
-        subject: 'OpenTalk login code',
-        text: `OpenTalk login code: ${code}\n\nYe code 5 minute me expire ho jayega. Kisi ke saath share mat karo.\nAgar tumne ye code nahi manga, to is email ko ignore karo.`,
-        html: `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">OpenTalk</h2><p>Tumhara login code hai:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>Ye code 5 minute me expire ho jayega. Kisi ke saath share mat karo.</p></div>`,
+        subject,
+        text,
+        html,
       }),
     });
   } catch {
@@ -322,6 +365,8 @@ app.get('/api/admin/setup-status', (req, res) => {
     ok: true,
     configured: !!getResendKey(),
     setupDone: getSetting('setup_done') === '1',
+    brevoConfigured: !!getBrevoKey(),
+    brevoSetupDone: getSetting('brevo_setup_done') === '1',
   });
 });
 
@@ -381,6 +426,60 @@ app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
   setSetting('setup_done', '1');
   setupFails = 0;
   res.json({ ok: true, message: 'Ho gaya! Email key lag gayi hai. Ab login page par apna email daalkar OTP test karo.' });
+});
+
+// Brevo setup: Resend setup ho chuka ho tab bhi ye alag one-time code se chalega.
+let brevoSetupFails = 0;
+let brevoSetupLockedUntil = 0;
+app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
+  if (getSetting('brevo_setup_done') === '1') {
+    return res.status(410).json({ ok: false, error: 'Brevo setup pehle hi ho chuka hai, ye rasta band hai.' });
+  }
+  const t = now();
+  if (t < brevoSetupLockedUntil) {
+    const waitMin = Math.ceil((brevoSetupLockedUntil - t) / 60000);
+    return res.status(429).json({ ok: false, error: `Galat code ki wajah se setup band hai. ${waitMin} minute baad try karo.` });
+  }
+  const setupCode = String((req.body && req.body.setupCode) || '').trim();
+  const apiKey = String((req.body && req.body.apiKey) || '').trim();
+  const given = Buffer.from(sha256(setupCode), 'hex');
+  const expected = Buffer.from(BREVO_SETUP_CODE_HASH, 'hex');
+  const codeOk = given.length === expected.length && crypto.timingSafeEqual(given, expected);
+  if (!codeOk) {
+    brevoSetupFails += 1;
+    if (brevoSetupFails >= 5) {
+      brevoSetupLockedUntil = t + 15 * 60 * 1000;
+      brevoSetupFails = 0;
+      return res.status(429).json({ ok: false, error: '5 baar galat code daala. Setup 15 minute ke liye band hai.' });
+    }
+    return res.status(401).json({ ok: false, error: 'Setup code galat hai. Dhyaan se dobara daalo.' });
+  }
+  if (!/^xkeysib-[A-Za-z0-9_-]{10,200}$/.test(apiKey)) {
+    return res.status(400).json({ ok: false, error: 'Ye Brevo key jaisi nahi lag rahi. Key "xkeysib-" se shuru hoti hai, poori key copy karke daalo.' });
+  }
+  // Key save karne se pehle asli test email bhejo.
+  if (!(MAILER === 'stub' && NODE_ENV === 'test')) {
+    let resp;
+    try {
+      resp = await sendViaBrevo(apiKey, {
+        to: SUPPORT_EMAIL,
+        subject: 'OpenTalk setup test',
+        text: 'Badhaai ho! OpenTalk website me Brevo key lag gayi hai. Ab sabke email par OTP jayega.',
+      });
+    } catch {
+      return res.status(502).json({ ok: false, error: 'Brevo se connect nahi ho paya. Internet check karke dobara try karo, key save nahi hui hai.' });
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      return res.status(400).json({ ok: false, error: `Brevo ne ye key nahi maani (${resp.status}). Brevo site se sahi API key bana kar daalo, key save nahi hui hai.` });
+    }
+    if (!resp.ok) {
+      return res.status(502).json({ ok: false, error: `Brevo se test email nahi gaya (${resp.status}). Sender email Brevo me verified hai ya nahi check karo, key save nahi hui hai.` });
+    }
+  }
+  setSetting('brevo_api_key', apiKey);
+  setSetting('brevo_setup_done', '1');
+  brevoSetupFails = 0;
+  res.json({ ok: true, message: 'Ho gaya! Brevo key lag gayi hai. Ab sabke email par OTP jayega. Login page par test karo.' });
 });
 
 // ---------------------------------------------------------------- auth
@@ -879,8 +978,8 @@ io.on('connection', (socket) => {
 if (require.main === module) {
   server.listen(PORT, () => {
     console.log(`OpenTalk chal raha hai: http://localhost:${PORT}`);
-    if (!getResendKey() && MAILER !== 'stub') {
-      console.log('Dhyaan do: RESEND_API_KEY set nahi hai, OTP email nahi jayega.');
+    if (!getBrevoKey() && !getResendKey() && MAILER !== 'stub') {
+      console.log('Dhyaan do: email key set nahi hai, OTP email nahi jayega.');
     }
   });
 }
