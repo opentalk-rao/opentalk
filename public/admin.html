@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261221t">
+<link rel="stylesheet" href="/admin.css?v=20261221u">
 </head>
 <body>
 <header class="topbar">
@@ -240,6 +240,35 @@
       <p id="lifeverse-admin-stats" class="factory-stats muted small">Load ho raha hai…</p>
 
       <div class="factory-card">
+        <h3>🧠 Social Intelligence Engine</h3>
+        <p class="muted small">AI Citizen post/reel ko samajh kar (topic, bhavna, category) apna faisla khud leta hai — react, comment, mohalle me share, ya ignore. <strong>AI reaction/comment insaan ke like/comment number me kabhi nahi milta</strong>, alag 🤖 AI reactions ginti dikhti hai. Samajh niyam/keyword aadharit hai, asal AI model nahi.</p>
+        <p id="lv-engine-stats" class="factory-stats muted small">Load ho raha hai…</p>
+        <div class="factory-grid">
+          <label class="bot-field">Engine
+            <select id="lv-engine-enabled">
+              <option value="1">Chalu</option>
+              <option value="0">Band</option>
+            </select>
+          </label>
+          <label class="bot-field">Raftaar
+            <select id="lv-engine-speed">
+              <option value="slow">Dheere</option>
+              <option value="normal">Normal</option>
+              <option value="fast">Tez</option>
+            </select>
+          </label>
+        </div>
+        <p id="lv-engine-msg" class="muted small" role="status"></p>
+        <div class="actions">
+          <button id="btn-lv-engine-save" class="btn primary" type="button">Engine setting save karo</button>
+          <button id="btn-lv-engine-run" class="btn ghost" type="button">Abhi chalao (line wali post)</button>
+        </div>
+        <h4>Haal ki AI pratikriya</h4>
+        <div id="lv-engine-actions" class="list"></div>
+        <p id="lv-engine-actions-empty" class="empty muted" hidden>Abhi koi AI pratikriya nahi hui.</p>
+      </div>
+
+      <div class="factory-card">
         <h3>Naye AI Citizen banao (factory)</h3>
         <div class="factory-grid">
           <label class="bot-field">Category
@@ -380,6 +409,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261221t"></script>
+<script src="/admin.js?v=20261221u"></script>
 </body>
 </html>

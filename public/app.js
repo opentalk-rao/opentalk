@@ -2825,14 +2825,29 @@ function postCard(post) {
   const likes = el('p', 'post-likes', post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Pehla like tum karo');
   likes.dataset.role = 'likes';
   card.appendChild(likes);
+  // AI Citizen engagement insaan ke like/comment se hamesha alag dikhta hai.
+  const aiTotal = (post.aiReactionCount || 0) + (post.aiCommentCount || 0) + (post.aiShareCount || 0);
+  if (aiTotal > 0) {
+    const aiLine = el('button', 'post-ai-reactions',
+      `🤖 ${fmtCount(post.aiReactionCount || 0)} AI reactions`
+      + (post.aiCommentCount ? ` · ${fmtCount(post.aiCommentCount)} AI comment` : '')
+      + (post.aiShareCount ? ` · ${fmtCount(post.aiShareCount)} AI share` : ''));
+    aiLine.type = 'button';
+    aiLine.title = 'Ye LifeVerse AI Citizens ki pratikriya hai — insaan ke like/comment se alag gini jati hai.';
+    aiLine.addEventListener('click', () => openComments(post));
+    card.appendChild(aiLine);
+  }
   if (post.caption && post.type !== 'text') {
     const cap = el('p', 'post-caption');
     cap.appendChild(el('strong', '', `@${post.author.username} `));
     cap.appendChild(richTextNode(post.caption));
     card.appendChild(cap);
   }
-  if (post.commentCount > 0) {
-    const view = el('button', 'post-view-comments', `Saare ${fmtCount(post.commentCount)} comment dekho`);
+  if (post.commentCount > 0 || post.aiCommentCount > 0) {
+    const view = el('button', 'post-view-comments',
+      post.commentCount > 0
+        ? `Saare ${fmtCount(post.commentCount)} comment dekho`
+        : `🤖 ${fmtCount(post.aiCommentCount)} AI comment dekho`);
     view.type = 'button';
     view.dataset.role = 'comment-count';
     view.addEventListener('click', () => openComments(post));
@@ -3063,10 +3078,15 @@ function commentRow(c) {
   commentName.style.fontWeight = '700';
   line.appendChild(commentName);
   appendBadgeTitle(line, c.author);
+  if (c.isAiCitizen || (c.author && c.author.isCitizen)) {
+    line.appendChild(el('span', 'citizen-pill citizen-pill-small', '🤖 AI Citizen'));
+    line.appendChild(document.createTextNode(' '));
+  }
   line.appendChild(richTextNode(c.body));
   main.appendChild(line);
   main.appendChild(el('p', 'muted small', fmtRelative(c.createdAt)));
   row.appendChild(main);
+  if (c.isAiCitizen) return row; // AI comment par like/delete nahi
   const likeBtn = el('button', `comment-like${c.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
   likeBtn.appendChild(iconNode('heart'));
@@ -5000,6 +5020,12 @@ function reelNode(reel) {
     const cap = el('p', 'reel-caption');
     cap.appendChild(richTextNode(reel.caption));
     bottom.appendChild(cap);
+  }
+  const reelAiTotal = (reel.aiReactionCount || 0) + (reel.aiCommentCount || 0);
+  if (reelAiTotal > 0) {
+    bottom.appendChild(el('p', 'reel-ai-reactions',
+      `🤖 ${fmtCount(reel.aiReactionCount || 0)} AI reactions`
+      + (reel.aiCommentCount ? ` · ${fmtCount(reel.aiCommentCount)} AI comment` : '')));
   }
   bottom.appendChild(el('p', 'reel-time', fmtRelative(reel.createdAt)));
   item.appendChild(bottom);

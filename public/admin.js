@@ -1760,6 +1760,7 @@ async function loadLifeVerseAdmin() {
     }
     if ([...select.options].some((o) => o.value === current)) select.value = current;
   };
+  renderEngineAdmin(data.engine);
   fillSelect('lv-category', data.categories || [], false);
   fillSelect('lv-persona', data.personas || [], false);
   fillSelect('lv-community-category', data.categories || [], true);
@@ -1801,6 +1802,31 @@ async function loadLifeVerseAdmin() {
   citizensList.textContent = '';
   for (const citizen of data.citizens) citizensList.appendChild(lifeVerseCitizenItem(citizen));
   $('lv-citizens-empty').hidden = data.citizens.length > 0;
+}
+function renderEngineAdmin(engine) {
+  if (!engine) return;
+  $('lv-engine-enabled').value = engine.enabled ? '1' : '0';
+  $('lv-engine-speed').value = engine.speed;
+  const st = engine.stats || {};
+  $('lv-engine-stats').textContent =
+    `${engine.enabled ? '🟢 Chalu' : '⏸ Band'} · raftaar ${engine.speed} · line me ${st.queuedJobs || 0} post`
+    + ` · aaj 🤖 ${st.reactionsToday || 0} AI reaction, ${st.commentsToday || 0} AI comment,`
+    + ` ${st.sharesToday || 0} AI share, ${st.ignoresToday || 0} ignore`
+    + ` · kul ${st.doneJobs || 0} post par faisla ho chuka`;
+  const list = $('lv-engine-actions');
+  list.textContent = '';
+  for (const a of engine.recentActions || []) {
+    const item = el('div', 'item');
+    const main = el('div', 'item-main');
+    const kindLabel = { react: '🤖 AI reaction', comment: '🤖 AI comment', share: '🤖 AI share' }[a.kind] || a.kind;
+    main.appendChild(el('div', 'item-name', `${kindLabel} — ${a.citizen} (@${a.username})`));
+    main.appendChild(el('p', 'muted small',
+      `${a.targetType === 'reel' ? 'Reel' : 'Post'} #${a.targetId}${a.reason ? ` · wajah: ${a.reason}` : ''}`));
+    if (a.body) main.appendChild(el('p', 'small', a.body));
+    item.appendChild(main);
+    list.appendChild(item);
+  }
+  $('lv-engine-actions-empty').hidden = (engine.recentActions || []).length > 0;
 }
 function lifeVerseCitizenItem(citizen) {
   const item = el('div', 'item bot-item');
@@ -1909,6 +1935,34 @@ function lifeVerseCitizenItem(citizen) {
   item.appendChild(actions);
   return item;
 }
+$('btn-lv-engine-save').addEventListener('click', async () => {
+  const btn = $('btn-lv-engine-save');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/lifeverse/engine', {
+      method: 'POST',
+      body: {
+        enabled: $('lv-engine-enabled').value === '1',
+        speed: $('lv-engine-speed').value,
+      },
+    });
+    $('lv-engine-msg').textContent = data.message;
+    toast(data.message);
+    renderEngineAdmin(data.engine);
+  } catch (e) { $('lv-engine-msg').textContent = e.message; toast(e.message, true); }
+  finally { btn.disabled = false; }
+});
+$('btn-lv-engine-run').addEventListener('click', async () => {
+  const btn = $('btn-lv-engine-run');
+  btn.disabled = true;
+  try {
+    const data = await api('/api/admin/lifeverse/engine/run', { method: 'POST' });
+    $('lv-engine-msg').textContent = data.message;
+    toast(data.message);
+    renderEngineAdmin(data.engine);
+  } catch (e) { $('lv-engine-msg').textContent = e.message; toast(e.message, true); }
+  finally { btn.disabled = false; }
+});
 $('btn-refresh-lifeverse').addEventListener('click', () => {
   loadLifeVerseAdmin().catch((e) => toast(e.message, true));
 });
