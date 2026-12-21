@@ -337,7 +337,8 @@
       <p class="muted small">Ye Shorts app ke Reels hisse me YouTube ke <strong>official player</strong> me chalte hain — video download nahi hoti, view asal channel ko jata hai.</p>
       <h3>🤖 Automatic feed</h3>
       <p class="muted small">Neeche wale channel ki taaza video <strong>khud-ba-khud</strong> aati rahengi, har video ka link dalna nahi padega. Feed har baar alag kram me dikhegi — bade creator sirf ~5%, medium sabse zyada, aur ek creator dobara aane ka chance 70% kam, taaki alag-alag creator aayein. Mix me comedy 40% rahegi. Sirf Shorts dikhengi — lambi video sirf ~4%, aur 1 mahine ke andar upload hui nayi Shorts ~60% aayengi.</p>
-      <label class="switch-row"><span><strong>Auto feed chalu</strong><small>Band karne par sirf haath se jode Short chalenge</small></span><input id="yt-auto-enabled" type="checkbox"></label>
+      <label class="switch-row"><span><strong>Auto feed chalu (resume)</strong><small>Paused rehne par RSS se nayi video nahi aayengi, pool ki purani video dikhti rahengi</small></span><input id="yt-auto-enabled" type="checkbox"></label>
+      <p id="yt-auto-status" class="muted small" role="status"></p>
       <p><button id="btn-yt-auto-refresh" class="btn ghost" type="button">Abhi taaza video lao</button></p>
       <div id="yt-channels-list" class="list"></div>
       <label for="yt-channel-url">Naya channel jodo (youtube.com/channel/UC… link ya channel ID)</label>
@@ -383,7 +384,7 @@
       <div class="card" id="ig-bot-card">
         <h3>🤖 Instagram Link Bots (100 bot — sirf admin ko dikhte hain)</h3>
         <p id="ig-bot-status" class="muted small" role="status">Bot ki haalat load ho rahi hai…</p>
-        <label><input id="ig-bot-enabled" type="checkbox"> Bot chalu</label>
+        <label><input id="ig-bot-enabled" type="checkbox"> Bot chalu (resume)</label>
         <label><input id="ig-bot-auto-approve" type="checkbox"> Dhundhe link khud approve karo (band karne par manzoori lagegi)</label>
         <label for="ig-bot-speed">Raftaar — kitni der me 1 nayi reel lage (pehla batch ~10 turant)</label>
         <select id="ig-bot-speed">
@@ -532,6 +533,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222n"></script>
+<script src="/admin.js?v=20261222q"></script>
 </body>
 </html>

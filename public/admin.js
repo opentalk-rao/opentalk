@@ -2119,6 +2119,13 @@ async function loadYouTubeShorts() {
 function renderYouTubeAuto(data) {
   const toggle = $('yt-auto-enabled');
   if (toggle) toggle.checked = data.autoEnabled !== false;
+  const paused = data.autoPaused === true || data.autoEnabled === false;
+  const statusEl = $('yt-auto-status');
+  if (statusEl) statusEl.textContent = paused
+    ? '⏸️ Paused — YouTube RSS se nayi video nahi aa rahi. Pool ki purani video home/Shorts me dikhti rahengi. Resume karne ke liye upar wala switch chalu karo.'
+    : '🟢 Auto feed chalu hai — channel RSS se nayi video khud aati rahengi.';
+  const refreshBtn = $('btn-yt-auto-refresh');
+  if (refreshBtn) refreshBtn.disabled = paused;
   const list = $('yt-channels-list');
   if (!list) return;
   list.textContent = '';
@@ -2260,13 +2267,15 @@ $('btn-refresh-youtube').addEventListener('click', () => {
 $('yt-auto-enabled').addEventListener('change', async (e) => {
   try {
     await youtubeAutoAction({ enabled: e.target.checked },
-      e.target.checked ? 'Auto feed chalu ho gaya.' : 'Auto feed band ho gaya.');
+      e.target.checked ? 'Auto feed resume ho gaya.' : '⏸️ Auto feed paused — pool ki purani video dikhti rahengi.');
   } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
 });
 $('btn-yt-auto-refresh').addEventListener('click', async () => {
   try {
     const d = await youtubeAutoAction({ refresh: true });
-    $('yt-auto-msg').textContent = `Taaza check ho gaya — ${d.refresh && d.refresh.added ? d.refresh.added + ' nayi video judi.' : 'koi nayi video nahi mili.'}`;
+    $('yt-auto-msg').textContent = d.refresh && d.refresh.paused
+      ? '⏸️ Auto feed paused hai — pehle resume karo.'
+      : `Taaza check ho gaya — ${d.refresh && d.refresh.added ? d.refresh.added + ' nayi video judi.' : 'koi nayi video nahi mili.'}`;
   } catch (err) { toast(err.message, true); }
 });
 $('btn-add-yt-channel').addEventListener('click', async () => {
@@ -2322,8 +2331,13 @@ function renderIgLinkBot(bot) {
   const speedMin = Math.round(1440 / (bot.perDay || 96));
   $('ig-bot-speed').value = [15, 30, 60, 120].includes(speedMin) ? String(speedMin) : '15';
   renderIgBots(bot);
+  for (const id of ['btn-ig-bot-discover', 'btn-ig-bot-post-now']) {
+    const btn = $(id);
+    if (btn) btn.disabled = !bot.enabled;
+  }
   const bits = [
-    bot.enabled ? '🟢 Bot chalu hai' : '🔴 Bot band hai',
+    bot.enabled ? '🟢 Bot chalu hai'
+      : '⏸️ Paused — discovery aur queue se reel lagna ruka hai, feed ki reel dikhti rahengi. Resume ke liye "Bot chalu (resume)" tick karke setting save karo',
     `roz ${bot.perDay} link`,
     bot.autoApprove ? 'auto-approve ON' : 'manzoori zaroori',
     `queue me ${bot.queuedCount}`,
