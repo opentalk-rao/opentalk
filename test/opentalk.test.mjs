@@ -1515,31 +1515,50 @@ const MP4_DATA = `data:video/mp4;base64,${Buffer.concat([
   Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200, 5),
 ]).toString('base64')}`;
 
-test('reels flow: post, feed, like/save/comment/share/report, range, profile, block privacy', async () => {
+function seedLegacyReel(username, caption, durationSeconds = 15) {
+  const author = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+  assert.ok(author, `legacy reel author ${username}`);
+  const bytes = Buffer.from(MP4_DATA.split(',')[1], 'base64');
+  const dir = path.join(path.dirname(tmpDb), 'reels-media');
+  fs.mkdirSync(dir, { recursive: true });
+  const fileName = `legacy-${username}-${Date.now()}-${Math.random().toString(16).slice(2)}.mp4`;
+  fs.writeFileSync(path.join(dir, fileName), bytes);
+  const info = db.prepare(
+    `INSERT INTO reels (user_id, caption, media_mime, media_path, media_size, duration_seconds, created_at)
+     VALUES (?, ?, 'video/mp4', ?, ?, ?, ?)`
+  ).run(author.id, caption, fileName, bytes.length, durationSeconds, Date.now());
+  const id = Number(info.lastInsertRowid);
+  for (const match of String(caption).matchAll(/@([a-z0-9_]{3,20})/gi)) {
+    const target = db.prepare('SELECT id FROM users WHERE username = ?').get(match[1].toLowerCase());
+    if (target && target.id !== author.id) {
+      db.prepare(
+        `INSERT INTO notifications (user_id, actor_id, type, body, reel_id, created_at)
+         VALUES (?, ?, 'mention', 'ne tumhe reel caption me mention kiya', ?, ?)`
+      ).run(target.id, author.id, id, Date.now());
+    }
+  }
+  return { status: 200, data: { reel: { id, durationSeconds, featured: false,
+    mediaUrl: `/api/reels/${id}/media` } } };
+}
+
+test('purani reels flow aur naya upload band: post, feed, like/save/comment/share/report, range, profile, block privacy', async () => {
   const a = await loginUser('reela@example.com', 'Reel A', 'reel_a');
   const b = await loginUser('reelb@example.com', 'Reel B', 'reel_b');
   const stranger = await loginUser('reels@example.com', 'Reel S', 'reel_s');
 
-  const created = await a.call('/api/reels', {
-    method: 'POST',
-    body: { media: MP4_DATA, caption: 'Meri reel @reel_b #ReelTag', durationSeconds: 45 },
-  });
+  const created = seedLegacyReel('reel_a', 'Meri reel @reel_b #ReelTag', 45);
   assert.equal(created.status, 200, JSON.stringify(created.data));
   const reelId = created.data.reel.id;
   assert.equal(created.data.reel.durationSeconds, 45);
   assert.equal(created.data.reel.featured, false);
   assert.match(created.data.reel.mediaUrl, /\/api\/reels\/\d+\/media/);
 
-  assert.equal((await a.call('/api/reels', {
-    method: 'POST', body: { media: MP4_DATA, caption: 'lambi', durationSeconds: 91 },
-  })).status, 400);
-  assert.equal((await a.call('/api/reels', {
-    method: 'POST', body: { media: PNG_1PX, caption: 'photo nahi' },
-  })).status, 400);
-  assert.equal((await a.call('/api/reels', {
-    method: 'POST',
-    body: { media: `data:video/mp4;base64,${Buffer.alloc(80, 9).toString('base64')}` },
-  })).status, 400);
+  const uploadBand = await a.call('/api/reels', {
+    method: 'POST', body: { media: MP4_DATA, caption: 'nayi reel', durationSeconds: 20 },
+  });
+  assert.equal(uploadBand.status, 410);
+  assert.equal(uploadBand.data.code, 'reel_upload_disabled');
+  assert.match(uploadBand.data.error, /upload band/);
 
   // Mention notification + feed + explore hashtag reels
   const notifsB = await b.call('/api/notifications');
@@ -1648,12 +1667,8 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
   const feed = await other.call('/api/feed');
   assert.equal(feed.data.posts[0].id, oldPost.data.post.id, 'featured post feed me pehle');
 
-  const oldReel = await user.call('/api/reels', {
-    method: 'POST', body: { media: MP4_DATA, caption: 'purani featured reel', durationSeconds: 20 },
-  });
-  const newReel = await other.call('/api/reels', {
-    method: 'POST', body: { media: MP4_DATA, caption: 'nayi aam reel', durationSeconds: 20 },
-  });
+  const oldReel = seedLegacyReel('ctrl_user', 'purani featured reel', 20);
+  const newReel = seedLegacyReel('ctrl_other', 'nayi aam reel', 20);
   await admin.call('/api/admin/featured', {
     method: 'POST', body: { type: 'reel', id: oldReel.data.reel.id, featured: true },
   });
@@ -1714,7 +1729,7 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
   })).status, 400);
   assert.equal((await user.call('/api/reels', {
     method: 'POST', body: { media: MP4_DATA, caption: 'bandshabd reel', durationSeconds: 10 },
-  })).status, 400);
+  })).status, 410, 'reel upload band, word filter se pehle bhi');
   // Shabd ke beech me chipka hua nahi roke (whole word)
   assert.equal((await user.call('/api/posts', {
     method: 'POST', body: { caption: 'bandshabdxyz theek hai' },
@@ -1848,9 +1863,8 @@ test('badge system: owner auto, admin assign, public data har view me, verified 
   const status = await user.call('/api/status', { method: 'POST', body: { body: 'badge status' } });
   assert.equal(status.data.status.badge, 'golden');
   assert.equal(status.data.status.title, 'Star Creator');
-  const reel = await user.call('/api/reels', {
-    method: 'POST', body: { media: MP4_DATA, caption: 'badge reel', durationSeconds: 15 },
-  });
+  const seededBadgeReel = seedLegacyReel('badge_user', 'badge reel', 15);
+  const reel = await user.call(`/api/reels/${seededBadgeReel.data.reel.id}`);
   assert.equal(reel.data.reel.author.badge, 'golden');
   const reelComment = await user.call(`/api/reels/${reel.data.reel.id}/comments`, {
     method: 'POST', body: { body: 'badge reel comment' },
@@ -1999,9 +2013,8 @@ test('special effects: templates, owner assign/grant, user chunna, na-diya rok, 
   assert.deepEqual(comment.data.comment.author.effects, expectedFx);
   const status = await user.call('/api/status', { method: 'POST', body: { body: 'fx status' } });
   assert.deepEqual(status.data.status.effects, expectedFx);
-  const reel = await user.call('/api/reels', {
-    method: 'POST', body: { media: MP4_DATA, caption: 'fx reel', durationSeconds: 15 },
-  });
+  const seededFxReel = seedLegacyReel('fx_user', 'fx reel', 15);
+  const reel = await user.call(`/api/reels/${seededFxReel.data.reel.id}`);
   assert.deepEqual(reel.data.reel.author.effects, expectedFx);
   const reelComment = await user.call(`/api/reels/${reel.data.reel.id}/comments`, {
     method: 'POST', body: { body: 'fx reel comment' },
@@ -2100,14 +2113,14 @@ test('original bots: seed, feed, no-login, admin full control', async () => {
     assert.equal(b.frequency, 'normal');
     assert.equal(b.enabled, true);
   }
-  // Dedicated Reel Bot: reel+status, pehli reel queue/ban gayi, Bot title
+  // Dedicated Reel Bot: ab post+status, reel generation band, Bot title
   const reelBot = list.data.bots.find((b) => b.username === 'reelbot');
   assert.ok(reelBot, 'reelbot admin list me hai');
   assert.equal(reelBot.name, 'Reel Bot');
   assert.equal(reelBot.title, 'Bot');
-  assert.deepEqual(reelBot.contentTypes, ['reel', 'status']);
-  assert.ok(reelBot.mediaCounts.reel >= 1 || reelBot.jobs.queued + reelBot.jobs.done >= 1,
-    `reelbot pehli reel queue/done: ${JSON.stringify(reelBot.jobs)}`);
+  assert.deepEqual(reelBot.contentTypes, ['text', 'status']);
+  assert.equal(reelBot.mediaCounts.reel, 0, 'reelbot nayi reel nahi banata');
+  assert.ok(reelBot.postCount >= 1, 'reelbot post dalta hai');
   const reelProfile = await user.call('/api/users/reelbot/profile');
   assert.equal(reelProfile.status, 200);
   assert.equal(reelProfile.data.profile.isBot, true);
@@ -2253,7 +2266,7 @@ test('original bots: seed, feed, no-login, admin full control', async () => {
   }
 });
 
-test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete', async () => {
+test('AI bot factory: ek saath bot, image/video generation, reel band, traffic mode, delete', async () => {
   const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
   const user = await loginUser('factoryfan@example.com', 'Factory Fan', 'factory_fan');
   assert.equal((await user.call('/api/admin/bots/factory')).status, 403);
@@ -2262,7 +2275,7 @@ test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete'
   assert.equal(meta.status, 200, JSON.stringify(meta.data));
   assert.equal(meta.data.categories.length, 16);
   assert.ok(meta.data.personas.length >= 5);
-  assert.ok(meta.data.contentTypes.some((t) => t.id === 'reel'));
+  assert.ok(!meta.data.contentTypes.some((t) => t.id === 'reel'), 'factory me reel type nahi');
   assert.ok(['slow', 'normal', 'fast'].includes(meta.data.trafficMode));
 
   // Ek saath 3 study bot, alag persona/content type, stagger timing
@@ -2270,7 +2283,7 @@ test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete'
     method: 'POST',
     body: {
       category: 'study', count: 3, persona: 'teacher', frequency: 'fast',
-      contentTypes: ['text', 'image', 'reel', 'status'],
+      contentTypes: ['text', 'image', 'status'],
     },
   });
   assert.equal(made.status, 200, JSON.stringify(made.data));
@@ -2278,7 +2291,7 @@ test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete'
   for (const b of made.data.bots) {
     assert.equal(b.category, 'study');
     assert.equal(b.persona, 'teacher');
-    assert.deepEqual(b.contentTypes, ['text', 'image', 'reel', 'status']);
+    assert.deepEqual(b.contentTypes, ['text', 'image', 'status']);
     assert.ok(b.contentCount >= 20, `study library ${b.contentCount}`);
     assert.ok(b.nextPostAt > Date.now(), 'stagger next post future me');
   }
@@ -2295,11 +2308,11 @@ test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete'
 
   // Persona/contentTypes patch
   const patched = await admin.call(`/api/admin/bots/${bot.id}`, {
-    method: 'PATCH', body: { persona: 'energetic', contentTypes: ['image', 'reel'] },
+    method: 'PATCH', body: { persona: 'energetic', contentTypes: ['image', 'video'] },
   });
   assert.equal(patched.status, 200, JSON.stringify(patched.data));
   assert.equal(patched.data.bot.persona, 'energetic');
-  assert.deepEqual(patched.data.bot.contentTypes, ['image', 'reel']);
+  assert.deepEqual(patched.data.bot.contentTypes, ['image', 'video']);
 
   // Image generation queue -> done -> feed me image post media ke saath
   const imgJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
@@ -2332,21 +2345,16 @@ test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete'
   assert.equal(mediaResp.status, 200);
   assert.match(mediaResp.headers.get('content-type') || '', /image\/(png|svg)/);
 
-  // Reel generation (ffmpeg ho to mp4 reel, na ho to image fallback post)
-  const reelJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
-    method: 'POST', body: { kind: 'reel' },
+  // Video generation post banti hai, reel kabhi nahi (ffmpeg na ho to image fallback)
+  const videoJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
+    method: 'POST', body: { kind: 'video' },
   });
-  assert.equal(reelJob.data.queued, true);
-  const reelDone = await waitJob(reelJob.data.jobId, 180000);
-  assert.equal(reelDone.status, 'done', JSON.stringify(reelDone));
-  if (meta.data.ffmpegAvailable) {
-    assert.ok(reelDone.reelId, 'ffmpeg hai to asal reel bane');
-    const reels = await user.call('/api/reels?limit=50');
-    assert.ok(reels.data.reels.some((r) => r.id === reelDone.reelId), 'bot reel feed me');
-  } else {
-    assert.ok(reelDone.postId, 'ffmpeg na ho to image fallback post');
-    assert.match(reelDone.error || '', /ffmpeg/);
-  }
+  assert.equal(videoJob.data.queued, true);
+  const videoDone = await waitJob(videoJob.data.jobId, 180000);
+  assert.equal(videoDone.status, 'done', JSON.stringify(videoDone));
+  assert.ok(videoDone.postId, 'video job se post bane');
+  assert.equal(videoDone.reelId, null, 'bot reel nahi banata');
+  if (!meta.data.ffmpegAvailable) assert.match(videoDone.error || '', /ffmpeg/);
 
   // Traffic mode: sab chalu bot stagger + frequency badle, phir normal wapas
   const traffic = await admin.call('/api/admin/bots/traffic', {
@@ -3095,18 +3103,29 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(igRemoved.status, 200);
   assert.ok(!igRemoved.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
 
-  // CSP me official embed ki ijazat, app page me teeno hisse
+  // CSP me official embed ki ijazat, app page me sirf do hisse
   const home = await fetch(`${base}/`);
   const csp = home.headers.get('content-security-policy') || '';
   assert.match(csp, /frame-src[^;]*youtube-nocookie\.com/);
   assert.match(csp, /frame-src[^;]*instagram\.com/);
   assert.match(csp, /script-src[^;]*instagram\.com/);
   const html = await home.text();
-  for (const marker of ['reels-mode-opentalk', 'reels-mode-youtube', 'reels-mode-instagram',
+  for (const marker of ['reels-mode-youtube', 'reels-mode-instagram',
     'yt-shorts-feed', 'ig-feed']) {
     assert.ok(html.includes(marker), `page me ${marker}`);
   }
+  assert.ok(!html.includes('reels-mode-opentalk'), 'OpenTalk reels hissa nahi');
+  assert.ok(!html.includes('btn-upload-reel'), 'reel upload button nahi');
+  assert.match(html, /app\.js\?v=20261222c/, 'cache-bust badha');
   const appJs = await (await fetch(`${base}/app.js`)).text();
   assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
   assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
+  assert.ok(!appJs.includes('openUploadReel'), 'reel upload form nahi');
+  assert.ok(!appJs.includes('YouTube par dekho'), 'YouTube bahari button nahi');
+  assert.ok(!appJs.includes('Instagram par dekho'), 'Instagram bahari button nahi');
+  const adminHtml = await (await fetch(`${base}/admin`)).text();
+  assert.ok(adminHtml.includes('dusre kisi ke bhi'), 'admin me kisi ke bhi Shorts saaf');
+  assert.ok(adminHtml.includes('har line me ek'), 'admin me kai link ek saath');
+  const adminJs = await (await fetch(`${base}/admin.js`)).text();
+  assert.ok(adminJs.includes('addEmbedLinks'), 'admin bulk link jodna');
 });
