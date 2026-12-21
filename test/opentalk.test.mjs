@@ -2694,3 +2694,157 @@ test('LifeVerse: citizen profile, community, dost, diary, AI chat jawab, admin c
   const audit = await admin.call('/api/admin/audit');
   assert.ok(audit.data.audit.some((e) => String(e.action).startsWith('lifeverse.')));
 });
+
+test('Social Intelligence Engine: AI engagement alag, duplicate/spam rok, personality antar, engine band', async () => {
+  const human = await loginUser('engine@example.com', 'Engine Dost', 'engine_dost');
+  const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
+
+  // Non-admin engine nahi chala sakta
+  assert.equal((await human.call('/api/admin/lifeverse/engine/run', { method: 'POST' })).status, 403);
+  assert.equal((await human.call('/api/admin/lifeverse/engine', {
+    method: 'POST', body: { enabled: true, speed: 'fast' },
+  })).status, 403);
+
+  // Engine tez karo aur purani line saaf karo
+  const settings = await admin.call('/api/admin/lifeverse/engine', {
+    method: 'POST', body: { enabled: true, speed: 'fast' },
+  });
+  assert.equal(settings.status, 200, JSON.stringify(settings.data));
+  assert.equal(settings.data.engine.enabled, true);
+  assert.equal(settings.data.engine.speed, 'fast');
+  // Test me apni post ko line me sabse aage rakho (purani test poston ka
+  // backlog citizen ki spam seema na khaye — asal me scheduler samay se chalata hai).
+  const prioritize = (type, id) => {
+    db.prepare("UPDATE citizen_engagement_jobs SET run_at = ? WHERE status = 'queued'")
+      .run(Date.now() + 3600000);
+    db.prepare(
+      "UPDATE citizen_engagement_jobs SET run_at = 0 WHERE target_type = ? AND target_id = ?")
+      .run(type, id);
+  };
+
+  // Insaan ki jashn wali post: citizen samajh kar faisla lein
+  const post = await human.call('/api/posts', {
+    method: 'POST',
+    body: { caption: 'Finally reached Conqueror in BGMI! 🏆 #bgmi #gaming' },
+  });
+  assert.equal(post.status, 200, JSON.stringify(post.data));
+  const postId = post.data.post.id;
+  assert.equal(post.data.post.likeCount, 0);
+  assert.equal(post.data.post.aiReactionCount, 0, 'job chalne se pehle AI reaction nahi');
+
+  prioritize('post', postId);
+  const run = await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
+  assert.equal(run.status, 200, JSON.stringify(run.data));
+  assert.ok(run.data.ran >= 1, 'engine job chale');
+
+  const feed = await human.call('/api/feed?limit=50');
+  const seen = feed.data.posts.find((p) => p.id === postId);
+  assert.ok(seen, 'post feed me mile');
+  // AI engagement alag: insaan ke like/comment number zero hi rahein
+  assert.equal(seen.likeCount, 0, 'AI reaction insaan ke like me na mile');
+  assert.equal(seen.commentCount, 0, 'AI comment insaan ke comment me na mile');
+  assert.ok(seen.aiReactionCount + seen.aiCommentCount >= 1,
+    `kuch citizen react/comment karein (reactions=${seen.aiReactionCount}, comments=${seen.aiCommentCount})`);
+  // Spam seema: ek post par seemit citizen hi
+  assert.ok(seen.aiReactionCount <= 6, 'AI reaction seema me');
+  assert.ok(seen.aiCommentCount <= 3, 'AI comment seema me');
+  assert.ok(seen.aiShareCount <= 1, 'AI share seema me');
+
+  // AI comment nishan ke saath, vishay se jude, sab alag
+  const comments = await human.call(`/api/posts/${postId}/comments`);
+  assert.equal(comments.status, 200);
+  const aiComments = comments.data.comments.filter((c) => c.isAiCitizen);
+  assert.equal(aiComments.length, seen.aiCommentCount);
+  for (const c of aiComments) {
+    assert.equal(c.citizenLabel, 'AI Citizen');
+    assert.equal(c.author.isBot, true);
+    assert.match(c.body, /BGMI|party|Congratulations|badhai|jeet|grinding|jashn|pal/i,
+      `comment vishay se juda ho: ${c.body}`);
+  }
+  assert.equal(new Set(aiComments.map((c) => c.body)).size, aiComments.length,
+    'AI comment dohraaye na jayein');
+
+  // Personality antar: sab citizen ek jaisa faisla na lein —
+  // kuch react/comment/share, kuch ignore, aur sab bot shaamil na hon.
+  const decisions = db.prepare(
+    `SELECT kind, COUNT(*) AS c FROM citizen_ai_reactions
+     WHERE target_type = 'post' AND target_id = ? GROUP BY kind`).all(postId);
+  const totalBots = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c;
+  const actedCitizens = db.prepare(
+    `SELECT COUNT(DISTINCT citizen_id) AS c FROM citizen_ai_reactions
+     WHERE target_type = 'post' AND target_id = ?`).get(postId).c;
+  assert.ok(actedCitizens <= 6 && actedCitizens < totalBots,
+    `seemit citizen hi chune jayein (${actedCitizens}/${totalBots})`);
+  assert.ok(decisions.length >= 2 || aiComments.length >= 1,
+    'faisle alag-alag hon, sab ek jaise nahi');
+
+  // Duplicate rok: wahi citizen wahi post par dobara react/comment/share nahi
+  const one = db.prepare(
+    `SELECT * FROM citizen_ai_reactions WHERE target_type = 'post' AND target_id = ?
+     AND kind != 'ignore' LIMIT 1`).get(postId);
+  assert.ok(one, 'kam se kam ek AI action record ho');
+  assert.throws(() => db.prepare(
+    `INSERT INTO citizen_ai_reactions
+       (citizen_id, target_type, target_id, kind, created_at) VALUES (?, 'post', ?, ?, ?)`
+  ).run(one.citizen_id, postId, one.kind, Date.now()), /UNIQUE|constraint/i,
+  'duplicate AI action DB se ruke');
+  // Engine dobara chalane se wahi post dobara process na ho
+  const before = db.prepare(
+    `SELECT COUNT(*) AS c FROM citizen_ai_reactions
+     WHERE target_type = 'post' AND target_id = ?`).get(postId).c;
+  await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
+  const afterCount = db.prepare(
+    `SELECT COUNT(*) AS c FROM citizen_ai_reactions
+     WHERE target_type = 'post' AND target_id = ?`).get(postId).c;
+  assert.equal(afterCount, before, 'dobara run par duplicate action na bane');
+
+  // Memory: affinity record bane (pasandida creator/vishay)
+  const affinity = db.prepare(
+    'SELECT COUNT(*) AS c FROM citizen_affinity WHERE topic = ?').get('BGMI gaming').c;
+  assert.ok(affinity >= 1, 'citizen memory (affinity) bane');
+
+  // Sawal wali post par jawab jaisa comment aaye (kuch post try karo)
+  let sawalComment = null;
+  for (let i = 0; i < 4 && !sawalComment; i++) {
+    const q = await human.call('/api/posts', {
+      method: 'POST',
+      body: { caption: `Cricket match me century kaise marte hain? Koi batao, madad chahiye (${i})` },
+    });
+    prioritize('post', q.data.post.id);
+    await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
+    const qc = await human.call(`/api/posts/${q.data.post.id}/comments`);
+    sawalComment = qc.data.comments.find((c) => c.isAiCitizen) || null;
+    if (sawalComment) {
+      assert.match(sawalComment.body, /sawal|ray|dhairya|mehnat|soch|tajurba|mohalle/i,
+        `sawal par jawab jaisa comment: ${sawalComment.body}`);
+    }
+  }
+  assert.ok(sawalComment, 'sawal wali post par AI comment aaye');
+
+  // Engine band: nayi post par kuch na ho
+  const off = await admin.call('/api/admin/lifeverse/engine', {
+    method: 'POST', body: { enabled: false },
+  });
+  assert.equal(off.data.engine.enabled, false);
+  const quiet = await human.call('/api/posts', {
+    method: 'POST', body: { caption: 'Finally jeet gaya cricket match! 🏆' },
+  });
+  const quietRun = await admin.call('/api/admin/lifeverse/engine/run', { method: 'POST' });
+  assert.equal(quietRun.data.ran, 0, 'engine band par job na chale');
+  const quietComments = await human.call(`/api/posts/${quiet.data.post.id}/comments`);
+  assert.equal(quietComments.data.comments.filter((c) => c.isAiCitizen).length, 0);
+  assert.equal(quietComments.data.aiReactionCount, 0);
+
+  // Wapas chalu (normal) + audit record
+  await admin.call('/api/admin/lifeverse/engine', {
+    method: 'POST', body: { enabled: true, speed: 'normal' },
+  });
+  const adminLv = await admin.call('/api/admin/lifeverse');
+  assert.equal(adminLv.data.engine.enabled, true);
+  assert.ok(adminLv.data.engine.stats.doneJobs >= 1);
+  assert.ok(adminLv.data.engine.recentActions.length >= 1);
+  assert.ok(adminLv.data.engine.recentActions.every((a) => a.isAiCitizen));
+  const audit = await admin.call('/api/admin/audit');
+  assert.ok(audit.data.audit.some((e) => e.action === 'lifeverse.engine_settings'));
+  assert.ok(audit.data.audit.some((e) => e.action === 'lifeverse.engine_run'));
+});
