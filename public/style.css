@@ -46,8 +46,9 @@ body {
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .error { color: var(--danger); min-height: 20px; font-size: 14px; }
+.success { color: #12805c; min-height: 20px; font-size: 14px; }
 label { display: block; text-align: left; font-size: 14px; margin: 14px 0 6px; color: var(--muted); }
-input[type="text"], input[type="email"], input[type="search"] {
+input[type="text"], input[type="email"], input[type="search"], input[type="password"] {
   width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); color: var(--ink); font-size: 16px; outline: none;
 }
