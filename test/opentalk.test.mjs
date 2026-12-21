@@ -3140,7 +3140,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.match(html, /https:\/\/accounts\.google\.com\/ServiceLogin\?service=youtube/, 'official Google login link');
   assert.ok(html.includes('Login Google par hoga. OpenTalk tumhara password nahi dekhta.'), 'password saaf note');
-  assert.match(html, /app\.js\?v=20261222f/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222h/, 'cache-bust badha');
+  assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
+  assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
+  assert.ok(html.includes('btn-shorts-search-picker'), 'category screen par search');
   const appJs = await (await fetch(`${base}/app.js`)).text();
   assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
   assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
@@ -3153,6 +3156,15 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(appJs.includes('Comment karne ke liye login karo'), 'comment par sign-up sheet');
   assert.ok(appJs.includes('restoreGuestReturn'), 'login ke baad wahi video par wapas');
   assert.ok(appJs.includes('embedActionRail'), 'Shorts par like/comment/share/save button');
+  assert.ok(html.includes('shorts-category-picker'), 'category chunav pehle aaye');
+  assert.ok(html.includes('btn-shorts-category'), 'category badalne ka chhota button');
+  assert.ok(appJs.includes('showShortsCategoryPicker'), 'category picker code');
+  assert.ok(appJs.includes('Kaisi Shorts') || html.includes('Kaisi Shorts'), 'category sawal');
+  assert.ok(appJs.includes('runShortsSearch'), 'Shorts search code');
+  assert.ok(appJs.includes('koi Short nahi mili'), 'na mile to saaf message');
+  assert.ok(!appJs.includes('yt-short-bottom'), 'title/channel overlay nahi');
+  assert.ok(!appJs.includes('yt-short-channel'), 'channel naam overlay nahi');
+  assert.ok(!appJs.includes('yt-short-badge'), 'upar badge nahi');
   const adminHtml = await (await fetch(`${base}/admin`)).text();
   assert.ok(adminHtml.includes('dusre kisi ke bhi'), 'admin me kisi ke bhi Shorts saaf');
   assert.ok(adminHtml.includes('har line me ek'), 'admin me kai link ek saath');
@@ -3179,6 +3191,9 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     assert.equal(adminList.data.autoEnabled, true);
     assert.ok(adminList.data.channels.length >= 4, 'seed channel');
     assert.ok(adminList.data.channels.some((c) => c.channelId === 'UCCtY0k5L4auUOsUfFua029g'));
+    assert.equal(adminList.data.channels.find((c) => c.name === 'CarryMinati').category, 'comedy');
+    assert.equal(adminList.data.channels.find((c) => c.name === 'Aaj Tak').category, 'news');
+    assert.equal(adminList.data.channels.find((c) => c.name === 'Technical Guruji').category, 'tech');
     const refreshed = await admin.call('/api/admin/youtube-auto',
       { method: 'POST', body: { refresh: true } });
     assert.equal(refreshed.status, 200, JSON.stringify(refreshed.data));
@@ -3193,15 +3208,53 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     assert.ok(ids.includes('autoVideo01') && ids.includes('autoVideo02'));
     assert.equal(new Set(ids).size, ids.length, 'feed me dohrao nahi');
     assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').source, 'auto');
+    // Category filter + mix me comedy 40%
+    for (let i = 1; i <= 6; i++) {
+      const c = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
+        body: { url: `https://youtube.com/shorts/comedy0000${i}`, category: 'comedy' } });
+      assert.equal(c.status, 201, JSON.stringify(c.data));
+      assert.equal(c.data.short.category, 'comedy');
+      const n = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
+        body: { url: `https://youtube.com/shorts/news000000${i}`, category: 'news' } });
+      assert.equal(n.status, 201, JSON.stringify(n.data));
+    }
+    const comedyFeed = await user.call('/api/youtube-shorts?category=comedy');
+    assert.equal(comedyFeed.data.category, 'comedy');
+    assert.ok(comedyFeed.data.shorts.length >= 6);
+    assert.ok(comedyFeed.data.shorts.every((x) => x.category === 'comedy'), 'sirf comedy');
+    const newsFeed = await user.call('/api/youtube-shorts?category=news');
+    assert.ok(newsFeed.data.shorts.every((x) => x.category === 'news'), 'sirf news');
+    const mixFeed = await user.call('/api/youtube-shorts?category=mix');
+    const first10 = mixFeed.data.shorts.slice(0, 10);
+    assert.equal(first10.filter((x) => x.category === 'comedy').length, 4,
+      'mix me comedy 40% (har 10 me 4)');
+    // Search: title, channel, category aur Hindi shabd se; guest bhi khoje
+    const byTitle = await guest.call('/api/youtube-shorts?q=kutte%20jung');
+    assert.equal(byTitle.status, 200, 'guest search');
+    assert.equal(byTitle.data.guest, true);
+    assert.ok(byTitle.data.shorts.some((x) => x.videoId === 'q6P3XK6z1q0'), 'title se mili');
+    const byChannel = await user.call('/api/youtube-shorts?q=CodeshortAi');
+    assert.ok(byChannel.data.shorts.length >= 2
+      && byChannel.data.shorts.every((x) => x.channelHandle === '@CodeshortAi'),
+      'channel handle se mili');
+    const byCategory = await user.call('/api/youtube-shorts?q=hansi');
+    assert.ok(byCategory.data.shorts.length >= 6
+      && byCategory.data.shorts.every((x) => x.category === 'comedy'),
+      'Hindi shabd hansi se comedy');
+    const noResult = await guest.call('/api/youtube-shorts?q=zzzzqqqq');
+    assert.equal(noResult.data.shorts.length, 0, 'na mile to khaali');
+    assert.ok(noResult.data.suggestions.some((s) => s.id === 'comedy' && s.count >= 6),
+      'na mile to category sujhav');
     // Channel jodo/hatao
     const chAdded = await admin.call('/api/admin/youtube-auto/channels', {
       method: 'POST',
-      body: { url: 'https://youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Naya Channel' },
+      body: { url: 'https://youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Naya Channel', category: 'sports' },
     });
     assert.equal(chAdded.status, 201, JSON.stringify(chAdded.data));
     assert.equal((await admin.call('/api/admin/youtube-auto/channels', {
       method: 'POST', body: { url: 'https://youtube.com/@handle' },
     })).status, 400, 'handle link se ID nahi');
+    assert.equal(chAdded.data.channels.find((c) => c.name === 'Naya Channel').category, 'sports');
     const chId = chAdded.data.channels.find((c) => c.name === 'Naya Channel').id;
     const chRemoved = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
       { method: 'DELETE' });
