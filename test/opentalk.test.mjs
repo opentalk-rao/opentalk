@@ -66,7 +66,7 @@ test('galat OTP reject, sahi OTP se login', async () => {
   // 000000 kabhi-kabhi asal code ho sakta hai; tab test skip jaisa vyavhaar
   if (wrong.status === 200) return;
   assert.equal(wrong.status, 400);
-  assert.match(wrong.data.error, /galat/);
+  assert.match(wrong.data.error, /wrong/);
   const codeResp = await fetch(`${base}/api/test/last-code?email=${encodeURIComponent(email)}`);
   const { code } = await codeResp.json();
   const right = await c.call('/api/auth/verify-otp', { method: 'POST', body: { email, code } });
@@ -184,7 +184,7 @@ test('admin setup: status shape, galat code reject, setup ke baad band', async (
     body: { setupCode: '00000000', apiKey: 're_testkey1234567890' },
   });
   assert.equal(wrong.status, 401);
-  assert.match(wrong.data.error, /galat/);
+  assert.match(wrong.data.error, /wrong/);
 
   // Setup ho chuka maan kar band wala vyavhaar check karo
   // (asal one-time code test file me nahi rakha gaya hai)
@@ -196,7 +196,7 @@ test('admin setup: status shape, galat code reject, setup ke baad band', async (
     body: { setupCode: '00000000', apiKey: 're_testkey1234567890' },
   });
   assert.equal(again.status, 410);
-  assert.match(again.data.error, /band/);
+  assert.match(again.data.error, /closed/);
 
   // Brevo setup Resend setup se alag hai: Resend band hone ke baad bhi chalega
   const brevoWrong = await c.call('/api/admin/setup-brevo', {
@@ -204,7 +204,7 @@ test('admin setup: status shape, galat code reject, setup ke baad band', async (
     body: { setupCode: '00000000', apiKey: 'xkeysib-testkey1234567890' },
   });
   assert.equal(brevoWrong.status, 401);
-  assert.match(brevoWrong.data.error, /galat/);
+  assert.match(brevoWrong.data.error, /wrong/);
 
   db.prepare("INSERT INTO app_settings (key, value) VALUES ('brevo_setup_done', '1')").run();
   const status3 = await c.call('/api/admin/setup-status');
@@ -214,7 +214,7 @@ test('admin setup: status shape, galat code reject, setup ke baad band', async (
     body: { setupCode: '00000000', apiKey: 'xkeysib-testkey1234567890' },
   });
   assert.equal(brevoAgain.status, 410);
-  assert.match(brevoAgain.data.error, /band/);
+  assert.match(brevoAgain.data.error, /closed/);
 });
 
 test('call signaling: invite/answer/ice/end relay, history, block aur unauth rok', async () => {
@@ -451,10 +451,10 @@ test('call system message chat me, unread/last-message, pending ring redelivery'
   const sysA = await sysAP;
   assert.equal(sysA.type, 'call');
   assert.equal(sysA.callStatus, 'rejected');
-  assert.match(sysA.body, /reject hui/);
+  assert.match(sysA.body, /Rejected/);
   const chatsA = await a.call('/api/chats');
   const dmA = chatsA.data.chats.find(c => c.other && c.other.username === 'notif_b');
-  assert.match(dmA.lastMessage.body, /reject hui/);
+  assert.match(dmA.lastMessage.body, /Rejected/);
   assert.ok(dmA.unread >= 1);
 
   socketA.close();
@@ -541,7 +541,7 @@ test('status photo/video, seen, reply, PUBLIC status, block aur expiry', async (
   });
   assert.equal(reply.status, 200, JSON.stringify(reply.data));
   const hist = await a.call(`/api/chats/${reply.data.chatId}/messages`);
-  assert.ok(hist.data.messages.some((m) => /Status par reply/.test(m.body) && /Video badhiya/.test(m.body)));
+  assert.ok(hist.data.messages.some((m) => /Reply to status/.test(m.body) && /Video badhiya/.test(m.body)));
 
   // Expiry: expires_at peeche kar do, list/media se gayab
   db.prepare('UPDATE statuses SET expires_at = ? WHERE id = ?').run(Date.now() - 1000, videoId);
@@ -580,7 +580,7 @@ test('admin panel: non-admin 403, stats, blue tick, feedback, report, announceme
   for (const pathName of ['/api/admin/stats', '/api/admin/users', '/api/admin/reports', '/api/admin/feedback', '/api/admin/audit']) {
     const denied = await user.call(pathName);
     assert.equal(denied.status, 403, pathName);
-    assert.match(denied.data.error, /Admin access nahi hai/);
+    assert.match(denied.data.error, /No admin access/);
   }
   const noLogin = await client().call('/api/admin/stats');
   assert.equal(noLogin.status, 401);
@@ -1355,11 +1355,11 @@ test('chat media, reply/forward, reaction/edit/delete, pin/archive/mute, search'
   })).status, 403);
   const delAll = await a.call(`/api/messages/${photoId}?scope=everyone`, { method: 'DELETE' });
   assert.equal(delAll.status, 200, JSON.stringify(delAll.data));
-  assert.equal(delAll.data.message.body, 'Ye message hata diya gaya');
+  assert.equal(delAll.data.message.body, 'This message was deleted');
   assert.equal(delAll.data.message.deletedEveryone, true);
   assert.equal(delAll.data.message.mediaUrl, null);
   const histB2 = await b.call(`/api/chats/${dmAB}/messages`);
-  assert.equal(histB2.data.messages.find((m) => m.id === photoId).body, 'Ye message hata diya gaya');
+  assert.equal(histB2.data.messages.find((m) => m.id === photoId).body, 'This message was deleted');
   const mediaAfterDelete = await fetch(`${base}/api/messages/${photoId}/media`, {
     headers: { Cookie: b.cookie() },
   });
@@ -1511,7 +1511,7 @@ test('purani reels flow aur naya upload band: post, feed, like/save/comment/shar
   });
   assert.equal(uploadBand.status, 410);
   assert.equal(uploadBand.data.code, 'reel_upload_disabled');
-  assert.match(uploadBand.data.error, /upload band/);
+  assert.match(uploadBand.data.error, /upload is turned off/);
 
   // Mention notification + feed + explore hashtag reels
   const notifsB = await b.call('/api/notifications');
@@ -1884,7 +1884,7 @@ test('special effects: templates, owner assign/grant, user chunna, na-diya rok, 
   const rok = await user.call('/api/me/effects', { method: 'PATCH', body: { frame: 'flame' } });
   assert.equal(rok.status, 403);
   assert.equal(rok.data.code, 'effect_not_granted');
-  assert.match(rok.data.error, /owner ne nahi diya/);
+  assert.match(rok.data.error, /owner has not given/);
   // Galat id aur galat slot ka id dono 400
   assert.equal((await user.call('/api/me/effects', {
     method: 'PATCH', body: { frame: 'diamond' },
@@ -2106,7 +2106,7 @@ test('chat file sending: pdf/apk upload, download privacy, admin limit', async (
   });
   assert.equal(apk.status, 200, JSON.stringify(apk.data));
   assert.equal(apk.data.dangerous, true);
-  assert.match(apk.data.warning, /bharosemand/);
+  assert.match(apk.data.warning, /trusted/);
   assert.equal(apk.data.message.dangerousFile, true);
 
   // Nakli pdf reject, galat type reject
@@ -2199,7 +2199,7 @@ test('bot hide ki zaroorat nahi: bot hi nahi, bulk par saaf 0', async () => {
     });
     assert.equal(r.status, 200, action);
     assert.equal(r.data.done, 0, `${action} par 0 bot`);
-    assert.match(r.data.message, /delete ho gaye/);
+    assert.match(r.data.message, /have been deleted/);
   }
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c, 0);
 });
@@ -2406,10 +2406,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!html.includes('btn-upload-reel'), 'reel upload button nahi');
   assert.ok(!html.includes('Google se login karo'), 'Google banner hata');
   assert.ok(!html.includes('google-login-banner'), 'banner div nahi');
-  assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
+  assert.ok(html.includes('Watch Shorts without logging in'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222p/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222q/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');
@@ -2446,8 +2446,8 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(styleCss.includes('.yt-short-action-btn, .reel-action-btn'), 'patle safed rail icon');
   assert.ok(!styleCss.includes('.creator-id-chip'), 'purani creator pill nahi');
   assert.ok(appJs.includes('function enterGuest()'), 'guest mode code');
-  assert.ok(appJs.includes('Like karne ke liye login karo'), 'like par sign-up sheet');
-  assert.ok(appJs.includes('Comment karne ke liye login karo'), 'comment par sign-up sheet');
+  assert.ok(appJs.includes('Log in to like'), 'like par sign-up sheet');
+  assert.ok(appJs.includes('Log in to comment'), 'comment par sign-up sheet');
   assert.ok(appJs.includes('restoreGuestReturn'), 'login ke baad wahi video par wapas');
   assert.ok(appJs.includes('embedActionRail'), 'Shorts par like/comment/share/save button');
   assert.ok(!html.includes('shorts-category-picker'), 'filter/category screen nahi, seedha Shorts');
@@ -2455,22 +2455,22 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(!html.includes('Kaisi Shorts'), 'category sawal nahi');
   assert.ok(appJs.includes("state.ytCategory = 'mix'"), 'seedha mix feed, comedy 40% andar ka niyam');
   assert.ok(appJs.includes('runShortsSearch'), 'Shorts search code');
-  assert.ok(appJs.includes('koi Short nahi mili'), 'na mile to saaf message');
+  assert.ok(appJs.includes('No Shorts found'), 'na mile to saaf message');
   assert.ok(!appJs.includes('yt-short-bottom'), 'title/channel overlay nahi');
   assert.ok(!appJs.includes('yt-short-channel'), 'channel naam overlay nahi');
   assert.ok(!appJs.includes('yt-short-badge'), 'upar badge nahi');
   const adminHtml = await (await fetch(`${base}/admin`)).text();
-  assert.ok(adminHtml.includes('dusre kisi ke bhi'), 'admin me kisi ke bhi Shorts saaf');
-  assert.ok(adminHtml.includes('har line me ek'), 'admin me kai link ek saath');
+  assert.ok(adminHtml.includes("anyone else's"), 'admin me kisi ke bhi Shorts saaf');
+  assert.ok(adminHtml.includes('one on each line'), 'admin me kai link ek saath');
   const adminJs = await (await fetch(`${base}/admin.js`)).text();
   assert.ok(adminJs.includes('addEmbedLinks'), 'admin bulk link jodna');
   assert.ok(adminHtml.includes('Automatic feed'), 'admin me auto feed');
   assert.ok(adminHtml.includes('yt-channel-size') && adminHtml.includes('yt-size'),
     'admin me creator size chunav');
-  assert.ok(adminHtml.includes('yt-kind') && adminHtml.includes('lambi video sirf ~4%'),
+  assert.ok(adminHtml.includes('yt-kind') && adminHtml.includes('long videos only ~4%'),
     'admin me video prakar + lambi 4% niyam saaf');
   assert.ok(adminJs.includes('ytKindSelect'), 'admin har Short ka prakar badal sake');
-  assert.ok(adminHtml.includes('bade creator sirf ~5%'), 'admin me feed niyam saaf');
+  assert.ok(adminHtml.includes('big creators only ~5%'), 'admin me feed niyam saaf');
   assert.ok(adminHtml.includes('ig-bot-card'), 'admin me Instagram Link Bot hissa');
   assert.ok(adminHtml.includes('ig-bot-speed'), 'admin me bot raftaar setting');
   assert.ok(adminJs.includes('renderIgLinkBot'), 'admin bot haalat dikhaye');
@@ -2917,7 +2917,7 @@ test('Continue with Google: setup message, OAuth mock login, state CSRF, unverif
     assert.ok(html.includes('btn-google-login'), 'login page Google button');
     assert.ok(html.includes('Continue with Google'), 'button ka naam');
     const appJs = await (await fetch(`${base}/app.js`)).text();
-    assert.ok(appJs.includes('Google login setup baaki hai'), 'setup baaki message');
+    assert.ok(appJs.includes('Google login setup is not done yet'), 'setup baaki message');
     assert.ok(appJs.includes('googleButton(googleError)'), 'guest sheet Google button');
     const adminHtml = await (await fetch(`${base}/admin`)).text();
     assert.ok(adminHtml.includes(
