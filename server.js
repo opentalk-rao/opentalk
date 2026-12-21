@@ -5503,9 +5503,12 @@ function activateQueuedInstagramLinks(count) {
       db.prepare(
         `INSERT OR IGNORE INTO instagram_embeds
            (shortcode, permalink, kind, title, account_name, account_handle, sort_order, created_at, added_by, source, category, bot_id, popularity)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bot', ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(row.shortcode, row.permalink, row.kind, row.title, row.account_name,
-        row.account_handle, maxRow.m + 1, now(), row.source || 'admin', row.category || 'mix',
+        row.account_handle, maxRow.m + 1, now(),
+        // Seed reel bot ke naam par nahi gini jayegi — imaandaar hisaab.
+        String(row.source || '').startsWith('seed') ? 'seed' : 'bot',
+        row.source || 'admin', row.category || 'mix',
         row.bot_id || 0, row.seen_count || 1);
       activated += 1;
     }
@@ -5514,6 +5517,100 @@ function activateQueuedInstagramLinks(count) {
   }
   if (activated) setSetting('ig_link_bot_last_activated_at', String(now()));
   return activated;
+}
+
+// ---- Seed reel: pehla batch pakka lage ----
+// Discovery source (Bing/DuckDuckGo) Railway par band ho sakte hain, isliye
+// khule public search se mile aur official oEmbed se public/embed-योग्य
+// verify hue Hindi/Indian niche reel ke link yahan seed ke roop me hain
+// (2026-12-22 ko ikatthe kiye; Instagram login/scrape bilkul nahi hua).
+// Boot par ek hi baar: pehli ~10 turant feed me, baaki queue me bot ki
+// raftaar se. Duplicate/rejected/hatayi hui reel wapas nahi aati, aur
+// seed reel bot ki ginati me nahi judti (bot_id=0, source me 'seed').
+const IG_SEED_REELS = [
+  ["DgXiTkVibtV", "comedy", "@dr_gangadhar_s", "dr_gangadhar_s", "Share with your friends 😂 Hindi comedy, funny reels, desi comedy, relatable comedy, India"],
+  ["DgOyH2TT0Fx", "comedy", "@__hum_2__", "__hum_2__", "😜 Funny reels, Comedy video, Desi comedy, Hindi comedy, Funny moments, Relatable comedy, "],
+  ["Dg2791hS5sm", "shayari", "@doon_hindi_steno", "doon_hindi_steno", "hindi shayari, hindi poetry, hindi kavita, shayari on life, hindi poem, urdu shayari, deep"],
+  ["DfM7RuKC0sG", "comedy", "@pokiebhaiyaji", "pokiebhaiyaji", "दो दोस्तों की मजेदार कॉमेडी 😂 | Desi Funny Video | Hindi Comedy Shorts 🤣 desi comedy, hi"],
+  ["DgTsFvsTUQb", "motivation", "@deepak_fouji65", "deepak_fouji65", "अगर तू रोज़ थककर सोता है, तो ये तेरे लिए है... 💔 #hindimotivation #motivationalreels #lif"],
+  ["DhITCZeIXca", "facts", "@nowayfacts_hindi", "nowayfacts_hindi", "Wait For End 👀🍿 😈 अगले 10 सेकंड में क्या मैं तुम्हें गलत जवाब देने पर मजबूर कर सकता हूँ"],
+  ["DgEw0EZBnoO", "comedy", "@tannu_irl_", "tannu_irl_", "Smjhee?? Hindi comedy, funny reels, desi humour, boy filter comedy, POV comedy, relatable "],
+  ["DQbr0ArDNiE", "cricket", "@icchindiofficial", "icchindiofficial", "आज लिचफील्ड के बल्ले ने क्रेज़ी शॉट्स से तहलका मचा दिया 🔥 📺 प्रसारण जानकारी: 🔗 in bio #"],
+  ["DgZ_Ij4p22b", "comedy", "@pihumeena__11", "pihumeena__11", "Funny video 😂, Hindi comedy, funny reels, desi comedy, Indian comedy, relatable comedy, c"],
+  ["Dgcp2qbzlae", "shayari", "@99.shayarii", "99.shayarii", "⚜️🔱💯99.shayari . Hindi shayari status, motivational video hindi, deep thoughts in hindi,"],
+  ["DgmsThxPtiO", "news", "@indin_news", "indin_news", "डेढ़ साल का प्यार,वीडियो कॉल पर इंकार फिर मौत...गुलफ्शा को मिली \"मोहब्बत की सजा\""],
+  ["DgOcXsfSFdh", "motivation", "@deepak_fouji65", "deepak_fouji65", "ग्राउंड जाने वाला ही ये सच जानता है... 🔥 #hindimotivation #motivationalreels #armylover #"],
+  ["Dg6W6pztJud", "comedy", "@yng.neeraj_18", "yng.neeraj_18", "Ye thik nhi hai 😂🙈 - Hindi Comedy Video - Desi Comedy - Village Comedy - Indian Village "],
+  ["Dg4J0JYRa2x", "comedy", "@rajeev.m.mehra", "rajeev.m.mehra", "Dunia Barbaad 😂😬 Hindi Comedy Reel, Funny Video, Desi Comedy, Indian Comedy, Comedy Skit"],
+  ["DhKOPjugloG", "shayari", "@ruchi_lovesyou", "ruchi_lovesyou", "Umeed aur pyaar ! shayari, hindi shayari, urdu shayari, hindi poetry, urdu poetry, poetry "],
+  ["DgHTyQapgnt", "comedy", "@pihumeena__11", "pihumeena__11", "funny videos, hindi comedy, desi comedy, funny reels, relatable comedy, comedy clips, Indi"],
+  ["DgWqYb9hqal", "motivation", "@rashkiawaz", "rashkiawaz", "किसी को हराना ज़रूरी नहीं, कभी-कभी खुद को संभाल लेना ही सबसे बड़ा जवाब होता है। @rashkiawa"],
+  ["Dgjrj--S1Ek", "facts", "@hindifact43", "hindifact43", "😱 Parle-G के पैकेट वाली बच्ची आखिर कौन है? 60 साल पुराना सच जानकर हैरान रह जाओगे! 🤯 Parl"],
+  ["DgVNU5pCkxg", "comedy", "@dr_gangadhar_s", "dr_gangadhar_s", "It's not easy being Man 😭 Hindi comedy, funny reels, desi comedy, relatable comedy, India"],
+  ["DfwWCkdFfCP", "cricket", "@starsportsindia", "starsportsindia", "\"Bharat ki aan hai, Bharat ki shaan hai, Indian cricket ka sammaan hai.\" 🗣️🇮🇳 Relive th"],
+  ["Dgh82fWso06", "comedy", "@gajab_ke_lounde", "gajab_ke_lounde", "Hogi ki nhi 😅 Hindi Comedy, Funny Video, Desi Comedy, Viral Comedy, Trending Reels, Funny"],
+  ["DhKEvz2MZtP", "shayari", "@prafullinked", "prafullinked", "Tune ashkon ka bhandaar diya, maine yaad mein teri baha diya. Tune chand dino ka pyaar diy"],
+  ["DhAe9TlByO9", "news", "@reportbharat", "reportbharat", "रोबोटिक्स में भारत ने रचा इतिहास, दुनिया की 482 टीमों को पीछे छोड़ बना नंबर-1 सोचिए, दुनिय"],
+  ["DhDTaDsyU9U", "motivation", "@swatii.writes", "swatii.writes", "Mujhe pata hai din mushkil hai.. par yakeen maano tum ye din kaat lo ge 🥹❤️ [[HINDI MOTIV"],
+  ["DghEK33BZRi", "comedy", "@ctrl_alt_delulu00", "ctrl_alt_delulu00", "Hum pagal 🥴 [Hindi funny video, Indian comedy, desi humour, relatable Indian memes, funny"],
+  ["DeolwF9tquy", "comedy", "@hasihihasiofficial", "hasihihasiofficial", "नवरात्रि में देसी अलार्म 😂🥁 . . . [ Hindi Comedy, Hindi Funny Video, Funny Reels, Hindi "],
+  ["DfL5iGzBDOi", "shayari", "@bunty_kothari17", "bunty_kothari17", "Hindi shayari status, motivational video hindi, deep thoughts in hindi, trending shayari r"],
+  ["DgKfqQPJTUO", "comedy", "@aniket__tak", "aniket__tak", "₹20 ke liye itna bada risk? 😂💀 ​hindi comedy shorts, funny video, fake blind man prank, "],
+  ["DgPuoqVNDaR", "motivation", "@ak__techwala", "ak__techwala", "पढ़कर मन शांत हो गया .? . . . #Zindagi #Naseeb #Motivation #LifeQuotes #HindiShayari"],
+  ["Df3njaWBeSx", "facts", "@socho.toh.jano", "socho.toh.jano", "भारत में सैकड़ों भाषाएँ हैं, फिर भी तीन देश के पास इससे ज़्यादा हैं। 🤯 सबसे ज़्यादा भाषाए"],
+  ["DgXU-yZNvX_", "comedy", "@shamm.oncamm", "shamm.oncamm", "Fr 🤪 . . . (comedy, funny videos, relatable comedy, desi humour, Indian comedy, funny mom"],
+  ["DhNSBQSRWbd", "cricket", "@cricketfiless", "cricketfiless", "350 runs ka thrill tabhi hai, jab 150 bhi mushkil lage. 🎯 Shoaib Akhtar, Virat Kohli, Har"],
+  ["DgVK7-oPwJs", "comedy", "@aniroudhbharrdwaj", "aniroudhbharrdwaj", "Dost ki aakhri ichha 🤡 . . . Tirvi comedy, funny tirvi video, last wish comedy, dost ki a"],
+  ["DhNiQccBwJL", "shayari", "@poetinsightry", "poetinsightry", "माफ़ करना नहीं ला सका चाँद तारे तुम्हारे लिए ।...... . . Poetry Credits/काव्य श्रेय : To Wh"],
+  ["DftwogRTnW-", "news", "@cwnnewsindia", "cwnnewsindia", "बिग बॉस contestant लव गिल और कॉमेडियन गुरप्रीत घुग्गी 5 करोड़ और अबॉर्शन ? https://youtube"],
+  ["DMpwISLT2aF", "motivation", "@motivational_nd", "motivational_nd", "Reel पसंद आए तो Ek Like और Follow करे। . . . Best Motivational Quotes In Hindi Motivation "],
+  ["Dg5DVD8yINo", "comedy", "@rekhagupta1987", "rekhagupta1987", "Saas bahu ka pyar 🥰🫶 . . ( Indian Mom Comedy, Gen Z Humour, Desi Humour, Relatable India"],
+  ["DgiCtzkyNXT", "comedy", "@lavish_jaat_8", "lavish_jaat_8", "Activa vs R1 five 🤣 wait for end Hindi Comedy Desi Comedy Indian Comedy, Comedy Videos Fu"],
+  ["DfeVdZeN7za", "shayari", "@writtebyhr", "writtebyhr", "Hindi shayari status, motivational video hindi, deep thoughts in hindi, trending shayari r"],
+  ["DfMv_gKvrXU", "comedy", "@indiancomedy_01", "indiancomedy_01", "🌚😂😂 . . Viral, funny, trending, comedy . #viral #funny #trending #comedy #fyp"],
+  ["DekJ7HkSuts", "motivation", "@thetalesof_taraa", "thetalesof_taraa", "वक़्त बदलेगा🔥🧿 . motivational reel, Hindi motivation, self growth, never give up, succes"],
+  ["DhEw1IVvEqc", "facts", "@3d.gyani", "3d.gyani", "भारतीय ट्रेन के कोच #facts #railway #facts"],
+  ["Df7GA_EPQMO", "comedy", "@comedian_shubhu", "comedian_shubhu", "India 🇮🇳🆚 china 🇨🇳 😂😎 . . . . #india #trending #trendingreels #comedy #funny [comed"],
+  ["Dg5EGFGTv28", "cricket", "@thatcricketmuse", "thatcricketmuse", "Absolute cinema it would be! . . . . . . . . . . #cricket #indiancricket #viratkohli #gaut"],
+  ["DgfOPC_SRwl", "comedy", "@i.aashiv", "i.aashiv", "Yha too kuch ulta he hoogya😂😂 @shallu_dhankhar Indian funny video,trending indian rapido"],
+  ["DgaDL5VAtaj", "shayari", "@melancholy___verses", "melancholy___verses", "Kya hun mein tumhare lie ? #explore #fyp #kavita #hindishayari #poem [hindi poetry, shayar"],
+  ["DfeV0_jvWoh", "motivation", "@divinevibesonly1", "divinevibesonly1", "#Universepart196"],
+  ["DhHX7lkBN2w", "facts", "@nowayfacts_hindi", "nowayfacts_hindi", "Wait For End 👀💎 😳 सोचो अगर तुम गलती से Neptune पर गिर जाओ तो क्या होगा? यहां कोई ठोस जम"],
+  ["DgAGQqpSzxI", "facts", "@desiwowtheory", "desiwowtheory", "Aloo Hindustani nahi hai. Kareeb 400 saal pehle tak hamari thaali mein tha hi nahi. 🥔 Sou"],
+  ["DgE7qU2Bwnd", "facts", "@desiwowtheory", "desiwowtheory", "Angrez yahan se sirf Kohinoor nahi le gaye. Yeh saat shabd bhi le gaye. 📖 Jungle, bungalo"],
+  ["DhKh0JRzyxj", "cricket", "@indiancricketteam", "indiancricketteam", "Runs, consistency and energy that made a difference! 💪🔥 And the Impact Player of the ODI"],
+  ["DgIQ0UvPQpO", "cricket", "@caughtintheapex", "caughtintheapex", "what a record breaker 😳😳 . . . . . . [india, cricket, indian A team, UAE, rising star as"],
+];
+function seedInstagramReels() {
+  ensureInstagramBotTables();
+  if (getSetting('ig_seed_reels_v1') === '1') return { seeded: 0, activated: 0, skipped: 'done' };
+  let seeded = 0;
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO instagram_link_queue
+       (shortcode, permalink, kind, title, account_name, account_handle, category, source, status, created_at, bot_id, seen_count)
+     VALUES (?, ?, 'reel', ?, ?, ?, ?, 'seed (public search se verified)', 'queued', ?, 0, 1)`
+  );
+  for (const [code, category, handle, author, title] of IG_SEED_REELS) {
+    const inFeed = db.prepare('SELECT id FROM instagram_embeds WHERE shortcode=?').get(code);
+    const inQueue = db.prepare('SELECT id FROM instagram_link_queue WHERE shortcode=?').get(code);
+    if (inFeed || inQueue) continue; // duplicate/rejected/hatayi — wapas kabhi nahi
+    const info = insert.run(code, `https://www.instagram.com/reel/${code}/`,
+      String(title || '').slice(0, 160), String(author || '').slice(0, 80),
+      String(handle || '').slice(0, 40), category, now());
+    if (info.changes) seeded += 1;
+  }
+  setSetting('ig_seed_reels_v1', '1');
+  let activated = 0;
+  const activeCount = db.prepare('SELECT COUNT(*) AS c FROM instagram_embeds').get().c;
+  if (activeCount < 10) {
+    activated = activateQueuedInstagramLinks(10 - activeCount);
+    if (activated) {
+      setSetting('ig_link_bot_first_batch_done', '1');
+      setSetting('ig_link_bot_last_message',
+        `Seed se pehla batch laga: ${activated} reel. Baaki queue se bot ki raftaar se lagengi, naye link public source khulte hi bot dhundhega.`);
+    }
+  }
+  return { seeded, activated };
 }
 // Samay par chalne wala kaam: roz ki tay sankhya ke hisab se antar rakh
 // kar queue se link feed me lagao. Bot band ho to kuch nahi hota.
@@ -5627,9 +5724,11 @@ async function discoverInstagramLinks({ force = false } = {}) {
   // rehta tha aur pehla batch kabhi lagta hi nahi tha). Pehla batch
   // baaki ho to har 10 minute me phir koshish, taaki reel jald lage.
   const firstBatchPending = getSetting('ig_link_bot_first_batch_done') !== '1';
+  // 9 minute rakha hai taaki 10-minute wala scheduler chakkar kuch second
+  // pehle aa jaye to koshish agle chakkar (20 minute) tak na tal jaye.
   const discoveryGap = firstBatchPending
-    ? 10 * 60 * 1000
-    : (cfg.lastError ? 30 * 60 * 1000 : 60 * 60 * 1000);
+    ? 9 * 60 * 1000
+    : (cfg.lastError ? 29 * 60 * 1000 : 59 * 60 * 1000);
   if (!force && cfg.lastDiscoveryAt && now() - cfg.lastDiscoveryAt < discoveryGap) {
     return { found: 0, skipped: cfg.lastError ? 'backoff' : 'wait' };
   }
@@ -10581,6 +10680,7 @@ seedYouTubeShorts();
 seedYouTubeChannels();
 ensureInstagramBotTables();
 if (process.env.NODE_ENV !== 'test') {
+  try { seedInstagramReels(); } catch { /* seed na lage to bot khoj se aage badhega */ }
   refreshYouTubeAutoFeed(false).catch(() => {});
   setInterval(() => refreshYouTubeAutoFeed(false).catch(() => {}), 30 * 60 * 1000).unref?.();
   // Instagram Link Bot: har 10 minute me dekho queue se link lagana hai
@@ -10611,4 +10711,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, db, testMail };
+module.exports = { app, server, db, testMail, seedInstagramReels };
