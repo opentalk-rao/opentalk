@@ -1420,7 +1420,19 @@ html[data-theme="dark"] .site-status-note { background: #3a2c12; color: #f2cf8f;
 }
 .yt-short-item { background: #000; }
 
-.yt-short-frame-wrap { position: absolute; inset: 0; }
+/* Asal YouTube player saaf dikhe: hamari parat player ko dhakti nahi.
+   Player upar poora, creator/Subscribe/title aur action button neeche
+   kaale hisse me — player ke apne controls/title bilkul khule. */
+.yt-short-frame-wrap { position: absolute; inset: 0 0 98px 0; }
+.yt-short-item .embed-creator-bottom {
+  right: 0; height: 98px; box-sizing: border-box;
+  padding: 10px 12px 8px 14px; background: #000;
+}
+.yt-short-item .embed-creator-title { max-width: calc(100% - 250px); }
+.yt-short-item .embed-actions {
+  right: 8px; bottom: 10px; flex-direction: row; gap: 12px;
+}
+.yt-short-item .embed-progress { display: none; }
 .yt-short-thumb {
   position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; display: block; background: #111;
@@ -2264,6 +2276,13 @@ body.guest-mode .chat-placeholder { display: none !important; }
   white-space: nowrap; color: #fff; text-decoration: none;
   font-size: 15.5px; font-weight: 750; pointer-events: auto;
   text-shadow: 0 1px 6px rgba(0,0,0,.8);
+  background: none; border: 0; padding: 0; font-family: inherit;
+  text-align: left; cursor: pointer;
+}
+button.embed-creator-avatar { cursor: pointer; padding: 0; font-family: inherit; }
+button.embed-creator-title {
+  background: none; border: 0; padding: 0; font-family: inherit;
+  text-align: left; cursor: pointer; pointer-events: auto; width: 100%;
 }
 .embed-subscribe-btn, .reel-follow-btn {
   flex: none; pointer-events: auto; background: #fff; color: #111;

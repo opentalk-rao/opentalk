@@ -2410,6 +2410,12 @@ function rememberQrUserFromUrl() {
   }
   const postId = params.get('p');
   if (postId && /^\d+$/.test(postId)) sessionStorage.setItem('ot-pending-post', postId);
+  // OpenTalk ka apna Shorts share link (?shorts=<videoId>): khulne par
+  // wahi Short website ke andar chale, YouTube par redirect nahi.
+  const shortId = params.get('shorts');
+  if (shortId && /^[A-Za-z0-9_-]{5,20}$/.test(shortId)) {
+    sessionStorage.setItem('ot-pending-short', shortId);
+  }
 }
 async function openPendingQrUser() {
   const username = sessionStorage.getItem('ot-pending-user');
@@ -5255,6 +5261,15 @@ $('reels-mode-youtube').addEventListener('click', () => setReelsMode('youtube'))
 $('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagram'));
 
 async function loadYtShorts() {
+  const pendingShort = sessionStorage.getItem('ot-pending-short');
+  if (pendingShort && !state.ytSearchQuery) {
+    sessionStorage.removeItem('ot-pending-short');
+    state.ytSearchQuery = pendingShort;
+    $('shorts-search-input').value = pendingShort;
+    $('shorts-search-bar').hidden = false;
+    $('btn-shorts-search-clear').hidden = false;
+    history.replaceState(null, '', location.pathname);
+  }
   const feed = $('yt-shorts-feed');
   // Har baar khulne par nayi list + alag kram (shuffle), taaki wahi
   // video baar-baar na aaye aur scroll par nayi-nayi milti rahein.
@@ -5282,6 +5297,7 @@ function ytEmbedSrc(short) {
     autoplay: '1',
     mute: state.ytShortsMuted ? '1' : '0',
     playsinline: '1',
+    controls: '1',
     rel: '0',
     loop: '1',
     playlist: short.videoId,
@@ -5373,15 +5389,35 @@ function embedActionRail(context, shareUrl, shareTitle) {
 // Screenshot jaisa neeche ka hissa: gol DP, @id, safed Subscribe/Follow
 // button aur ek line title. DP ke liye asal photo na ho to naam ka pehla
 // akshar dikhta hai — nakli photo/ginti nahi banti.
-function embedCreatorBar({ handle, name, url, actionLabel, title }) {
+function embedCreatorBar({ handle, name, url, actionLabel, title,
+  onCreator = null, onAction = null, onTitle = null, actionText = '' }) {
   const clean = String(handle || '').trim();
   const displayHandle = clean ? (clean.startsWith('@') ? clean : `@${clean}`) : '';
   const bottom = el('div', 'embed-creator-bottom');
   const row = el('div', 'embed-creator-row');
-  const avatar = el('span', 'embed-creator-avatar', initials(name, clean.replace(/^@/, '')));
-  avatar.setAttribute('aria-hidden', 'true');
+  const avatar = el(onCreator ? 'button' : 'span', 'embed-creator-avatar',
+    initials(name, clean.replace(/^@/, '')));
+  if (onCreator) {
+    avatar.type = 'button';
+    avatar.setAttribute('aria-label', `${displayHandle || name} ki Shorts OpenTalk me dekho`);
+    avatar.addEventListener('click', onCreator);
+  } else {
+    avatar.setAttribute('aria-hidden', 'true');
+  }
   row.appendChild(avatar);
-  if (displayHandle && url) {
+  if (onCreator && (displayHandle || name)) {
+    // YouTube Shorts: channel tap OpenTalk ke andar hi usi channel ki
+    // Shorts kholta hai — YouTube app/site par redirect kabhi nahi.
+    const idBtn = el('button', 'embed-creator-id', displayHandle || name);
+    idBtn.type = 'button';
+    idBtn.setAttribute('aria-label', `${displayHandle || name} ki Shorts OpenTalk me dekho`);
+    idBtn.addEventListener('click', onCreator);
+    row.appendChild(idBtn);
+    const action = el('button', 'embed-subscribe-btn', actionText || actionLabel);
+    action.type = 'button';
+    action.addEventListener('click', () => { if (onAction) onAction(action); });
+    row.appendChild(action);
+  } else if (displayHandle && url) {
     const idLink = el('a', 'embed-creator-id', displayHandle);
     idLink.href = url;
     idLink.target = '_blank';
@@ -5389,8 +5425,7 @@ function embedCreatorBar({ handle, name, url, actionLabel, title }) {
     idLink.setAttribute('aria-label', `${displayHandle} ka channel kholo`);
     row.appendChild(idLink);
     const action = el('a', 'embed-subscribe-btn', actionLabel);
-    action.href = actionLabel === 'Subscribe' && !url.includes('?')
-      ? `${url}?sub_confirmation=1` : url;
+    action.href = url;
     action.target = '_blank';
     action.rel = 'noopener noreferrer';
     row.appendChild(action);
@@ -5398,7 +5433,14 @@ function embedCreatorBar({ handle, name, url, actionLabel, title }) {
     row.appendChild(el('span', 'embed-creator-id', name));
   }
   bottom.appendChild(row);
-  if (title) bottom.appendChild(el('p', 'embed-creator-title', title));
+  if (title && onTitle) {
+    const titleBtn = el('button', 'embed-creator-title', title);
+    titleBtn.type = 'button';
+    titleBtn.addEventListener('click', onTitle);
+    bottom.appendChild(titleBtn);
+  } else if (title) {
+    bottom.appendChild(el('p', 'embed-creator-title', title));
+  }
   const progress = el('div', 'embed-progress');
   progress.setAttribute('aria-hidden', 'true');
   progress.appendChild(el('span', 'embed-progress-fill'));
@@ -5426,15 +5468,47 @@ function ytShortNode(short) {
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   wrap.appendChild(frame);
   item.appendChild(wrap);
+  // YouTube Shorts ka har tap OpenTalk ke andar rahega: channel tap par
+  // andar hi usi channel ki Shorts search, Subscribe andar ki pasand,
+  // title tap par wahi Short andar phir chale, share par OpenTalk ka
+  // apna link. Asal YouTube link data me rehta hai (admin/attribution),
+  // aam user ko YouTube app/site par kabhi nahi bhejte.
+  const subKey = String(short.channelHandle || short.channelName || '').toLowerCase();
+  const readSubs = () => {
+    try { return JSON.parse(localStorage.getItem('opentalk-yt-subs') || '[]'); }
+    catch { return []; }
+  };
   item.appendChild(embedCreatorBar({
-    handle: short.channelHandle, name: short.channelName, url: short.channelUrl,
+    handle: short.channelHandle, name: short.channelName, url: '',
     actionLabel: 'Subscribe', title: short.title,
+    actionText: subKey && readSubs().includes(subKey) ? 'Subscribed' : 'Subscribe',
+    onCreator: () => {
+      const q = String(short.channelHandle || short.channelName || '')
+        .replace(/^@/, '').trim();
+      if (!q) return;
+      $('shorts-search-input').value = q;
+      $('shorts-search-bar').hidden = false;
+      runShortsSearch();
+      showToast(`${short.channelHandle || short.channelName} ki Shorts OpenTalk me`);
+    },
+    onAction: (btn) => {
+      if (!subKey) return;
+      const subs = readSubs();
+      const at = subs.indexOf(subKey);
+      if (at >= 0) subs.splice(at, 1); else subs.push(subKey);
+      try { localStorage.setItem('opentalk-yt-subs', JSON.stringify(subs)); } catch { /* ignore */ }
+      btn.textContent = at >= 0 ? 'Subscribe' : 'Subscribed';
+      showToast(at >= 0 ? 'Subscribe hata diya.' : 'Subscribe ho gaya — OpenTalk me hi rahega.');
+    },
+    onTitle: () => {
+      item.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (item.dataset.playing === '1') frame.src = ytEmbedSrc(short);
+    },
   }));
-
 
   const actions = embedActionRail(
     { mode: 'youtube', shortId: short.id, videoId: short.videoId },
-    short.watchUrl || `https://youtube.com/shorts/${short.videoId}`,
+    `${location.origin}/?shorts=${encodeURIComponent(short.videoId)}`,
     short.title || 'YouTube Short');
   const soundWrap = el('div', 'yt-short-action');
   const soundBtn = el('button', 'yt-short-action-btn');
