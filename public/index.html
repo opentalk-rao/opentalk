@@ -6,7 +6,7 @@
 <title>OpenTalk — Email se login, bina SIM ke chat</title>
 <meta name="description" content="OpenTalk: email OTP se login karo, @username se doston se chat karo. Number dikhane ki zaroorat nahi.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222e">
+<link rel="stylesheet" href="/style.css?v=20261222f">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -31,6 +31,8 @@
       <label for="login-email">Tumhara email</label>
       <input id="login-email" type="email" autocomplete="email" placeholder="naam@example.com">
       <button id="btn-send-code" class="btn primary">Code bhejo</button>
+      <button id="btn-guest-shorts" class="btn ghost" type="button">Bina login Shorts dekho</button>
+      <p class="small muted guest-note">Bina login sirf YouTube Shorts aur Instagram reel dekh sakte ho. Like, comment, chat ya post ke liye login lagega.</p>
     </div>
     <div id="login-step-code" hidden>
       <p class="muted" id="code-sent-msg"></p>
@@ -174,6 +176,7 @@
               <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube Shorts</button>
               <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
             </div>
+            <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Login karo</button>
           </div>
           <div id="google-login-banner" class="google-login-banner">
             <a id="btn-google-login" class="google-login-btn" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;continue=https%3A%2F%2Fwww.youtube.com%2F" target="_blank" rel="noopener noreferrer">Google se login karo</a>
@@ -652,6 +655,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222e"></script>
+<script src="/app.js?v=20261222f"></script>
 </body>
 </html>

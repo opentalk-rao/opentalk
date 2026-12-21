@@ -18,6 +18,8 @@ const state = {
   pendingChatFile: null,
   fileSharingEnabled: true,
   fileMaxMb: 25,
+  guest: false,
+  guestReturn: null,
 };
 
 
@@ -368,6 +370,168 @@ function showView(id) {
   }
 }
 
+// ---------------------------------------------------------------- guest mode
+// Bina login sirf public YouTube Shorts / Instagram reel. Like/comment/
+// share/save/chat/post dabane par email OTP sign-up sheet khulti hai,
+// login ke baad wahi video par wapas aate hain.
+function currentGuestContext(action) {
+  const mode = state.reelsMode === 'instagram' ? 'instagram' : 'youtube';
+  const feed = $(mode === 'instagram' ? 'ig-feed' : 'yt-shorts-feed');
+  const items = feed ? [...feed.querySelectorAll('.reel-item')] : [];
+  const item = items.find((x) => x.dataset.playing === '1')
+    || items.find((x) => {
+      const r = x.getBoundingClientRect();
+      return r.bottom > 80 && r.top < window.innerHeight - 80;
+    }) || items[0];
+  return {
+    action: action || 'login',
+    mode,
+    shortId: item ? item.dataset.shortId : null,
+    videoId: item ? item.dataset.videoId : null,
+    embedId: item ? item.dataset.embedId : null,
+    shortcode: item ? item.dataset.shortcode : null,
+  };
+}
+function showReelsPane(load = true) {
+  document.querySelectorAll('.tab').forEach((t) =>
+    t.classList.toggle('active', t.dataset.tab === 'reels'));
+  for (const pane of ['chats', 'updates', 'reels', 'communities', 'calls', 'you']) {
+    $(`pane-${pane}`).hidden = pane !== 'reels';
+  }
+  $('pane-calls').classList.remove('calls-overlay');
+  $('btn-new-chat').hidden = true;
+  if (load) loadReels(true);
+}
+function enterGuest() {
+  state.guest = true;
+  state.me = null;
+  document.body.classList.add('guest-mode');
+  $('btn-guest-login').hidden = false;
+  hideSplash();
+  showView('view-main');
+  showReelsPane(true);
+}
+function exitGuestUi() {
+  state.guest = false;
+  document.body.classList.remove('guest-mode');
+  $('btn-guest-login').hidden = true;
+}
+async function restoreGuestReturn() {
+  const ret = state.guestReturn;
+  if (!ret) return false;
+  state.guestReturn = null;
+  showReelsPane(false);
+  setReelsMode(ret.mode, false);
+  const feed = $(ret.mode === 'instagram' ? 'ig-feed' : 'yt-shorts-feed');
+  let item = null;
+  const findItem = () => [...feed.querySelectorAll('.reel-item')].find((x) =>
+    (ret.videoId && x.dataset.videoId === String(ret.videoId))
+    || (ret.shortId && x.dataset.shortId === String(ret.shortId))
+    || (ret.shortcode && x.dataset.shortcode === String(ret.shortcode))
+    || (ret.embedId && x.dataset.embedId === String(ret.embedId)));
+  item = findItem();
+  if (!item) {
+    await loadReels(true);
+    item = findItem();
+  }
+  if (item) {
+    item.scrollIntoView({ block: 'start' });
+    // IntersectionObserver playing item ko khud chalu karega; pakka karne
+    // ke liye thodi der baad ek baar phir wahi jagah rakho.
+    setTimeout(() => item.scrollIntoView({ block: 'start' }), 350);
+  }
+  return true;
+}
+function openGuestSignup(action, context) {
+  state.guestReturn = context || currentGuestContext(action);
+  const labels = {
+    like: 'Like karne ke liye login karo',
+    comment: 'Comment karne ke liye login karo',
+    share: 'Share karne ke liye login karo',
+    save: 'Save karne ke liye login karo',
+    chat: 'Chat karne ke liye login karo',
+    post: 'Post karne ke liye login karo',
+    login: 'OpenTalk me login karo',
+  };
+  openGenericSheet(labels[action] || labels.login, (body, close) => {
+    body.appendChild(el('p', 'muted',
+      'Email par 6-digit code aayega. SIM ya number ki zaroorat nahi. '
+      + 'Login ke baad tum wahi video par wapas aa jaoge.'));
+    const emailLabel = el('label', '', 'Tumhara email');
+    const email = el('input', 'guest-signup-input');
+    email.type = 'email'; email.autocomplete = 'email';
+    email.placeholder = 'naam@example.com';
+    const sendBtn = el('button', 'btn primary block', 'Code bhejo');
+    sendBtn.type = 'button';
+    const codeWrap = el('div', 'guest-signup-code');
+    codeWrap.hidden = true;
+    const sentMsg = el('p', 'muted small');
+    const codeLabel = el('label', '', '6-digit code');
+    const code = el('input', 'guest-signup-input');
+    code.type = 'text'; code.inputMode = 'numeric';
+    code.autocomplete = 'one-time-code'; code.maxLength = 6;
+    code.placeholder = '123456';
+    const verifyBtn = el('button', 'btn primary block', 'Login karo');
+    verifyBtn.type = 'button';
+    const error = el('p', 'error');
+    error.setAttribute('role', 'alert');
+    codeWrap.append(sentMsg, codeLabel, code, verifyBtn);
+    body.append(emailLabel, email, sendBtn, codeWrap, error);
+    sendBtn.addEventListener('click', async () => {
+      error.textContent = '';
+      const value = email.value.trim();
+      if (!value) { error.textContent = 'Pehle email daalo.'; return; }
+      sendBtn.disabled = true;
+      try {
+        const data = await api('/api/auth/request-otp',
+          { method: 'POST', body: { email: value } });
+        state.email = value;
+        sentMsg.textContent = data.message;
+        codeWrap.hidden = false;
+        code.focus();
+      } catch (e) { error.textContent = e.message; }
+      finally { sendBtn.disabled = false; }
+    });
+    verifyBtn.addEventListener('click', async () => {
+      if (verifyBtn.disabled) return;
+      error.textContent = '';
+      verifyBtn.disabled = true;
+      try {
+        const data = await api('/api/auth/verify-otp', {
+          method: 'POST',
+          body: { email: state.email || email.value.trim(), code: code.value.trim() },
+        });
+        state.me = data.user;
+        close();
+        afterLogin();
+      } catch (e) { error.textContent = e.message; }
+      finally { verifyBtn.disabled = false; }
+    });
+    email.focus();
+  });
+}
+function requireLoginFor(action, context) {
+  if (!state.guest && state.me) return false;
+  openGuestSignup(action, context);
+  return true;
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const guestBtn = $('btn-guest-shorts');
+  if (guestBtn) guestBtn.addEventListener('click', enterGuest);
+  const loginBtn = $('btn-guest-login');
+  if (loginBtn) loginBtn.addEventListener('click', () => openGuestSignup('login'));
+  // Document capture: purane button handler se pehle guest rok lage.
+  document.addEventListener('click', (e) => {
+    if (!state.guest) return;
+    const hit = e.target.closest(
+      '#btn-header-create, #btn-notifications, #btn-header-dm, #btn-calls-history, #btn-new-chat');
+    if (!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openGuestSignup(hit.id === 'btn-header-create' ? 'post' : 'chat');
+  }, true);
+});
+
 // ---------------------------------------------------------------- theme
 function applyTheme(dark) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -448,6 +612,7 @@ $('btn-save-profile').addEventListener('click', async () => {
 });
 
 function afterLogin() {
+  exitGuestUi();
   hideSplash();
   if (!state.me.profileComplete) {
     showView('view-profile');
@@ -458,8 +623,10 @@ function afterLogin() {
 
 // ---------------------------------------------------------------- app
 async function enterApp() {
+  exitGuestUi();
   hideSplash();
   showView('view-main');
+  const guestBack = state.guestReturn ? restoreGuestReturn() : null;
   renderYou();
   connectSocket();
   loadAnnouncements();
@@ -470,7 +637,8 @@ async function enterApp() {
   loadNotes();
   loadCloseFriends();
   await loadChats();
-  await openPendingQrUser();
+  if (guestBack) await guestBack;
+  else await openPendingQrUser();
 }
 function renderYou() {
   const me = state.me;
@@ -571,8 +739,12 @@ function renderGroupList() {
 // tabs
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
     const name = tab.dataset.tab;
+    if (state.guest && name !== 'reels') {
+      openGuestSignup(name === 'chats' ? 'chat' : 'login');
+      return;
+    }
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
     for (const pane of ['chats', 'updates', 'reels', 'communities', 'calls', 'you']) {
       $(`pane-${pane}`).hidden = pane !== name;
     }
@@ -607,6 +779,8 @@ async function logout() {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   if (state.socket) state.socket.disconnect();
   state.me = null; state.chats = []; state.currentChat = null;
+  state.guestReturn = null;
+  exitGuestUi();
   showView('view-login');
 }
 $('menu-logout').addEventListener('click', logout);
@@ -4918,8 +5092,8 @@ function unloadYtShorts(exceptItem) {
 }
 async function loadReels() {
   // Reels tab me sirf YouTube Shorts / Instagram embed chalte hain.
-  if (state.reelsMode === 'instagram') loadIgEmbeds();
-  else loadYtShorts();
+  if (state.reelsMode === 'instagram') return loadIgEmbeds();
+  return loadYtShorts();
 }
 function renderLegacyReels() {
   const feed = $('reel-feed');
@@ -4946,7 +5120,7 @@ function observeReels() {
 // ---------------------------------------------------------------- YouTube Shorts
 // Sirf YouTube ka official embed player chalta hai — download/copy nahi,
 // view asal channel ko jata hai. Dikhne wale Short ka hi iframe load hota hai.
-function setReelsMode(mode) {
+function setReelsMode(mode, load = true) {
   state.reelsMode = mode === 'instagram' ? 'instagram' : 'youtube';
   for (const m of ['youtube', 'instagram']) {
     const btn = $(`reels-mode-${m}`);
@@ -4960,7 +5134,7 @@ function setReelsMode(mode) {
   $('ig-feed').hidden = state.reelsMode !== 'instagram';
   if (state.reelsMode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
   if (state.reelsMode !== 'instagram') $('ig-empty').hidden = true;
-  loadReels();
+  if (load) loadReels();
 }
 $('reels-mode-youtube').addEventListener('click', () => setReelsMode('youtube'));
 $('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagram'));
@@ -5029,9 +5203,44 @@ function observeYtShorts() {
   }, { root: feed, threshold: [0.6] });
   feed.querySelectorAll('.yt-short-item').forEach((item) => state.ytObserver.observe(item));
 }
+function embedActionRail(context, shareUrl, shareTitle) {
+  const actions = el('div', 'yt-short-actions embed-actions');
+  const defs = [
+    ['like', 'heart', 'Like'],
+    ['comment', 'comment', 'Comment'],
+    ['share', 'send', 'Share'],
+    ['save', 'bookmark', 'Save'],
+  ];
+  for (const [action, icon, label] of defs) {
+    const wrap = el('div', 'yt-short-action');
+    const btn = el('button', 'yt-short-action-btn');
+    btn.type = 'button';
+    btn.dataset.role = `embed-${action}`;
+    btn.setAttribute('aria-label', label);
+    btn.appendChild(iconNode(icon));
+    btn.addEventListener('click', async () => {
+      if (requireLoginFor(action, context)) return;
+      if (action === 'share') {
+        try {
+          if (navigator.share) await navigator.share({ title: shareTitle, url: shareUrl });
+          else {
+            await navigator.clipboard.writeText(shareUrl);
+            showToast('Link copy ho gaya.');
+          }
+        } catch { /* user ne share band kiya */ }
+        return;
+      }
+      showToast('Ye official player me chalta hai — like/comment wahi hoga.');
+    });
+    wrap.append(btn, el('span', 'yt-short-action-label', label));
+    actions.appendChild(wrap);
+  }
+  return actions;
+}
 function ytShortNode(short) {
   const item = el('article', 'reel-item yt-short-item');
   item.dataset.shortId = short.id;
+  item.dataset.videoId = short.videoId;
 
   const wrap = el('div', 'yt-short-frame-wrap');
   const thumb = document.createElement('img');
@@ -5052,7 +5261,10 @@ function ytShortNode(short) {
 
   item.appendChild(el('span', 'yt-short-badge', '▶ YouTube Shorts'));
 
-  const actions = el('div', 'yt-short-actions');
+  const actions = embedActionRail(
+    { mode: 'youtube', shortId: short.id, videoId: short.videoId },
+    short.watchUrl || `https://youtube.com/shorts/${short.videoId}`,
+    short.title || 'YouTube Short');
   const soundWrap = el('div', 'yt-short-action');
   const soundBtn = el('button', 'yt-short-action-btn', state.ytShortsMuted ? '🔇' : '🔊');
   soundBtn.type = 'button';
@@ -5141,6 +5353,7 @@ async function processIgEmbeds() {
 function igEmbedNode(embed) {
   const item = el('article', 'reel-item ig-item');
   item.dataset.embedId = embed.id;
+  item.dataset.shortcode = embed.shortcode;
   item.appendChild(el('span', 'yt-short-badge', '📷 Instagram'));
   const wrap = el('div', 'ig-embed-wrap');
 
@@ -5162,6 +5375,9 @@ function igEmbedNode(embed) {
   wrap.appendChild(fallback);
 
   item.appendChild(wrap);
+  item.appendChild(embedActionRail(
+    { mode: 'instagram', embedId: embed.id, shortcode: embed.shortcode },
+    embed.permalink, embed.title || 'Instagram reel'));
   return item;
 }
 
@@ -6466,8 +6682,15 @@ rememberQrUserFromUrl();
     state.me = data.user;
     afterLogin();
   } catch (e) {
-    hideSplash();
-    showView('view-login');
-    if (e && /suspend|band/.test(e.message || '')) $('login-error').textContent = e.message;
+    const suspended = e && /suspend|band/.test(e.message || '');
+    const pending = sessionStorage.getItem('ot-pending-user')
+      || sessionStorage.getItem('ot-pending-post');
+    if (!suspended && !pending) {
+      enterGuest();
+    } else {
+      hideSplash();
+      showView('view-login');
+      if (suspended) $('login-error').textContent = e.message;
+    }
   }
 })();

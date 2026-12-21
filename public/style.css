@@ -2175,3 +2175,23 @@ html[data-theme="dark"] .composer input { background: var(--bg); }
 .citizen-diary-row { padding: 8px 12px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
 .citizen-diary-row p { margin: 2px 0; }
 .lifeverse-tagline-foot { text-align: center; padding: 16px; font-style: italic; }
+
+/* Guest mode: bina login sirf Shorts/Instagram */
+.guest-note { margin-top: 10px; }
+#btn-guest-shorts { width: 100%; margin-top: 10px; }
+.guest-login-btn {
+  pointer-events: auto; flex: none; border: 0; cursor: pointer; font: inherit;
+  font-size: 13.5px; font-weight: 800; color: #111; background: #fff;
+  padding: 8px 14px; border-radius: 999px;
+}
+.guest-login-btn[hidden] { display: none; }
+body.guest-mode { background: #000; }
+body.guest-mode .chat-placeholder { display: none !important; }
+.guest-signup-input {
+  width: 100%; box-sizing: border-box; margin: 6px 0 12px;
+  padding: 13px 14px; border-radius: 12px; font: inherit;
+}
+.guest-signup-code { margin-top: 14px; }
+.embed-actions { bottom: 92px; }
+.embed-actions .yt-short-action-btn .icon svg { width: 24px; height: 24px; }
+.ig-item .embed-actions { z-index: 7; }
