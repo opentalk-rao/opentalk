@@ -4363,9 +4363,78 @@ function shuffledYouTubeShorts(category = 'mix') {
   }
   return out.slice(0, 200).map(youtubeShortView);
 }
+// Shorts search: hamari feed ke andar title/channel/handle/category se khoj.
+// Guest bhi khoj sakta hai; bahar YouTube search nahi hota.
+const YT_SEARCH_SYNONYMS = {
+  hansi: 'comedy', mazak: 'comedy', funny: 'comedy', joke: 'comedy',
+  khabar: 'news', samachar: 'news', takneek: 'tech', mobile: 'tech',
+  padhai: 'study', exam: 'study', khel: 'sports', cricket: 'sports',
+  josh: 'motivation', hausla: 'motivation', jaankari: 'facts', gyaan: 'facts',
+};
+function normalizeSearchText(v) {
+  return String(v || '').toLowerCase().normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0900-\u097f]+/g, ' ')
+    .trim().replace(/\s+/g, ' ');
+}
+function searchYouTubeShorts(query) {
+  ensureYouTubeColumns();
+  const q = normalizeSearchText(String(query || '').slice(0, 80));
+  const rows = db.prepare('SELECT * FROM youtube_shorts LIMIT 300').all();
+  const counts = {};
+  for (const r of rows) {
+    const c = normalizeYtCategory(r.category);
+    if (c !== 'mix') counts[c] = (counts[c] || 0) + 1;
+  }
+  const suggestions = YT_CATEGORIES.filter((c) => c !== 'mix' && counts[c])
+    .sort((a, b) => counts[b] - counts[a])
+    .map((c) => ({ id: c, label: YT_CATEGORY_LABELS[c], count: counts[c] }));
+  if (!q) return { query: '', shorts: [], suggestions };
+  const terms = q.split(' ').filter(Boolean).slice(0, 6);
+  const scored = [];
+  for (const row of rows) {
+    const cat = normalizeYtCategory(row.category);
+    const fields = {
+      title: normalizeSearchText(row.title),
+      channel: normalizeSearchText(`${row.channel_name || ''} ${row.channel_handle || ''}`),
+      category: normalizeSearchText(`${cat} ${YT_CATEGORY_LABELS[cat] || ''}`),
+      video: normalizeSearchText(row.video_id),
+    };
+    let score = 0;
+    let matchedAll = true;
+    for (const term of terms) {
+      const syn = YT_SEARCH_SYNONYMS[term];
+      let s = 0;
+      if (fields.title === q) s = Math.max(s, 100);
+      if (fields.title.startsWith(term)) s = Math.max(s, 60);
+      if (fields.title.includes(term)) s = Math.max(s, 45);
+      if (fields.channel.includes(term)) s = Math.max(s, 40);
+      if (fields.category.split(' ').includes(term) || (syn && cat === syn)) s = Math.max(s, 35);
+      if (fields.video.includes(term)) s = Math.max(s, 20);
+      if (!s) { matchedAll = false; break; }
+      score += s;
+    }
+    if (matchedAll) scored.push({ row, score });
+  }
+  scored.sort((a, b) => b.score - a.score
+    || (b.row.published_at || 0) - (a.row.published_at || 0)
+    || b.row.id - a.row.id);
+  return {
+    query: q,
+    shorts: scored.slice(0, 100).map(({ row }) => youtubeShortView(row)),
+    suggestions,
+  };
+}
 app.get('/api/youtube-shorts', guestFeedLimiter, async (req, res) => {
   await refreshYouTubeAutoFeed(false).catch(() => {});
   const category = normalizeYtCategory(req.query.category);
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (q) {
+    const found = searchYouTubeShorts(q);
+    return res.json({ ok: true, guest: !userFromRequest(req), category,
+      categories: YT_CATEGORIES.map((c) => ({ id: c, label: YT_CATEGORY_LABELS[c] })),
+      query: found.query, shorts: found.shorts, suggestions: found.suggestions,
+      autoEnabled: youtubeAutoEnabled() });
+  }
   res.json({ ok: true, guest: !userFromRequest(req), category,
     categories: YT_CATEGORIES.map((c) => ({ id: c, label: YT_CATEGORY_LABELS[c] })),
     shorts: shuffledYouTubeShorts(category), autoEnabled: youtubeAutoEnabled() });
