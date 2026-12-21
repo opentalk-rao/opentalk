@@ -3025,6 +3025,10 @@ test('bot hide: dusre user se chhupao to kahin na dikhe, admin ko dikhe, bulk hi
 });
 
 test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat link, CSP', async () => {
+  // Asal network par nirbhar nahi: RSS khaali stub (baad me khaas stub lagega)
+  globalThis.__opentalkTrendFetch = async () => ({
+    ok: true, status: 200, text: async () => '<?xml version="1.0"?><feed></feed>',
+  });
   const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
   const user = await loginUser('ytviewer@example.com', 'Viewer', 'ytviewer');
 
@@ -3134,6 +3138,194 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(igRemoved.status, 200);
   assert.ok(!igRemoved.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
 
+  // Instagram Link Bot: queue, pehla batch, discovery, auto-approve
+  const botState0 = (await admin.call('/api/admin/instagram-embeds')).data.bot;
+  assert.equal(botState0.enabled, true, 'bot default chalu');
+  assert.equal(botState0.autoApprove, true, 'auto-approve default ON (Rao ka order)');
+  assert.equal(botState0.perDay, 96, 'raftaar har ~15 minute 1 = din me ~96-100');
+  assert.equal((await user.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { postNow: true } })).status, 403, 'admin ke alawa bot control nahi');
+  // Ek saath kai link: queue me jayen, seedha feed me nahi; duplicate/galat saaf
+  const bulkUrls = [];
+  for (let i = 1; i <= 12; i++) bulkUrls.push(`https://www.instagram.com/reel/BotQueue${String(i).padStart(2, '0')}x/`);
+  bulkUrls.push(bulkUrls[0], 'https://example.com/reel/NotInstagram1/');
+  const bulk = await admin.call('/api/admin/instagram-embeds',
+    { method: 'POST', body: { urls: bulkUrls } });
+  assert.equal(bulk.status, 201, JSON.stringify(bulk.data));
+  assert.equal(bulk.data.queued, 12);
+  assert.equal(bulk.data.duplicates, 1, 'duplicate queue me nahi');
+  assert.equal(bulk.data.invalid, 1, 'galat link saaf');
+  let igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
+  assert.ok(!igPublic.some((x) => x.shortcode.startsWith('BotQueue')),
+    'queue wale link bina bot ke feed me nahi');
+  // Pehla batch: turant lagbhag 10
+  const firstBatch = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { runNow: true } });
+  assert.equal(firstBatch.data.run.activated, 10, 'pehla batch ~10 reel turant');
+  assert.equal(firstBatch.data.bot.queuedCount, 2);
+  igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
+  const botAdded = igPublic.filter((x) => x.shortcode.startsWith('BotQueue'));
+  assert.equal(botAdded.length, 10);
+  assert.ok(botAdded.every((x) => !('addedBy' in x) && !('botLabel' in x) && !('botId' in x)),
+    'aam user ko bot bilkul na dikhe, sirf reel dikhe');
+  // 100 bot, comedy sabse zyada, sirf admin hisaab me
+  assert.equal(botState0.totalBots, 100, '100 bot bane');
+  assert.equal(botState0.bots.length, 100);
+  assert.equal(botState0.bots.filter((b) => b.category === 'comedy').length, 38,
+    'comedy bot sabse zyada');
+  assert.ok(!JSON.stringify(igPublic).includes('Link Bot'),
+    'guest/user feed me bot ka naam nahi');
+  const adminEmbedsNow = (await admin.call('/api/admin/instagram-embeds')).data.embeds;
+  assert.ok(adminEmbedsNow.some((x) => x.addedBy === 'bot' && x.botLabel.includes('Bot')),
+    'admin ko bot label dikhe');
+  // Ek bot band: sirf wahi ruke
+  const oneOff = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { botId: 5, botEnabled: false } });
+  assert.equal(oneOff.data.bot.enabledBots, 99, 'ek bot band, baaki chalu');
+  assert.equal(oneOff.data.bot.bots.find((b) => b.id === 5).enabled, false);
+  const oneOn = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { botId: 5, botEnabled: true } });
+  assert.equal(oneOn.data.bot.enabledBots, 100);
+  // Tay antar se pehle dobara run: kuch nahi (har ghante 1 wali raftaar)
+  const waitRun = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { runNow: true } });
+  assert.equal(waitRun.data.run.activated, 0, 'antar poora hue bina nayi reel nahi');
+  // Bot band: post-now se bhi kuch nahi lagega
+  await admin.call('/api/admin/instagram-link-bot', { method: 'POST', body: { enabled: false } });
+  const offRun = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { postNow: true } });
+  assert.equal(offRun.data.run.activated, 0, 'bot off ho to link nahi lagta');
+  assert.equal(offRun.data.bot.queuedCount, 2);
+  const offDiscover = await admin.call('/api/admin/instagram-link-bot',
+    { method: 'POST', body: { discoverNow: true } });
+  assert.equal(offDiscover.data.discovery.skipped, 'disabled', 'bot off ho to khoj bhi nahi');
+  await admin.call('/api/admin/instagram-link-bot', { method: 'POST', body: { enabled: true } });
+  // Discovery: public search ke nakli jawab se link; surakshit auto-approve
+  // queue me, ganda shabd wala + tv link manzoori me
+  const filler = ' comedy reel funny hindi '.repeat(30);
+  const ddgHtml = `<html><body>
+    <a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.instagram.com%2Freel%2FSafeReel001%2F">funny comedy reel</a>
+    ${filler}
+    <a href="https://www.instagram.com/reel/SafeReel002/">hansi mazak reel</a>
+    ${filler}
+    <a href="https://www.instagram.com/reel/SafeReel001/">duplicate wahi reel</a>
+    ${filler}
+    <a href="https://www.instagram.com/reel/UnsafeReel1/">sexy adult video</a>
+    ${filler}
+    <a href="https://www.instagram.com/tv/TvVideo0001/">lambi video</a>
+  </body></html>`;
+  globalThis.__opentalkTrendFetch = async (url) => {
+    assert.match(String(url), /lite\.duckduckgo\.com/, 'khoj public search se, Instagram scrape nahi');
+    return { ok: true, status: 200, text: async () => ddgHtml };
+  };
+  try {
+    const discovered = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { discoverNow: true } });
+    assert.equal(discovered.data.discovery.autoApproved, 2,
+      `surakshit link auto-approve (${JSON.stringify(discovered.data.discovery)})`);
+    assert.equal(discovered.data.discovery.pending, 2, 'ganda/tv link manzoori me ruka');
+    assert.equal(discovered.data.discovery.duplicates, 0, 'page ke andar duplicate ek hi baar');
+    igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
+    assert.ok(!igPublic.some((x) => ['SafeReel001', 'UnsafeReel1'].includes(x.shortcode)),
+      'dhundha link queue/manzoori se pehle feed me nahi');
+    // Manzoori: ek approve, ek reject
+    const pending = discovered.data.bot.pending;
+    const unsafeRow = pending.find((x) => x.shortcode === 'UnsafeReel1');
+    const tvRow = pending.find((x) => x.shortcode === 'TvVideo0001');
+    assert.ok(unsafeRow && tvRow, 'manzoori list me dono');
+    assert.equal(unsafeRow.source, 'DuckDuckGo public search', 'source admin me dikhe');
+    const approved = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { approveId: unsafeRow.id } });
+    assert.ok(approved.data.bot.queued.some((x) => x.shortcode === 'UnsafeReel1'),
+      'approve ke baad queue me');
+    const rejected = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { rejectId: tvRow.id } });
+    assert.equal(rejected.data.bot.pendingCount, 0);
+    // Auto-approve band: naya surakshit link bhi manzoori me jaye
+    await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { autoApprove: false } });
+    globalThis.__opentalkTrendFetch = async () => ({
+      ok: true, status: 200,
+      text: async () => '<a href="https://www.instagram.com/reel/SafeReel003/">comedy</a>',
+    });
+    const held = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { discoverNow: true } });
+    assert.equal(held.data.discovery.pending, 1, 'auto-approve band to manzoori zaroori');
+    assert.equal(held.data.discovery.autoApproved, 0);
+    const approveAll = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { approveAll: true, autoApprove: true } });
+    assert.equal(approveAll.data.bot.pendingCount, 0, 'sab approve');
+    // Popular pehle: SafeReel001 page me 2 jagah dikhi, isliye queue me
+    // seenCount 2 aur post-now par wahi pehle lagegi (lagegi ek hi baar)
+    const queueNow = (await admin.call('/api/admin/instagram-embeds')).data.bot.queued;
+    assert.equal(queueNow.find((x) => x.shortcode === 'SafeReel001').seenCount, 2,
+      'kai jagah dikhi reel popular nishan');
+    const posted = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { postNow: true } });
+    assert.equal(posted.data.run.activated, 1, 'queue se ek link laga');
+    igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
+    assert.ok(igPublic.some((x) => x.shortcode === 'SafeReel001'),
+      'popular reel pehle lagi');
+    // Baaki queue bhi lagao, phir per-bot hisaab check karo
+    for (let i = 0; i < 10; i++) {
+      const r = await admin.call('/api/admin/instagram-link-bot',
+        { method: 'POST', body: { postNow: true } });
+      if (!r.data.run.activated) break;
+    }
+    const bot1 = await admin.call('/api/admin/instagram-link-bot/bots/1');
+    assert.equal(bot1.status, 200);
+    assert.ok(bot1.data.bot.reelsPosted >= 2,
+      `bot 1 ki ginti sahi (mili ${bot1.data.bot.reelsPosted})`);
+    assert.ok(bot1.data.reels.some((x) => x.shortcode === 'SafeReel001'),
+      'bot 1 ki reel list link ke saath');
+    assert.equal((await user.call('/api/admin/instagram-link-bot/bots/1')).status, 403,
+      'aam user ko bot hisaab nahi');
+    const finalBotState = (await admin.call('/api/admin/instagram-embeds')).data.bot;
+    assert.ok(finalBotState.postedTotal >= 2, 'kul bot reel ginti');
+    assert.ok(finalBotState.postedToday >= 2, 'aaj ki bot reel ginti');
+    // Same reel dobara nahi: do bot ek hi reel alag link roop me layen
+    // (?igsh= wala aur /username/reel/ wala) to sirf ek lage. Reject hui
+    // reel bhi dobara na aaye.
+    globalThis.__opentalkTrendFetch = async () => ({
+      ok: true, status: 200,
+      text: async () => '<a href="https://www.instagram.com/reel/DupReel0001/?igsh=abc123">hindi comedy</a>',
+    });
+    const dupFirst = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { discoverNow: true } });
+    assert.equal(dupFirst.data.discovery.found, 1, 'pehle bot ko reel mili');
+    globalThis.__opentalkTrendFetch = async () => ({
+      ok: true, status: 200,
+      text: async () => `<a href="https://www.instagram.com/someuser/reel/DupReel0001/">hindi comedy</a>
+        <a href="https://www.instagram.com/tv/TvVideo0001/?igsh=xyz">reject hui reel phir</a>`,
+    });
+    const dupSecond = await admin.call('/api/admin/instagram-link-bot',
+      { method: 'POST', body: { discoverNow: true } });
+    assert.equal(dupSecond.data.discovery.found, 0,
+      'dusra bot wahi reel dobara na laye, reject hui bhi nahi');
+    assert.ok(dupSecond.data.discovery.duplicates >= 2, 'duplicate shortcode se pehchana');
+    for (let i = 0; i < 5; i++) {
+      const r = await admin.call('/api/admin/instagram-link-bot',
+        { method: 'POST', body: { postNow: true } });
+      if (!r.data.run.activated) break;
+    }
+    igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
+    assert.equal(igPublic.filter((x) => x.shortcode === 'DupReel0001').length, 1,
+      'same reel sirf ek baar lagi');
+    assert.ok(!igPublic.some((x) => x.shortcode === 'TvVideo0001'),
+      'reject hui reel kabhi nahi lagi');
+    // Feed har baar random kram me
+    const orders = new Set();
+    for (let i = 0; i < 6; i++) {
+      const list = (await user.call('/api/instagram-embeds')).data.embeds;
+      orders.add(list.map((x) => x.shortcode).join(','));
+    }
+    assert.ok(orders.size >= 2, 'feed har baar random kram me aaye');
+  } finally {
+    globalThis.__opentalkTrendFetch = async () => ({
+      ok: true, status: 200, text: async () => '<?xml version="1.0"?><feed></feed>',
+    });
+  }
+
   // CSP me official embed ki ijazat, app page me sirf do hisse
   const home = await fetch(`${base}/`);
   const csp = home.headers.get('content-security-policy') || '';
@@ -3201,7 +3393,9 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     'admin me video prakar + lambi 4% niyam saaf');
   assert.ok(adminJs.includes('ytKindSelect'), 'admin har Short ka prakar badal sake');
   assert.ok(adminHtml.includes('bade creator sirf ~5%'), 'admin me feed niyam saaf');
-  assert.ok(adminHtml.includes('automatic nahi'), 'Instagram auto nahi, imaandaar note');
+  assert.ok(adminHtml.includes('ig-bot-card'), 'admin me Instagram Link Bot hissa');
+  assert.ok(adminHtml.includes('ig-bot-speed'), 'admin me bot raftaar setting');
+  assert.ok(adminJs.includes('renderIgLinkBot'), 'admin bot haalat dikhaye');
 
   // Automatic feed: RSS stub se taaza video khud aaye, duplicate na bane
   const rssNow = new Date().toISOString();
@@ -3226,7 +3420,12 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   try {
     const adminList = await admin.call('/api/admin/youtube-shorts');
     assert.equal(adminList.data.autoEnabled, true);
-    assert.ok(adminList.data.channels.length >= 4, 'seed channel');
+    assert.ok(adminList.data.channels.length >= 55,
+      `seed channel pool bada (mile ${adminList.data.channels.length})`);
+    assert.ok(adminList.data.channels.filter((c) => c.category === 'comedy').length >= 14,
+      'comedy creator sabse zyada');
+    assert.ok(adminList.data.channels.filter((c) => c.creatorSize === 'bada').length <= 6,
+      'bada creator kam, bada ~5% niyam salamat');
     assert.ok(adminList.data.channels.some((c) => c.channelId === 'UCCtY0k5L4auUOsUfFua029g'));
     assert.equal(adminList.data.channels.find((c) => c.name === 'CarryMinati').category, 'comedy');
     assert.equal(adminList.data.channels.find((c) => c.name === 'Aaj Tak').category, 'news');
@@ -3332,6 +3531,32 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     }
     assert.ok(sameInFirst10 / repeatRuns <= 3.6,
       `repeat creator pehli 10 me ausatan kam (mila ${sameInFirst10 / repeatRuns})`);
+    // Diversity hard niyam: 15 creator x 4 video — pehli 30 me koi creator
+    // 10 slot ke andar dobara na aaye, ek creator ka share hadd se zyada na ho.
+    for (let c = 1; c <= 15; c++) {
+      for (let i = 1; i <= 4; i++) {
+        await addSized(`spd${c}x${i}`, 1, 'sports', 'medium', `@sportcreator${c}`);
+      }
+    }
+    for (let run = 0; run < 10; run++) {
+      const sportsFeed = (await user.call('/api/youtube-shorts?category=sports')).data.shorts;
+      assert.equal(sportsFeed.length, 60);
+      const first30 = sportsFeed.slice(0, 30);
+      const lastSeen = new Map();
+      const counts = new Map();
+      first30.forEach((x, idx) => {
+        const key = x.channelHandle;
+        if (lastSeen.has(key)) {
+          assert.ok(idx - lastSeen.get(key) > 10,
+            `creator ${key} 10 slot ke andar dobara aaya (${lastSeen.get(key)} -> ${idx})`);
+        }
+        lastSeen.set(key, idx);
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+      assert.ok(Math.max(...counts.values()) <= 3,
+        `ek creator pehli 30 me zyada se zyada 3 (mila ${Math.max(...counts.values())})`);
+      assert.ok(counts.size >= 12, `pehli 30 me alag creator bahut (mile ${counts.size})`);
+    }
     // Lambi video ~4% + nayi (1 mahine ke andar) ~60%: pool me lambi
     // 20% aur nayi 60% hai, feed pehli 60 me lambi ghata kar ~4% aur
     // nayi ~60% rakhni chahiye.
