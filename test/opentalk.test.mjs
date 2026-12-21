@@ -3059,6 +3059,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.equal(first.watchUrl, 'https://youtube.com/shorts/q6P3XK6z1q0');
   assert.equal(first.channelHandle, '@MuseCreat');
   assert.equal(first.channelUrl, 'https://www.youtube.com/@MuseCreat', 'creator ID se channel link');
+  assert.equal(first.creatorSize, 'medium', 'Rao ka channel medium creator');
 
   // Non-admin admin list/add nahi kar sakta
   assert.equal((await user.call('/api/admin/youtube-shorts')).status, 403);
@@ -3076,6 +3077,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   });
   assert.equal(added.status, 201, JSON.stringify(added.data));
   assert.equal(added.data.short.videoId, 'abcdefghijk');
+  assert.equal(added.data.short.creatorSize, 'medium', 'naya Short default medium');
+  const sized = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
+    { method: 'PATCH', body: { creatorSize: 'bada' } });
+  assert.equal(sized.data.short.creatorSize, 'bada', 'admin Short ka size badal sake');
   assert.equal((await admin.call('/api/admin/youtube-shorts',
     { method: 'POST', body: { url: 'https://youtu.be/abcdefghijk' } })).status, 409);
   assert.equal((await admin.call('/api/admin/youtube-shorts',
@@ -3142,7 +3147,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Bina login Shorts dekho'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222i/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222j/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(html.includes('btn-shorts-search-picker'), 'category screen par search');
@@ -3175,6 +3180,9 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   const adminJs = await (await fetch(`${base}/admin.js`)).text();
   assert.ok(adminJs.includes('addEmbedLinks'), 'admin bulk link jodna');
   assert.ok(adminHtml.includes('Automatic feed'), 'admin me auto feed');
+  assert.ok(adminHtml.includes('yt-channel-size') && adminHtml.includes('yt-size'),
+    'admin me creator size chunav');
+  assert.ok(adminHtml.includes('bade creator sirf ~5%'), 'admin me feed niyam saaf');
   assert.ok(adminHtml.includes('automatic nahi'), 'Instagram auto nahi, imaandaar note');
 
   // Automatic feed: RSS stub se taaza video khud aaye, duplicate na bane
@@ -3198,6 +3206,10 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     assert.equal(adminList.data.channels.find((c) => c.name === 'CarryMinati').category, 'comedy');
     assert.equal(adminList.data.channels.find((c) => c.name === 'Aaj Tak').category, 'news');
     assert.equal(adminList.data.channels.find((c) => c.name === 'Technical Guruji').category, 'tech');
+    assert.equal(adminList.data.channels.find((c) => c.name === 'CarryMinati').creatorSize, 'bada');
+    assert.equal(adminList.data.channels.find((c) => c.name === 'Aaj Tak').creatorSize, 'bada');
+    assert.equal(adminList.data.channels.find((c) => c.name === 'Technical Guruji').creatorSize, 'bada');
+    assert.equal(adminList.data.channels.find((c) => c.name === 'Muse Shorts Creat').creatorSize, 'medium');
     const refreshed = await admin.call('/api/admin/youtube-auto',
       { method: 'POST', body: { refresh: true } });
     assert.equal(refreshed.status, 200, JSON.stringify(refreshed.data));
@@ -3249,17 +3261,65 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
     assert.equal(noResult.data.shorts.length, 0, 'na mile to khaali');
     assert.ok(noResult.data.suggestions.some((s) => s.id === 'comedy' && s.count >= 6),
       'na mile to category sujhav');
+    // Creator size niyam: bada ~5%, medium sabse zyada, chhota beech me.
+    const addSized = async (prefix, i, category, creatorSize, handle) => {
+      const videoId = `${prefix}${String(i).padStart(11 - prefix.length, '0')}`;
+      const r = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
+        body: { url: `https://youtube.com/shorts/${videoId}`, category, creatorSize,
+          channelName: handle, channelHandle: handle } });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      assert.equal(r.data.short.creatorSize, creatorSize);
+    };
+    for (let i = 1; i <= 20; i++) await addSized('medcom', i, 'comedy', 'medium', `@medcomedy${i}`);
+    for (let i = 1; i <= 20; i++) await addSized('mednews', i, 'news', 'medium', `@mednews${i}`);
+    for (let i = 1; i <= 10; i++) await addSized('smallfact', i, 'facts', 'chhota', `@smallfact${i}`);
+    for (let i = 1; i <= 10; i++) await addSized('smalltech', i, 'tech', 'chhota', `@smalltech${i}`);
+    for (let i = 1; i <= 4; i++) await addSized('bigcom', i, 'comedy', 'bada', `@bigcomedy${i}`);
+    // Anupaat pehli 60 Shorts par hai, jo user asal me scroll karke dekhta hai.
+    const sizedFeed = (await user.call('/api/youtube-shorts?category=mix')).data.shorts.slice(0, 60);
+    const sizeCount = (size) => sizedFeed.filter((x) => x.creatorSize === size).length;
+    assert.ok(sizeCount('bada') / sizedFeed.length <= 0.08,
+      `bade creator ~5% (mile ${sizeCount('bada')}/${sizedFeed.length})`);
+    assert.ok(sizeCount('medium') > sizeCount('chhota')
+      && sizeCount('chhota') > sizeCount('bada'),
+      `medium sabse zyada, phir chhota, phir bada (${sizeCount('medium')}/${sizeCount('chhota')}/${sizeCount('bada')})`);
+    assert.ok(sizeCount('medium') / sizedFeed.length >= 0.55, 'medium aadhe se zyada');
+    assert.equal(sizedFeed.slice(0, 10).filter((x) => x.category === 'comedy').length, 4,
+      'size niyam ke saath bhi mix me comedy 40%');
+    // Repeat penalty: ek creator ki 20 video + 20 alag creator ki 1-1.
+    // Dobara aane ka chance 70% kam hai, isliye pehli 10 me wahi creator
+    // ausatan bahut kam aana chahiye (bina penalty ~5 aata).
+    for (let i = 1; i <= 20; i++) await addSized('samecreat', i, 'study', 'medium', '@samecreator');
+    for (let i = 1; i <= 20; i++) await addSized('diffcreat', i, 'study', 'medium', `@diffcreator${i}`);
+    let sameInFirst10 = 0;
+    const repeatRuns = 30;
+    for (let run = 0; run < repeatRuns; run++) {
+      const studyFeed = (await user.call('/api/youtube-shorts?category=study')).data.shorts;
+      assert.equal(studyFeed.length, 40);
+      sameInFirst10 += studyFeed.slice(0, 10)
+        .filter((x) => x.channelHandle === '@samecreator').length;
+    }
+    assert.ok(sameInFirst10 / repeatRuns <= 3.6,
+      `repeat creator pehli 10 me ausatan kam (mila ${sameInFirst10 / repeatRuns})`);
     // Channel jodo/hatao
     const chAdded = await admin.call('/api/admin/youtube-auto/channels', {
       method: 'POST',
-      body: { url: 'https://youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Naya Channel', category: 'sports' },
+      body: { url: 'https://youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Naya Channel', category: 'sports', creatorSize: 'chhota' },
     });
     assert.equal(chAdded.status, 201, JSON.stringify(chAdded.data));
     assert.equal((await admin.call('/api/admin/youtube-auto/channels', {
       method: 'POST', body: { url: 'https://youtube.com/@handle' },
     })).status, 400, 'handle link se ID nahi');
     assert.equal(chAdded.data.channels.find((c) => c.name === 'Naya Channel').category, 'sports');
+    assert.equal(chAdded.data.channels.find((c) => c.name === 'Naya Channel').creatorSize, 'chhota');
     const chId = chAdded.data.channels.find((c) => c.name === 'Naya Channel').id;
+    const chSized = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
+      { method: 'PATCH', body: { creatorSize: 'bada' } });
+    assert.equal(chSized.status, 200, JSON.stringify(chSized.data));
+    assert.equal(chSized.data.channels.find((c) => c.id === chId).creatorSize, 'bada',
+      'admin channel ka size badal sake');
+    assert.equal((await user.call(`/api/admin/youtube-auto/channels/${chId}`,
+      { method: 'PATCH', body: { creatorSize: 'medium' } })).status, 403);
     const chRemoved = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
       { method: 'DELETE' });
     assert.equal(chRemoved.status, 200);
