@@ -2105,6 +2105,133 @@ test('original bots: seed, feed, no-login, admin full control', async () => {
   }
 });
 
+test('AI bot factory: ek saath bot, image/reel generation, traffic mode, delete', async () => {
+  const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
+  const user = await loginUser('factoryfan@example.com', 'Factory Fan', 'factory_fan');
+  assert.equal((await user.call('/api/admin/bots/factory')).status, 403);
+
+  const meta = await admin.call('/api/admin/bots/factory');
+  assert.equal(meta.status, 200, JSON.stringify(meta.data));
+  assert.equal(meta.data.categories.length, 11);
+  assert.ok(meta.data.personas.length >= 5);
+  assert.ok(meta.data.contentTypes.some((t) => t.id === 'reel'));
+  assert.ok(['slow', 'normal', 'fast'].includes(meta.data.trafficMode));
+
+  // Ek saath 3 study bot, alag persona/content type, stagger timing
+  const made = await admin.call('/api/admin/bots/factory', {
+    method: 'POST',
+    body: {
+      category: 'study', count: 3, persona: 'teacher', frequency: 'fast',
+      contentTypes: ['text', 'image', 'reel', 'status'],
+    },
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  assert.equal(made.data.bots.length, 3);
+  for (const b of made.data.bots) {
+    assert.equal(b.category, 'study');
+    assert.equal(b.persona, 'teacher');
+    assert.deepEqual(b.contentTypes, ['text', 'image', 'reel', 'status']);
+    assert.ok(b.contentCount >= 20, `study library ${b.contentCount}`);
+    assert.ok(b.nextPostAt > Date.now(), 'stagger next post future me');
+  }
+  assert.equal(new Set(made.data.bots.map((b) => b.username)).size, 3, 'username alag');
+  const bot = made.data.bots[0];
+
+  // Galat category/count reject
+  assert.equal((await admin.call('/api/admin/bots/factory', {
+    method: 'POST', body: { category: 'galat', count: 1 },
+  })).status, 400);
+  assert.equal((await admin.call('/api/admin/bots/factory', {
+    method: 'POST', body: { category: 'study', count: 21 },
+  })).status, 400);
+
+  // Persona/contentTypes patch
+  const patched = await admin.call(`/api/admin/bots/${bot.id}`, {
+    method: 'PATCH', body: { persona: 'energetic', contentTypes: ['image', 'reel'] },
+  });
+  assert.equal(patched.status, 200, JSON.stringify(patched.data));
+  assert.equal(patched.data.bot.persona, 'energetic');
+  assert.deepEqual(patched.data.bot.contentTypes, ['image', 'reel']);
+
+  // Image generation queue -> done -> feed me image post media ke saath
+  const imgJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
+    method: 'POST', body: { kind: 'image' },
+  });
+  assert.equal(imgJob.status, 200, JSON.stringify(imgJob.data));
+  assert.equal(imgJob.data.queued, true);
+  assert.ok(imgJob.data.jobId);
+  const waitJob = async (jobId, timeoutMs = 90000) => {
+    const start = Date.now();
+    for (;;) {
+      const m = await admin.call('/api/admin/bots/factory');
+      const job = m.data.jobs.find((j) => j.id === jobId);
+      if (job && (job.status === 'done' || job.status === 'failed')) return job;
+      if (Date.now() - start > timeoutMs) throw new Error(`job ${jobId} timeout: ${JSON.stringify(job)}`);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  };
+  const imgDone = await waitJob(imgJob.data.jobId);
+  assert.equal(imgDone.status, 'done', JSON.stringify(imgDone));
+  assert.ok(imgDone.postId && imgDone.mediaUrl, 'image job se post + media');
+  const feed = await user.call('/api/feed?limit=50');
+  const imgPost = feed.data.posts.find((p) => p.id === imgDone.postId);
+  assert.ok(imgPost, 'generated image post feed me');
+  assert.equal(imgPost.type, 'image');
+  assert.ok(imgPost.mediaUrl);
+  const mediaResp = await fetch(`${base}${imgPost.mediaUrl}`, {
+    headers: { Cookie: user.cookie() },
+  });
+  assert.equal(mediaResp.status, 200);
+  assert.match(mediaResp.headers.get('content-type') || '', /image\/(png|svg)/);
+
+  // Reel generation (ffmpeg ho to mp4 reel, na ho to image fallback post)
+  const reelJob = await admin.call(`/api/admin/bots/${bot.id}/post-now`, {
+    method: 'POST', body: { kind: 'reel' },
+  });
+  assert.equal(reelJob.data.queued, true);
+  const reelDone = await waitJob(reelJob.data.jobId, 180000);
+  assert.equal(reelDone.status, 'done', JSON.stringify(reelDone));
+  if (meta.data.ffmpegAvailable) {
+    assert.ok(reelDone.reelId, 'ffmpeg hai to asal reel bane');
+    const reels = await user.call('/api/reels?limit=50');
+    assert.ok(reels.data.reels.some((r) => r.id === reelDone.reelId), 'bot reel feed me');
+  } else {
+    assert.ok(reelDone.postId, 'ffmpeg na ho to image fallback post');
+    assert.match(reelDone.error || '', /ffmpeg/);
+  }
+
+  // Traffic mode: sab chalu bot stagger + frequency badle, phir normal wapas
+  const traffic = await admin.call('/api/admin/bots/traffic', {
+    method: 'POST', body: { mode: 'fast' },
+  });
+  assert.equal(traffic.status, 200, JSON.stringify(traffic.data));
+  assert.equal(traffic.data.trafficMode, 'fast');
+  assert.ok(traffic.data.affected >= 3);
+  const afterTraffic = await admin.call('/api/admin/bots');
+  const enabled = afterTraffic.data.bots.filter((b) => b.enabled && !b.suspended);
+  assert.ok(enabled.every((b) => b.frequency === 'fast'), 'sab bot tez mode me');
+  const nextTimes = enabled.map((b) => b.nextPostAt).filter(Boolean);
+  assert.ok(new Set(nextTimes).size >= Math.min(3, nextTimes.length),
+    'bot alag-alag samay par post karenge (stagger)');
+  assert.equal((await admin.call('/api/admin/bots/traffic', {
+    method: 'POST', body: { mode: 'galat' },
+  })).status, 400);
+  await admin.call('/api/admin/bots/traffic', { method: 'POST', body: { mode: 'normal' } });
+
+  // Factory bot delete (owner hata sakta hai) + audit
+  for (const b of made.data.bots) {
+    const del = await admin.call(`/api/admin/bots/${b.id}`, {
+      method: 'DELETE', body: { keepPosts: false },
+    });
+    assert.equal(del.status, 200, JSON.stringify(del.data));
+  }
+  const audit = await admin.call('/api/admin/audit');
+  const actions = audit.data.audit.map((a) => a.action);
+  for (const expected of ['bot.factory_create', 'bot.traffic_mode', 'bot.persona']) {
+    assert.ok(actions.includes(expected), `audit me ${expected}`);
+  }
+});
+
 test('chat file sending: pdf/apk upload, download privacy, admin limit', async () => {
   const admin = await loginUser('admin@example.com', 'Admin', 'admin_user');
   const a = await loginUser('filea@example.com', 'File A', 'file_a');
