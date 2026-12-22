@@ -3223,3 +3223,12 @@ html[data-theme="light"] .profile-counts,html[data-theme="light"] .you-stats-car
 .tools-grid .tool-tile{border-radius:22px;border:1px solid var(--premium-border);min-height:76px}
 .edit-profile-btn{background:var(--premium-gradient);color:#fff;border:0;box-shadow:0 8px 22px rgba(37,99,235,.38)}
 .unread-badge{background:linear-gradient(90deg,#7c3aed,#ec4899);color:#fff}
+
+/* Room chat: har message par naam + @username saaf dikhe */
+.room-msg-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.room-msg-handle { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.room-msg-row.me .room-msg-name { color: var(--lav); }
+.room-msg-row.me .avatar { order: 2; }
+.room-gift-line .avatar { width: 26px; height: 26px; font-size: 12px; flex: 0 0 auto; }
+.room-gift-text { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.room-gift-line.me { border-color: var(--lav); }

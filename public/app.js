@@ -9649,18 +9649,30 @@ function appendRoomMessage(box, message, skipCache) {
   }
   const empty = box.querySelector('.room-chat-empty');
   if (empty) empty.remove();
+  const mine = state.me && (message.userId === state.me.id || message.username === state.me.username);
+  // Har room message par bhejne wale ki pehchan: photo/akshar + naam + @username.
+  // Apna message alag rang me 'You' ke saath, taaki pata chale kaun bhej raha hai.
+  const senderName = mine ? 'You' : (message.name || (message.username ? `@${message.username}` : 'OpenTalk user'));
+  const senderHandle = message.username ? `@${message.username}` : '';
   if (message.gift) {
-    const row = el('div', 'room-gift-line');
+    const row = el('div', `room-gift-line${mine ? ' me' : ''}`);
+    row.appendChild(avatarNode(message.name, message.username, false, message.avatar, message));
     row.appendChild(giftIconNode(message.gift, 'gift-icon gift-icon-small'));
-    row.appendChild(el('span', '', message.body));
+    const giftText = el('span', 'room-gift-text');
+    giftText.appendChild(el('strong', 'room-msg-name', senderName));
+    if (senderHandle) giftText.appendChild(el('span', 'room-msg-handle', senderHandle));
+    giftText.appendChild(el('span', '', message.body));
+    row.appendChild(giftText);
     box.appendChild(row);
   } else {
-    const mine = state.me && (message.userId === state.me.id || message.username === state.me.username);
     const row = el('div', `room-msg-row${mine ? ' me' : ''}`);
-    if (!mine) row.appendChild(avatarNode(message.name, message.username, false, message.avatar, message));
+    row.appendChild(avatarNode(message.name, message.username, false, message.avatar, message));
     const bubble = el('div', 'room-msg-bubble');
-    if (!mine) bubble.appendChild(el('strong', 'room-msg-name', message.name || `@${message.username}`));
-    bubble.appendChild(el('span', '', message.body));
+    const head = el('span', 'room-msg-head');
+    head.appendChild(el('strong', 'room-msg-name', senderName));
+    if (senderHandle) head.appendChild(el('span', 'room-msg-handle', senderHandle));
+    bubble.appendChild(head);
+    bubble.appendChild(el('span', 'room-msg-body', message.body));
     row.appendChild(bubble);
     box.appendChild(row);
   }
