@@ -3323,3 +3323,10 @@ html[data-theme="dark"] .tools-grid .tool-tile{background:rgba(18,20,38,.72);
 /* Chip design jaise frosted pill */
 .feed-chip,.chip{min-height:42px;padding:9px 18px;font-weight:700;
   background:rgba(139,124,255,.10);border:1px solid rgba(139,124,255,.35)}
+
+/* Realistic 3D icons (Rao: icon real lage, design image jaisi style) —
+   asal cheez jaise glossy object, glass ring + neon glow, kaala dabba nahi. */
+.ai-icon{object-position:center;filter:saturate(1.12) contrast(1.05);
+  box-shadow:0 0 0 1px rgba(167,139,250,.55),0 0 0 3px rgba(124,58,237,.14),0 6px 18px rgba(124,58,237,.4)}
+.tools-grid .tool-tile .ai-icon,.tool-tile .ai-icon{box-shadow:0 0 0 1px rgba(167,139,250,.5),0 10px 26px rgba(124,58,237,.45)}
+.tick-icon .ai-icon{filter:none;box-shadow:none}
