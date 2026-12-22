@@ -2248,17 +2248,25 @@ app.get('/api/people', requireAuth, requireProfile, (req, res) => {
   if (interest) { clauses.push(`lower(COALESCE(u.interests,'')) LIKE ? ESCAPE '\\'`); params.push(like(interest)); }
   if (language) { clauses.push(`(lower(COALESCE(u.native_language,'')) LIKE ? ESCAPE '\\'
          OR lower(COALESCE(u.learning_language,'')) LIKE ? ESCAPE '\\')`); params.push(like(language), like(language)); }
-  const rows = db.prepare(
-    `SELECT u.* FROM users u
-     WHERE u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL
+  const visibleWhere = `u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL
        AND u.suspended = 0 AND COALESCE(u.is_bot, 0) = 0
        AND NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1)
        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
-         (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+         (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))`;
+  const rows = db.prepare(
+    `SELECT u.* FROM users u
+     WHERE ${visibleWhere}
        ${clauses.length ? 'AND ' + clauses.join(' AND ') : ''}
      ORDER BY u.verified DESC, u.last_seen_at DESC, u.id DESC
      LIMIT 100`
   ).all(...params);
+  // Suggested ke paas wali ginti bhi asal presence se hai; search/filter se
+  // badalti nahi aur fake count kabhi nahi banta.
+  const onlineCount = db.prepare(
+    `SELECT u.id, u.age_group FROM users u WHERE ${visibleWhere}`
+  ).all(req.user.id, req.user.id, req.user.id)
+    .filter((u) => !ageGroupMismatch(req.user, u)
+      && presence.has(u.id) && presence.get(u.id).size > 0).length;
   const people = rows
     .filter((u) => !ageGroupMismatch(req.user, u))
     .map((u) => ({
@@ -2270,7 +2278,7 @@ app.get('/api/people', requireAuth, requireProfile, (req, res) => {
     }))
     .filter((p) => !onlineOnly || p.online)
     .sort((a, b) => ((b.online ? 1 : 0) - (a.online ? 1 : 0)));
-  res.json({ ok: true, people });
+  res.json({ ok: true, people, onlineCount });
 });
 
 function findUserByUsername(username) {
