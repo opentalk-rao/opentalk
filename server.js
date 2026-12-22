@@ -1055,6 +1055,9 @@ function avatarUrl(u) {
   return `/api/users/${encodeURIComponent(u.username)}/avatar?v=${u.avatar_updated_at || 1}`;
 }
 function isAdminUser(u) { return !!u && !u.is_bot && String(u.email || '').toLowerCase() === ADMIN_EMAIL; }
+// Owner = admin email wala asal account (owner tick bhi usi ko milta hai).
+// Sirf wahi unlimited hai; kisi aur ko owner badge mil jaye to bhi nahi.
+function isOwnerUser(u) { return isAdminUser(u); }
 function isBotUser(u) { return !!u && !!u.is_bot; }
 function isHiddenBotId(userId) {
   if (!userId) return false;
@@ -1271,7 +1274,8 @@ function meUser(u) {
     profileVisibility: u.profile_visibility || 'public', dailyGoalMinutes: u.daily_goal_minutes || 10,
     notifPrefs: (()=>{try{return JSON.parse(u.notif_prefs||'{}')}catch{return{}}})(),
     coinBalance: u.is_bot ? 0 : ensureCoinWallet(u.id).balance,
-    coinsFrozen: u.is_bot ? false : !!ensureCoinWallet(u.id).frozen,
+    coinUnlimited: isOwnerUser(u),
+    coinsFrozen: u.is_bot || isOwnerUser(u) ? false : !!ensureCoinWallet(u.id).frozen,
   };
 }
 function parseCookies(req) {
@@ -7982,7 +7986,8 @@ function adminUserView(u) {
     profileComplete: !!(u.name && u.username),
     createdAt: u.created_at, lastSeenAt: u.last_seen_at,
     coinBalance: u.is_bot ? 0 : ensureCoinWallet(u.id).balance,
-    coinsFrozen: u.is_bot ? false : !!ensureCoinWallet(u.id).frozen,
+    coinUnlimited: isOwnerUser(u),
+    coinsFrozen: u.is_bot || isOwnerUser(u) ? false : !!ensureCoinWallet(u.id).frozen,
     giftsReceived: giftSummaryFor(u.id).total,
     online: presence.has(u.id) && presence.get(u.id).size > 0,
   };
@@ -11514,7 +11519,7 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
       suspendedUsers: count('SELECT COUNT(*) AS c FROM users WHERE suspended = 1'),
       verifiedUsers: count('SELECT COUNT(*) AS c FROM users WHERE verified = 1'),
       onlineNow: [...presence.values()].filter((set) => set.size > 0).length,
-      coinsInWallets: count('SELECT COALESCE(SUM(balance),0) AS c FROM coin_wallets'),
+      coinsInWallets: count('SELECT COALESCE(SUM(w.balance),0) AS c FROM coin_wallets w JOIN users u ON u.id=w.user_id WHERE lower(u.email) <> ?', ADMIN_EMAIL),
       giftsSent: count("SELECT COUNT(*) AS c FROM gift_events WHERE status='active'"),
       giftsToday: count('SELECT COUNT(*) AS c FROM gift_events WHERE created_at >= ?', dayStart),
     },
@@ -12421,6 +12426,8 @@ function giftSummaryFor(userId) {
 }
 function coinWalletView(userId) {
   const wallet = ensureCoinWallet(userId);
+  const ownerRow = db.prepare('SELECT email, is_bot FROM users WHERE id = ?').get(userId);
+  const unlimited = isOwnerUser(ownerRow);
   const history = db.prepare(
     'SELECT * FROM coin_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100'
   ).all(userId).map(coinTxView);
@@ -12432,23 +12439,27 @@ function coinWalletView(userId) {
     "SELECT COUNT(*) AS c, COALESCE(SUM(cost),0) AS coins FROM gift_events WHERE sender_id = ?"
   ).get(userId);
   return {
-    balance: wallet.balance, frozen: !!wallet.frozen,
+    balance: wallet.balance, unlimited, frozen: unlimited ? false : !!wallet.frozen,
     catalog: GIFT_CATALOG,
     earnRules: COIN_EARN_RULES.map((r) => ({
       ...r, doneToday: earnedToday(userId, r.kind).c,
     })),
     earnedToday: today.total, dailyEarnCap: COIN_DAILY_EARN_CAP,
-    checkInAvailable: !checkin && !wallet.frozen,
+    checkInAvailable: !unlimited && !checkin && !wallet.frozen,
     history,
     giftsReceived: giftSummaryFor(userId),
     giftsSent: { total: sent.c, coinsValue: sent.coins },
-    note: 'Coins are earned in OpenTalk. Coins cannot be bought with money.',
+    note: unlimited ? 'Owner account: unlimited coins. Gifts do not take coins from you.' : 'Coins are earned in OpenTalk. Coins cannot be bought with money.',
   };
 }
 app.get('/api/me/coins', requireAuth, requireProfile, (req, res) => {
   res.json({ ok: true, ...coinWalletView(req.user.id) });
 });
 app.post('/api/me/coins/check-in', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  if (isOwnerUser(req.user)) {
+    return res.json({ ok: true, awarded: 0, unlimited: true,
+      message: 'Owner account has unlimited coins. No check-in needed.', ...coinWalletView(req.user.id) });
+  }
   const result = awardCoins(req.user.id, 25, 'daily_checkin', 'Daily check-in', null, null, {
     dedupeKey: `daily_checkin:${req.user.id}:${coinDayKey()}`, dailyKindLimit: 1,
   });
@@ -12469,6 +12480,52 @@ app.get('/api/users/:username/gifts', requireAuth, requireProfile, (req, res) =>
     return res.status(404).json({ ok: false, error: 'User not found.' });
   }
   res.json({ ok: true, gifts: giftSummaryFor(target.id) });
+});
+// Owner kisi bhi asal user ko coin de sakta hai. Owner ke coin nahi katte
+// (unlimited), dusre ke balance me asal me judte hain aur history me dikhta hai.
+app.post('/api/owner/give-coins', requireAuth, requireProfile, requireAdmin, writeLimiter, (req, res) => {
+  const body = req.body || {};
+  const amount = Math.floor(Number(body.amount));
+  if (!Number.isInteger(amount) || amount < 1 || amount > 100000) {
+    return res.status(400).json({ ok: false, error: 'Write an amount between 1 and 100000 coins.' });
+  }
+  let target = null;
+  if (body.username) target = findUserByUsername(body.username);
+  else if (Number.isInteger(Number(body.userId))) {
+    target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(body.userId));
+  }
+  if (!target || target.is_bot || !target.name || !target.username) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+  if (target.id === req.user.id) {
+    return res.status(400).json({ ok: false, error: 'Owner already has unlimited coins.' });
+  }
+  if (target.suspended) return res.status(403).json({ ok: false, error: 'This user is suspended right now.' });
+  const note = String(body.note || body.reason || '').trim().slice(0, 120);
+  const reason = `Coins given by owner @${req.user.username}${note ? `: ${note}` : ''}`;
+  let balanceAfter = 0;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const fresh = ensureCoinWallet(target.id);
+    balanceAfter = fresh.balance + amount;
+    db.prepare('UPDATE coin_wallets SET balance=?, updated_at=? WHERE user_id=?')
+      .run(balanceAfter, now(), target.id);
+    db.prepare(
+      `INSERT INTO coin_transactions
+         (user_id, amount, balance_after, kind, reason, reference_type, reference_id, created_at)
+       VALUES (?, ?, ?, 'owner_gift', ?, 'owner', ?, ?)`
+    ).run(target.id, amount, balanceAfter, reason, req.user.id, now());
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw e;
+  }
+  auditAdmin(req, 'coins_give', 'user', target.id, `@${target.username}: +${amount} coins given by owner. ${note}`);
+  notify(target.id, req.user.id, 'gift', null, null, `gave you ${amount} coins`);
+  emitToUser(target.id, 'coins:update', { balance: balanceAfter });
+  res.json({ ok: true, unlimited: true, amount, balance: balanceAfter,
+    receiver: { id: target.id, name: target.name, username: target.username },
+    message: `${amount} coins given to @${target.username}.` });
 });
 app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const body = req.body || {};
@@ -12547,17 +12604,18 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
   }
   const senderWallet = ensureCoinWallet(req.user.id);
   const receiverWallet = ensureCoinWallet(receiver.id);
-  if (senderWallet.frozen) return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Coins are paused on your account by the admin.' });
+  const ownerUnlimited = isOwnerUser(req.user);
+  if (!ownerUnlimited && senderWallet.frozen) return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Coins are paused on your account by the admin.' });
   if (receiverWallet.frozen) return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Gifts are paused for this user right now.' });
   const todayGifts = db.prepare(
     'SELECT COUNT(*) AS c, COALESCE(SUM(cost),0) AS spent FROM gift_events WHERE sender_id=? AND created_at>=?'
   ).get(req.user.id, coinDayStart());
-  if (senderWallet.balance < gift.cost) {
+  if (!ownerUnlimited && senderWallet.balance < gift.cost) {
     return res.status(400).json({ ok: false, code: 'insufficient_coins',
       error: `You need ${gift.cost} coins for this gift. Your balance is ${senderWallet.balance} coins. Earn coins by daily check-in and learning activity.`,
       balance: senderWallet.balance, needed: gift.cost });
   }
-  if (todayGifts.c >= COIN_DAILY_GIFT_COUNT_CAP || todayGifts.spent + gift.cost > COIN_DAILY_GIFT_SPEND_CAP) {
+  if (!ownerUnlimited && (todayGifts.c >= COIN_DAILY_GIFT_COUNT_CAP || todayGifts.spent + gift.cost > COIN_DAILY_GIFT_SPEND_CAP)) {
     return res.status(400).json({ ok: false, code: 'gift_daily_limit', error: 'Today’s gift limit is complete. Please try tomorrow.' });
   }
   let event = null;
@@ -12574,7 +12632,8 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
       return res.json({ ok: true, duplicate: true, gift: giftEventView(duplicate),
         balance: ensureCoinWallet(req.user.id).balance, message: 'Gift already sent. Coins were not taken again.' });
     }
-    const debit = db.prepare(
+    // Owner unlimited: coin katte hi nahi, balance waisa ka waisa.
+    const debit = ownerUnlimited ? { changes: 1 } : db.prepare(
       'UPDATE coin_wallets SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND frozen = 0 AND balance >= ?'
     ).run(gift.cost, now(), req.user.id, gift.cost);
     if (!debit.changes) {
@@ -12596,8 +12655,10 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
       `INSERT INTO coin_transactions
          (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
        VALUES (?, ?, ?, 'gift_sent', ?, 'gift', ?, ?, ?)`
-    ).run(req.user.id, -gift.cost, balanceAfter,
-      `Sent ${gift.name} gift to @${receiver.username}`, eventId,
+    ).run(req.user.id, ownerUnlimited ? 0 : -gift.cost, balanceAfter,
+      ownerUnlimited
+        ? `Sent ${gift.name} gift to @${receiver.username} (owner unlimited, no coins taken)`
+        : `Sent ${gift.name} gift to @${receiver.username}`, eventId,
       `gift_sent:${eventId}`, now());
     if (contextType === 'chat') {
       message = insertMessage(chat.id, req.user.id,
@@ -12612,7 +12673,8 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
       const roomMessageId = Number(roomInfo.lastInsertRowid);
       db.prepare('UPDATE gift_events SET room_message_id = ? WHERE id = ?').run(roomMessageId, eventId);
       roomMessage = { id: roomMessageId, body: `sent a ${gift.name} gift to @${receiver.username}${note ? `: ${note}` : ''}`,
-        createdAt: now(), username: req.user.username, name: req.user.name };
+        createdAt: now(), username: req.user.username, name: req.user.name,
+        userId: req.user.id, avatar: avatarUrl(req.user) };
     }
     event = db.prepare('SELECT * FROM gift_events WHERE id = ?').get(eventId);
     db.exec('COMMIT');
@@ -12632,7 +12694,7 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
     `sent you a ${gift.name} gift (${gift.cost} coins)${note ? `: ${note}` : ''}`);
   emitToUser(req.user.id, 'coins:update', { balance: balanceAfter });
   emitToUser(receiver.id, 'gift:received', { gift: giftEventView(event) });
-  res.json({ ok: true, gift: giftEventView(event), balance: balanceAfter,
+  res.json({ ok: true, gift: giftEventView(event), balance: balanceAfter, unlimited: ownerUnlimited,
     message: message ? messageView(message, req.user.id) : null,
     roomMessage,
     text: `${gift.name} gift sent to @${receiver.username}.` });
@@ -12657,11 +12719,11 @@ app.get('/api/admin/coins', requireAuth, requireAdmin, (req, res) => {
      ORDER BY t.id DESC LIMIT 100`
   ).all().map((t) => ({ ...coinTxView(t), userId: t.user_id, username: t.username }));
   const totals = db.prepare(
-    `SELECT (SELECT COALESCE(SUM(balance),0) FROM coin_wallets) AS coinsInWallets,
+    `SELECT (SELECT COALESCE(SUM(w.balance),0) FROM coin_wallets w JOIN users u ON u.id=w.user_id WHERE lower(u.email) <> ?) AS coinsInWallets,
        (SELECT COUNT(*) FROM gift_events WHERE status='active') AS giftsSent,
        (SELECT COALESCE(SUM(cost),0) FROM gift_events WHERE status='active') AS giftCoinsSpent,
        (SELECT COUNT(*) FROM coin_wallets WHERE frozen=1) AS frozenUsers`
-  ).get();
+  ).get(ADMIN_EMAIL);
   res.json({ ok: true, totals, users, gifts, transactions, catalog: GIFT_CATALOG });
 });
 app.patch('/api/admin/coins/users/:id', requireAuth, requireAdmin, (req, res) => {
@@ -12670,6 +12732,9 @@ app.patch('/api/admin/coins/users/:id', requireAuth, requireAdmin, (req, res) =>
   const body = req.body || {};
   const wallet = ensureCoinWallet(target.id);
   let balance = wallet.balance;
+  if (body.frozen !== undefined && isOwnerUser(target)) {
+    return res.status(400).json({ ok: false, error: 'Owner coins are unlimited and cannot be frozen.' });
+  }
   if (body.frozen !== undefined) {
     if (typeof body.frozen !== 'boolean') return res.status(400).json({ ok: false, error: 'Send frozen as true or false.' });
     db.prepare('UPDATE coin_wallets SET frozen=?, updated_at=? WHERE user_id=?')
@@ -12679,11 +12744,15 @@ app.patch('/api/admin/coins/users/:id', requireAuth, requireAdmin, (req, res) =>
   }
   if (body.adjustment !== undefined) {
     const adjustment = Math.floor(Number(body.adjustment));
-    const reason = String(body.reason || '').trim().slice(0, 200);
-    if (!Number.isInteger(adjustment) || adjustment === 0 || Math.abs(adjustment) > 1000) {
-      return res.status(400).json({ ok: false, error: 'Adjustment must be between -1000 and 1000, not zero.' });
+    const givenReason = String(body.reason || '').trim().slice(0, 200);
+    const reason = givenReason || (adjustment > 0 ? `Coins given by owner @${req.user.username}` : '');
+    if (!Number.isInteger(adjustment) || adjustment === 0 || adjustment > 100000 || adjustment < -1000) {
+      return res.status(400).json({ ok: false, error: 'Give between 1 and 100000 coins, or remove between 1 and 1000 coins.' });
     }
-    if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the coin adjustment.' });
+    if (isOwnerUser(target)) {
+      return res.status(400).json({ ok: false, error: 'Owner already has unlimited coins.' });
+    }
+    if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for removing coins.' });
     db.exec('BEGIN IMMEDIATE');
     try {
       const fresh = ensureCoinWallet(target.id);
@@ -12697,8 +12766,8 @@ app.patch('/api/admin/coins/users/:id', requireAuth, requireAdmin, (req, res) =>
       db.prepare(
         `INSERT INTO coin_transactions
            (user_id, amount, balance_after, kind, reason, reference_type, reference_id, created_at)
-         VALUES (?, ?, ?, 'admin_adjustment', ?, 'admin', ?, ?)`
-      ).run(target.id, adjustment, balance, reason, req.user.id, now());
+         VALUES (?, ?, ?, ?, ?, 'admin', ?, ?)`
+      ).run(target.id, adjustment, balance, adjustment > 0 ? 'owner_gift' : 'admin_adjustment', reason, req.user.id, now());
       db.exec('COMMIT');
     } catch (e) {
       try { db.exec('ROLLBACK'); } catch { /* ignore */ }
@@ -12707,6 +12776,7 @@ app.patch('/api/admin/coins/users/:id', requireAuth, requireAdmin, (req, res) =>
     auditAdmin(req, 'coins_adjust', 'user', target.id,
       `@${target.username || target.email}: ${adjustment > 0 ? '+' : ''}${adjustment} coins. ${reason}`);
     emitToUser(target.id, 'coins:update', { balance });
+    if (adjustment > 0) notify(target.id, req.user.id, 'gift', null, null, `gave you ${adjustment} coins`);
   }
   const fresh = ensureCoinWallet(target.id);
   res.json({ ok: true, user: adminUserView(target), balance: fresh.balance, frozen: !!fresh.frozen,
@@ -12724,16 +12794,20 @@ app.delete('/api/admin/gifts/:id', requireAuth, requireAdmin, (req, res) => {
       db.prepare("UPDATE gift_events SET status='removed' WHERE id=?").run(fresh.id);
     }
     if (refund && !fresh.refunded_at) {
+      const senderRow = db.prepare('SELECT email, is_bot FROM users WHERE id=?').get(fresh.sender_id);
+      const senderUnlimited = isOwnerUser(senderRow);
       const wallet = ensureCoinWallet(fresh.sender_id);
-      const balanceAfter = wallet.balance + fresh.cost;
+      const balanceAfter = senderUnlimited ? wallet.balance : wallet.balance + fresh.cost;
       db.prepare('UPDATE coin_wallets SET balance=?, updated_at=? WHERE user_id=?')
         .run(balanceAfter, now(), fresh.sender_id);
       db.prepare(
         `INSERT OR IGNORE INTO coin_transactions
            (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
          VALUES (?, ?, ?, 'gift_refund', ?, 'gift', ?, ?, ?)`
-      ).run(fresh.sender_id, fresh.cost, balanceAfter,
-        `Refund for removed ${fresh.gift_name} gift`, fresh.id, `gift_refund:${fresh.id}`, now());
+      ).run(fresh.sender_id, senderUnlimited ? 0 : fresh.cost, balanceAfter,
+        senderUnlimited
+          ? `Removed ${fresh.gift_name} gift (owner unlimited, no coins were taken)`
+          : `Refund for removed ${fresh.gift_name} gift`, fresh.id, `gift_refund:${fresh.id}`, now());
       db.prepare('UPDATE gift_events SET refunded_at=? WHERE id=?').run(now(), fresh.id);
       refunded = true;
     }
