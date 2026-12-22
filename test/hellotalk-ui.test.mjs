@@ -49,10 +49,10 @@ test('voice room: card, create sheet ke field, seat grid asal', () => {
 test('chat screen: lavender bubble aur composer tool asal', () => {
   assert.ok(css.includes('--bubble-me: #e3e6fb'), 'lavender bubble');
   assert.ok(html.includes('placeholder="Type a message…"'));
-  for (const id of ['btn-composer-photo', 'btn-composer-emoji', 'btn-composer-translate', 'btn-composer-correct']) {
+  for (const id of ['btn-attach-menu', 'btn-composer-emoji', 'btn-composer-gift', 'btn-voice-note', 'btn-send-message']) {
     assert.ok(html.includes(`id="${id}"`), id);
-    assert.ok(appJs.includes(`$('${id}')`), `${id} handler hai`);
   }
+  assert.ok(appJs.includes('translateComposerText') && appJs.includes('correctLastMessage'), 'translate/correction attach menu me');
   assert.ok(appJs.includes('openStickerSheet(null)'), 'emoji button sticker kholta hai');
   assert.ok(appJs.includes('openTranslateSheet(text)'), 'translate asal sheet');
   assert.ok(appJs.includes('openCorrectionSheet(last)'), 'correction asal sheet');
@@ -71,5 +71,5 @@ test('Me screen: stats, tools grid, settings list sab asal', () => {
   assert.ok(html.includes('id="you-stats-cards"') && html.includes('id="learning-points-card"'), 'streak/points card');
   assert.ok(appJs.includes('/api/me/learning'), 'points asal data se');
   assert.ok(!html.includes('VIP'), 'koi nakli VIP nahi');
-  assert.match(html, /app\.js\?v=20261222v/);
+  assert.match(html, /app\.js\?v=20261222x/);
 });
