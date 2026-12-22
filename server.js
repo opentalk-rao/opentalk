@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS messages (
   call_duration INTEGER NOT NULL DEFAULT 0,
   actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
   body TEXT NOT NULL,
+  client_msg_id TEXT,
   delivered_at INTEGER,
   created_at INTEGER NOT NULL
 );
@@ -337,6 +338,11 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('messages', 'location_lat', 'location_lat REAL');
   addCol('messages', 'location_lng', 'location_lng REAL');
   addCol('messages', 'expires_at', 'expires_at INTEGER');
+  // --- 2026-12-22 message dedupe: client har bheje message ko ek id deta
+  // hai; retry par wahi id aaye to dohra message nahi banta.
+  addCol('messages', 'client_msg_id', 'client_msg_id TEXT');
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_sender_client
+    ON messages(sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL`);
   db.exec(`
   CREATE TABLE IF NOT EXISTS starred_messages (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -660,6 +666,39 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
              'welcome:' || w.user_id, CAST(unixepoch() * 1000 AS INTEGER)
       FROM coin_wallets w JOIN users u ON u.id = w.user_id
       WHERE COALESCE(u.is_bot, 0) = 0;
+  `);
+  // --- Dating (18+): asal profile, swipe, match. Koi fake like nahi. ---
+  addCol('users', 'dating_enabled', 'dating_enabled INTEGER NOT NULL DEFAULT 0');
+  addCol('users', 'dating_city', "dating_city TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'dating_bio', "dating_bio TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'dating_looking_for', "dating_looking_for TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'dating_only_matches', 'dating_only_matches INTEGER NOT NULL DEFAULT 0');
+  addCol('users', 'dating_boost_until', 'dating_boost_until INTEGER NOT NULL DEFAULT 0');
+  addCol('reports', 'context', "context TEXT NOT NULL DEFAULT ''");
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS dating_swipes (
+    swiper_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action TEXT NOT NULL CHECK (action IN ('like','pass','super')),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (swiper_id, target_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_dating_swipes_target ON dating_swipes(target_id, action);
+  CREATE TABLE IF NOT EXISTS dating_matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chat_id INTEGER REFERENCES chats(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','unmatched')),
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+    UNIQUE (user_low, user_high)
+  );
+  CREATE TABLE IF NOT EXISTS dating_photos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    photo TEXT NOT NULL, created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_dating_photos_user ON dating_photos(user_id, id);
   `);
   addCol('posts', 'card_style', 'card_style TEXT');
   addCol('statuses', 'card_style', 'card_style TEXT');
@@ -2194,6 +2233,14 @@ app.post('/api/users/:username/block', requireAuth, requireProfile, (req, res) =
     .run(req.user.id, target.id, target.id, req.user.id);
   db.prepare('DELETE FROM close_friends WHERE (owner_id=? AND friend_id=?) OR (owner_id=? AND friend_id=?)')
     .run(req.user.id, target.id, target.id, req.user.id);
+  try {
+    db.prepare(`UPDATE dating_matches SET status = 'unmatched', updated_at = ?
+      WHERE (user_low = ? AND user_high = ?) OR (user_low = ? AND user_high = ?)`)
+      .run(now(), Math.min(req.user.id, target.id), Math.max(req.user.id, target.id),
+        Math.min(req.user.id, target.id), Math.max(req.user.id, target.id));
+    db.prepare('DELETE FROM dating_swipes WHERE (swiper_id=? AND target_id=?) OR (swiper_id=? AND target_id=?)')
+      .run(req.user.id, target.id, target.id, req.user.id);
+  } catch { /* dating table purane DB me migration ke baad banta hai */ }
   res.json({ ok: true, message: `@${target.username} has been blocked.` });
 });
 app.delete('/api/users/:username/block', requireAuth, requireProfile, (req, res) => {
@@ -2346,6 +2393,19 @@ app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
      WHERE c.type = 'dm' LIMIT 1`
   ).get(req.user.id, target.id);
   if (existing) return res.json({ ok: true, chat: chatSummary(existing, req.user.id) });
+  if (target.dating_only_matches) {
+    let matched = false;
+    try {
+      matched = !!db.prepare(
+        `SELECT 1 FROM dating_matches WHERE status = 'active'
+           AND user_low = ? AND user_high = ?`
+      ).get(Math.min(req.user.id, target.id), Math.max(req.user.id, target.id));
+    } catch { matched = false; }
+    if (!matched) {
+      return res.status(403).json({ ok: false, code: 'only_matches',
+        error: 'This user only accepts messages from matches.' });
+    }
+  }
   if (ageGroupMismatch(req.user, target)) {
     return res.status(403).json({ ok: false, code: 'age_group',
       error: 'For safety, a new chat cannot start between a 13-17 and an 18+ account.' });
@@ -2461,6 +2521,7 @@ function messageView(m, userId) {
     'SELECT 1 FROM starred_messages WHERE user_id = ? AND message_id = ?').get(userId, m.id);
   return {
     id: m.id, chatId: m.chat_id, senderId: m.sender_id, actorId: m.actor_id || m.sender_id,
+    clientMsgId: m.client_msg_id || null,
     senderName: sender ? sender.name : 'Deleted user',
     senderUsername: sender ? sender.username : null,
     senderAvatar: sender ? avatarUrl(sender) : null,
@@ -2543,7 +2604,26 @@ app.get('/api/chats/:id/messages', requireAuth, requireProfile, (req, res) => {
   });
 });
 
+function validateClientMsgId(value) {
+  if (value === undefined || value === null || value === '') return { ok: true, id: null };
+  const id = String(value).trim();
+  if (!/^[A-Za-z0-9._-]{8,128}$/.test(id)) {
+    return { ok: false, error: 'The message could not be sent. Please try again.' };
+  }
+  return { ok: true, id };
+}
+function findMessageByClientMsgId(senderId, clientMsgId) {
+  if (!clientMsgId) return null;
+  return db.prepare('SELECT * FROM messages WHERE sender_id = ? AND client_msg_id = ?')
+    .get(senderId, clientMsgId) || null;
+}
 function insertMessage(chatId, senderId, body, opts = {}) {
+  // Retry par wahi clientMsgId aaye to purana message hi wapas karo;
+  // caller duplicateClientMsg dekh kar dobara broadcast nahi karta.
+  if (opts.clientMsgId) {
+    const existing = findMessageByClientMsgId(senderId, opts.clientMsgId);
+    if (existing) { existing.duplicateClientMsg = true; return existing; }
+  }
   const t = now();
   const othersOnline = chatMembers(chatId).some(
     uid => uid !== senderId && presence.has(uid) && presence.get(uid).size > 0
@@ -2555,8 +2635,9 @@ function insertMessage(chatId, senderId, body, opts = {}) {
     `INSERT INTO messages
        (chat_id, sender_id, actor_id, type, body, media_mime, media_path, media_size,
         duration_seconds, reply_to_id, forwarded, delivered_at, created_at, media_name,
-        poll_options, location_lat, location_lng, expires_at, gift_id, gift_event_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        poll_options, location_lat, location_lng, expires_at, gift_id, gift_event_id,
+        client_msg_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(chatId, senderId, senderId, opts.type || 'text', body,
     opts.mediaMime || null, opts.mediaPath || null, opts.mediaSize || null,
     opts.durationSeconds || null, opts.replyToId || null,
@@ -2564,7 +2645,7 @@ function insertMessage(chatId, senderId, body, opts = {}) {
     opts.pollOptions ? JSON.stringify(opts.pollOptions) : null,
     opts.locationLat !== undefined ? opts.locationLat : null,
     opts.locationLng !== undefined ? opts.locationLng : null,
-    expiresAt, opts.giftId || null, opts.giftEventId || null);
+    expiresAt, opts.giftId || null, opts.giftEventId || null, opts.clientMsgId || null);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
 }
 function validateReplyTo(chatId, replyToId, userId) {
@@ -2654,12 +2735,19 @@ function canSend(chatId, userId) {
 
 app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const chatId = Number(req.params.id);
+  const clientMsg = validateClientMsgId(req.body && req.body.clientMsgId);
+  if (!clientMsg.ok) return res.status(400).json({ ok: false, error: clientMsg.error });
+  const alreadySent = findMessageByClientMsgId(req.user.id, clientMsg.id);
+  if (alreadySent) {
+    // Wahi message dobara aaya (retry): purana wapas, dobara broadcast nahi.
+    return res.json({ ok: true, duplicate: true, message: messageView(alreadySent, req.user.id) });
+  }
   const check = canSend(chatId, req.user.id);
   if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
   const reply = validateReplyTo(chatId, req.body && req.body.replyToId, req.user.id);
   if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
   let body = validateBody(req.body && req.body.body);
-  const opts = { replyToId: reply.id };
+  const opts = { replyToId: reply.id, clientMsgId: clientMsg.id };
   let copiedFile = null;
   const fwdId = req.body && req.body.forwardedFromMessageId;
   if (fwdId !== undefined && fwdId !== null && fwdId !== '') {
@@ -2707,10 +2795,14 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
   if (body && body.length > 4000) return res.status(400).json({ ok: false, error: 'The message is empty or too long.' });
   if (body && wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const m = insertMessage(chatId, req.user.id, body || '', opts);
-  broadcastMessage(m);
-  // LifeVerse: dusri taraf AI Citizen ho to saaf AI likh kar jawab aata hai.
-  if (body && !opts.mediaPath) maybeCitizenReply(check.chat, req.user, body);
-  res.json({ ok: true, message: messageView(m, req.user.id) });
+  if (!m.duplicateClientMsg) {
+    broadcastMessage(m);
+    // LifeVerse: dusri taraf AI Citizen ho to saaf AI likh kar jawab aata hai.
+    if (body && !opts.mediaPath) maybeCitizenReply(check.chat, req.user, body);
+  } else if (copiedFile) {
+    try { fs.unlinkSync(path.join(CHAT_MEDIA_DIR, copiedFile)); } catch { /* ignore */ }
+  }
+  res.json({ ok: true, duplicate: !!m.duplicateClientMsg, message: messageView(m, req.user.id) });
 });
 
 app.post('/api/chats/:id/read', requireAuth, requireProfile, (req, res) => {
@@ -4825,6 +4917,501 @@ app.get('/api/search/messages', requireAuth, requireProfile, (req, res) => {
   });
 });
 
+
+
+// ------------------------------------------------- dating (18+)
+// Rao: sabki ID dikhe, bina match bhi message ho sake. Sirf jinhone
+// "only matches can message me" on kiya, unhe match ke bina message nahi.
+// Koi fake profile/like/match nahi. Umar DOB se, khud batayi hui.
+function ageYearsOf(u) {
+  const dob = String((u && u.date_of_birth) || '').trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  if (!m) return null;
+  const birth = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (Number.isNaN(birth.getTime())) return null;
+  const today = new Date();
+  let age = today.getUTCFullYear() - birth.getUTCFullYear();
+  const beforeBirthday = today.getUTCMonth() < birth.getUTCMonth()
+    || (today.getUTCMonth() === birth.getUTCMonth() && today.getUTCDate() < birth.getUTCDate());
+  if (beforeBirthday) age -= 1;
+  return age;
+}
+function isAdultUser(u) {
+  const age = ageYearsOf(u);
+  return age !== null && age >= 18;
+}
+function datingPhotosOf(userId) {
+  return db.prepare('SELECT id FROM dating_photos WHERE user_id = ? ORDER BY id ASC LIMIT 6')
+    .all(userId).map((r) => `/api/dating/photos/${r.id}`);
+}
+function datingCard(u, viewerId) {
+  const photos = [];
+  const av = avatarUrl(u);
+  if (av) photos.push(av);
+  photos.push(...datingPhotosOf(u.id));
+  return {
+    id: u.id, name: u.name, username: u.username, avatar: av, photos,
+    age: ageYearsOf(u), city: u.dating_city || '', country: u.country || '',
+    bio: u.dating_bio || u.about || '',
+    interests: String(u.interests || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 10),
+    lookingFor: u.dating_looking_for || '',
+    online: presence.has(u.id) && presence.get(u.id).size > 0,
+    verified: verifiedOf(u), badge: badgeOf(u),
+    boosted: (u.dating_boost_until || 0) > now(),
+    superLikedYou: viewerId ? !!db.prepare(
+      "SELECT 1 FROM dating_swipes WHERE swiper_id = ? AND target_id = ? AND action = 'super'"
+    ).get(u.id, viewerId) : false,
+    onlyMatchesCanMessage: !!u.dating_only_matches,
+  };
+}
+function datingProfileOf(u) {
+  return {
+    enabled: !!u.dating_enabled, city: u.dating_city || '', country: u.country || '',
+    bio: u.dating_bio || '', interests: u.interests || '',
+    lookingFor: u.dating_looking_for || '',
+    onlyMatchesCanMessage: !!u.dating_only_matches,
+    dateOfBirth: u.date_of_birth || '', age: ageYearsOf(u),
+    boosted: (u.dating_boost_until || 0) > now(),
+    boostUntil: u.dating_boost_until || 0,
+    photos: datingPhotosOf(u.id), avatar: avatarUrl(u),
+  };
+}
+function superLikesToday(userId) {
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  return db.prepare(
+    "SELECT COUNT(*) AS c FROM dating_swipes WHERE swiper_id = ? AND action = 'super' AND created_at >= ?"
+  ).get(userId, start.getTime()).c;
+}
+function spendDatingCoins(userId, amount, kind, reason, dedupeKey) {
+  // amount 0 = roz ka free wala, sirf record banta hai.
+  const walletRow = db.prepare('SELECT * FROM coin_wallets WHERE user_id = ?').get(userId);
+  if (!walletRow) {
+    db.prepare('INSERT OR IGNORE INTO coin_wallets (user_id, balance, frozen, created_at, updated_at) VALUES (?, 100, 0, ?, ?)')
+      .run(userId, now(), now());
+  }
+  const wallet = db.prepare('SELECT * FROM coin_wallets WHERE user_id = ?').get(userId);
+  if (wallet.frozen) return { ok: false, frozen: true, balance: wallet.balance };
+  if (dedupeKey) {
+    const seen = db.prepare('SELECT id FROM coin_transactions WHERE dedupe_key = ?').get(dedupeKey);
+    if (seen) return { ok: true, duplicate: true, balance: wallet.balance };
+  }
+  if (amount > 0) {
+    const upd = db.prepare(
+      'UPDATE coin_wallets SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND frozen = 0 AND balance >= ?'
+    ).run(amount, now(), userId, amount);
+    if (!upd.changes) return { ok: false, balance: wallet.balance };
+  }
+  const after = db.prepare('SELECT balance FROM coin_wallets WHERE user_id = ?').get(userId).balance;
+  db.prepare(
+    `INSERT INTO coin_transactions (user_id, amount, balance_after, kind, reason, dedupe_key, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(userId, -amount, after, kind, reason, dedupeKey || null, now());
+  return { ok: true, balance: after };
+}
+function requireDatingAdult(req, res) {
+  if (!req.user.date_of_birth) {
+    res.status(403).json({ ok: false, code: 'needs_dob',
+      error: 'Add your date of birth first. Dating is only for age 18+.' });
+    return false;
+  }
+  if (!isAdultUser(req.user)) {
+    res.status(403).json({ ok: false, code: 'adult_only',
+      error: 'Dating is only for age 18+.' });
+    return false;
+  }
+  return true;
+}
+function activeDatingMatch(a, b) {
+  return db.prepare(
+    `SELECT * FROM dating_matches WHERE status = 'active' AND user_low = ? AND user_high = ?`
+  ).get(Math.min(a, b), Math.max(a, b)) || null;
+}
+function ensureDmChat(a, b) {
+  const existing = db.prepare(
+    `SELECT c.* FROM chats c
+     JOIN chat_members x ON x.chat_id = c.id AND x.user_id = ?
+     JOIN chat_members y ON y.chat_id = c.id AND y.user_id = ?
+     WHERE c.type = 'dm' LIMIT 1`
+  ).get(a, b);
+  if (existing) return existing;
+  const t = now();
+  const info = db.prepare("INSERT INTO chats (type, created_by, created_at) VALUES ('dm', ?, ?)")
+    .run(a, t);
+  const chatId = Number(info.lastInsertRowid);
+  const ins = db.prepare('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)');
+  ins.run(chatId, a, t); ins.run(chatId, b, t);
+  return db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+}
+
+app.get('/api/dating/me', requireAuth, requireProfile, (req, res) => {
+  const age = ageYearsOf(req.user);
+  res.json({
+    ok: true,
+    eligible: age !== null && age >= 18,
+    needsDateOfBirth: age === null,
+    age,
+    profile: datingProfileOf(req.user),
+    superLikesUsedToday: superLikesToday(req.user.id),
+    safety: 'Dating is only for age 18+. Age is self-declared from date of birth, not ID-checked. Never send money, codes or private photos. Meet first in a public place.',
+  });
+});
+
+app.put('/api/dating/profile', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const body = req.body || {};
+  const updates = {};
+  if (body.dateOfBirth !== undefined && String(body.dateOfBirth).trim()) {
+    const v = String(body.dateOfBirth).trim();
+    const d = new Date(v + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.getTime() > now()) {
+      return res.status(400).json({ ok: false, error: 'Enter a correct date of birth.' });
+    }
+    updates.date_of_birth = v;
+  }
+  const merged = { ...req.user, ...updates };
+  const age = ageYearsOf(merged);
+  if (age !== null && age < 13) {
+    return res.status(400).json({ ok: false, error: 'OpenTalk is for age 13 and above.' });
+  }
+  if (body.enabled && !(age !== null && age >= 18)) {
+    return res.status(403).json({ ok: false, code: 'adult_only',
+      error: 'Dating is only for age 18+. Add a correct date of birth.' });
+  }
+  if (body.enabled !== undefined) updates.dating_enabled = body.enabled ? 1 : 0;
+  if (body.city !== undefined) updates.dating_city = String(body.city).trim().slice(0, 60);
+  if (body.country !== undefined) {
+    const v = String(body.country).trim();
+    if (v && !COUNTRIES.includes(v)) {
+      // Sheher/desh free text bhi chalega, list se bahar wala naam rokna nahi.
+      updates.country = v.slice(0, 60);
+    } else updates.country = v;
+  }
+  if (body.bio !== undefined) {
+    const v = String(body.bio).trim();
+    if (v.length > 300) return res.status(400).json({ ok: false, error: 'Keep your dating bio under 300 characters.' });
+    if (v && wordFilterHit(v)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+    updates.dating_bio = v;
+  }
+  if (body.interests !== undefined) updates.interests = String(body.interests).trim().slice(0, 200);
+  if (body.lookingFor !== undefined) {
+    const v = String(body.lookingFor).trim();
+    if (!['', 'friendship', 'relationship', 'both'].includes(v)) {
+      return res.status(400).json({ ok: false, error: 'Choose friendship, relationship, or both.' });
+    }
+    updates.dating_looking_for = v;
+  }
+  if (body.onlyMatchesCanMessage !== undefined) {
+    updates.dating_only_matches = body.onlyMatchesCanMessage ? 1 : 0;
+  }
+  if (age !== null) updates.age_group = age < 18 ? 'teen' : 'adult';
+  const keys = Object.keys(updates);
+  if (keys.length) {
+    db.prepare(`UPDATE users SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((k) => updates[k]), req.user.id);
+  }
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  res.json({ ok: true, profile: datingProfileOf(user), message: 'Dating profile saved.' });
+});
+
+app.post('/api/dating/photos', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  const count = db.prepare('SELECT COUNT(*) AS c FROM dating_photos WHERE user_id = ?')
+    .get(req.user.id).c;
+  if (count >= 6) return res.status(400).json({ ok: false, error: 'You can add up to 6 dating photos.' });
+  const photo = String((req.body && req.body.photo) || '').trim();
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(photo);
+  if (!match) return res.status(400).json({ ok: false, error: 'The photo must be JPEG, PNG or WebP.' });
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length < 50 || bytes.length > 500 * 1024) {
+    return res.status(400).json({ ok: false, error: 'The photo is too big. Choose a smaller photo.' });
+  }
+  const signatures = {
+    jpeg: bytes[0] === 0xff && bytes[1] === 0xd8,
+    png: bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    webp: bytes.subarray(0, 4).toString('ascii') === 'RIFF'
+      && bytes.subarray(8, 12).toString('ascii') === 'WEBP',
+  };
+  if (!signatures[match[1]]) {
+    return res.status(400).json({ ok: false, error: 'This does not look like a real photo.' });
+  }
+  const info = db.prepare('INSERT INTO dating_photos (user_id, photo, created_at) VALUES (?, ?, ?)')
+    .run(req.user.id, `data:image/${match[1]};base64,${match[2]}`, now());
+  res.json({ ok: true, photo: `/api/dating/photos/${Number(info.lastInsertRowid)}`,
+    photos: datingPhotosOf(req.user.id), message: 'Photo added.' });
+});
+
+app.get('/api/dating/photos/:id', requireAuth, requireProfile, (req, res) => {
+  const row = db.prepare(
+    `SELECT p.*, u.username, u.suspended FROM dating_photos p
+     JOIN users u ON u.id = p.user_id WHERE p.id = ?`
+  ).get(Number(req.params.id));
+  if (!row || row.suspended) return res.status(404).json({ ok: false, error: 'Photo not found.' });
+  if (row.user_id !== req.user.id && !isAdultUser(req.user)) {
+    return res.status(403).json({ ok: false, code: 'adult_only', error: 'Dating is only for age 18+.' });
+  }
+  if (row.user_id !== req.user.id && isBlockedEither(req.user.id, row.user_id)) {
+    return res.status(404).json({ ok: false, error: 'Photo not found.' });
+  }
+  const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(row.photo);
+  if (!match) return res.status(404).json({ ok: false, error: 'Photo not found.' });
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.type(`image/${match[1]}`).send(Buffer.from(match[2], 'base64'));
+});
+
+app.delete('/api/dating/photos/:id', requireAuth, requireProfile, (req, res) => {
+  const info = db.prepare('DELETE FROM dating_photos WHERE id = ? AND user_id = ?')
+    .run(Number(req.params.id), req.user.id);
+  if (!info.changes) return res.status(404).json({ ok: false, error: 'Photo not found.' });
+  res.json({ ok: true, photos: datingPhotosOf(req.user.id), message: 'Photo removed.' });
+});
+
+app.get('/api/dating/discover', requireAuth, requireProfile, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  if (!req.user.dating_enabled) {
+    return res.status(403).json({ ok: false, code: 'dating_not_enabled',
+      error: 'Turn on "Show me in Dating" first.' });
+  }
+  const minAge = Math.max(18, Math.min(99, Number(req.query.minAge) || 18));
+  const maxAge = Math.max(minAge, Math.min(99, Number(req.query.maxAge) || 99));
+  const city = String(req.query.city || '').trim().toLowerCase().slice(0, 60);
+  const interest = String(req.query.interest || '').trim().toLowerCase().slice(0, 60);
+  const rows = db.prepare(
+    `SELECT u.* FROM users u
+     WHERE u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL
+       AND u.suspended = 0 AND COALESCE(u.is_bot, 0) = 0
+       AND COALESCE(u.dating_enabled, 0) = 1
+       AND u.date_of_birth != ''
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id)
+         OR (b.blocker_id = u.id AND b.blocked_id = ?))
+       AND NOT EXISTS (SELECT 1 FROM dating_swipes s
+         WHERE s.swiper_id = ? AND s.target_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM dating_matches m
+         WHERE m.status = 'active'
+           AND ((m.user_low = ? AND m.user_high = u.id)
+             OR (m.user_low = u.id AND m.user_high = ?)))
+     ORDER BY (u.dating_boost_until > ?) DESC,
+       (lower(COALESCE(u.dating_city,'')) = lower(?)) DESC,
+       (u.country = ?) DESC, u.last_seen_at DESC, u.id DESC
+     LIMIT 60`
+  ).all(req.user.id, req.user.id, req.user.id, req.user.id,
+    req.user.id, req.user.id, now(), req.user.dating_city || '', req.user.country || '');
+  const cards = rows
+    .filter((u) => {
+      const age = ageYearsOf(u);
+      if (age === null || age < minAge || age > maxAge) return false;
+      if (city && !String(u.dating_city || '').toLowerCase().includes(city)) return false;
+      if (interest && !String(u.interests || '').toLowerCase().includes(interest)) return false;
+      return true;
+    })
+    .slice(0, 20)
+    .map((u) => datingCard(u, req.user.id));
+  res.json({ ok: true, cards });
+});
+
+app.post('/api/dating/swipe', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  if (!req.user.dating_enabled) {
+    return res.status(403).json({ ok: false, code: 'dating_not_enabled',
+      error: 'Turn on "Show me in Dating" first.' });
+  }
+  const action = String((req.body && req.body.action) || '').trim();
+  if (!['like', 'pass', 'super'].includes(action)) {
+    return res.status(400).json({ ok: false, error: 'Choose Like, Pass or Super Like.' });
+  }
+  const target = findUserByUsername(req.body && req.body.username);
+  if (!target || target.id === req.user.id || target.suspended || target.is_bot
+      || !target.dating_enabled || !isAdultUser(target)) {
+    return res.status(404).json({ ok: false, error: 'This dating profile was not found.' });
+  }
+  if (isBlockedEither(req.user.id, target.id)) {
+    return res.status(403).json({ ok: false, error: 'You cannot do this with this user.' });
+  }
+  const existingSwipe = db.prepare(
+    'SELECT * FROM dating_swipes WHERE swiper_id = ? AND target_id = ?'
+  ).get(req.user.id, target.id);
+  let coinBalance = null;
+  if (action === 'super' && (!existingSwipe || existingSwipe.action !== 'super')) {
+    const used = superLikesToday(req.user.id);
+    if (used >= 1) {
+      const spend = spendDatingCoins(req.user.id, 50, 'dating_super',
+        'Extra Super Like', null);
+      if (!spend.ok) {
+        return res.status(400).json({ ok: false, code: 'insufficient_coins',
+          error: spend.frozen ? 'Coins are paused on your account by the admin.'
+            : 'You need 50 coins for another Super Like today.' });
+      }
+      coinBalance = spend.balance;
+    }
+  }
+  db.prepare(
+    `INSERT INTO dating_swipes (swiper_id, target_id, action, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(swiper_id, target_id) DO UPDATE SET action = excluded.action,
+       created_at = excluded.created_at`
+  ).run(req.user.id, target.id, action, now());
+  let matched = false;
+  let match = activeDatingMatch(req.user.id, target.id);
+  let chatId = match ? match.chat_id : null;
+  if (action !== 'pass') {
+    const reciprocal = db.prepare(
+      `SELECT action FROM dating_swipes WHERE swiper_id = ? AND target_id = ?
+         AND action IN ('like','super')`
+    ).get(target.id, req.user.id);
+    if (reciprocal && !match) {
+      const chat = ensureDmChat(req.user.id, target.id);
+      chatId = chat.id;
+      const low = Math.min(req.user.id, target.id);
+      const high = Math.max(req.user.id, target.id);
+      db.prepare(
+        `INSERT INTO dating_matches (user_low, user_high, chat_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, 'active', ?, ?)
+         ON CONFLICT(user_low, user_high) DO UPDATE SET status = 'active',
+           chat_id = excluded.chat_id, updated_at = excluded.updated_at`
+      ).run(low, high, chatId, now(), now());
+      match = activeDatingMatch(req.user.id, target.id);
+      matched = true;
+      notify(target.id, req.user.id, 'dating_match', null, null,
+        'matched with you in Dating', null, null, null, null);
+      notify(req.user.id, target.id, 'dating_match', null, null,
+        'matched with you in Dating', null, null, null, null);
+      emitToUser(target.id, 'dating:match', { username: req.user.username, chatId });
+    } else if (action === 'super') {
+      notify(target.id, req.user.id, 'dating_super', null, null,
+        'sent you a Super Like', null, null, null, null);
+    }
+  }
+  res.json({
+    ok: true, action, matched: matched || !!match, newMatch: matched,
+    matchId: match ? match.id : null, chatId,
+    superLikesUsedToday: superLikesToday(req.user.id), coinBalance,
+    message: matched ? "It's a Match!" : action === 'super' ? 'Super Like sent.'
+      : action === 'like' ? 'Liked.' : 'Passed.',
+  });
+});
+
+app.post('/api/dating/rewind', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  const last = db.prepare(
+    `SELECT s.*, u.username FROM dating_swipes s JOIN users u ON u.id = s.target_id
+     WHERE s.swiper_id = ? AND s.action = 'pass' ORDER BY s.created_at DESC LIMIT 1`
+  ).get(req.user.id);
+  if (!last) return res.status(400).json({ ok: false, error: 'There is no pass to bring back.' });
+  const day = new Date().toISOString().slice(0, 10);
+  const freeKey = `dating_rewind_free:${req.user.id}:${day}`;
+  const freeUsed = db.prepare('SELECT id FROM coin_transactions WHERE dedupe_key = ?')
+    .get(freeKey);
+  let coinBalance = null;
+  if (freeUsed) {
+    const spend = spendDatingCoins(req.user.id, 20, 'dating_rewind', 'Rewind last pass', null);
+    if (!spend.ok) {
+      return res.status(400).json({ ok: false, code: 'insufficient_coins',
+        error: spend.frozen ? 'Coins are paused on your account by the admin.'
+          : 'You need 20 coins to rewind again today.' });
+    }
+    coinBalance = spend.balance;
+  } else {
+    spendDatingCoins(req.user.id, 0, 'dating_rewind', 'Free daily rewind', freeKey);
+  }
+  db.prepare('DELETE FROM dating_swipes WHERE swiper_id = ? AND target_id = ?')
+    .run(req.user.id, last.target_id);
+  res.json({ ok: true, username: last.username, coinBalance,
+    message: 'Last pass brought back.' });
+});
+
+app.post('/api/dating/boost', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  if (!req.user.dating_enabled) {
+    return res.status(403).json({ ok: false, code: 'dating_not_enabled',
+      error: 'Turn on "Show me in Dating" first.' });
+  }
+  if ((req.user.dating_boost_until || 0) > now()) {
+    return res.json({ ok: true, boosted: true, boostUntil: req.user.dating_boost_until,
+      message: 'Your profile is already boosted.' });
+  }
+  const spend = spendDatingCoins(req.user.id, 100, 'dating_boost',
+    'Dating boost for 30 minutes', null);
+  if (!spend.ok) {
+    return res.status(400).json({ ok: false, code: 'insufficient_coins',
+      error: spend.frozen ? 'Coins are paused on your account by the admin.'
+        : 'You need 100 coins for a boost.' });
+  }
+  const until = now() + 30 * 60 * 1000;
+  db.prepare('UPDATE users SET dating_boost_until = ? WHERE id = ?').run(until, req.user.id);
+  res.json({ ok: true, boosted: true, boostUntil: until, coinBalance: spend.balance,
+    message: 'Boost on. Your profile shows first for 30 minutes.' });
+});
+
+app.get('/api/dating/matches', requireAuth, requireProfile, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  const rows = db.prepare(
+    `SELECT m.* FROM dating_matches m
+     WHERE m.status = 'active' AND (m.user_low = ? OR m.user_high = ?)
+     ORDER BY m.created_at DESC LIMIT 100`
+  ).all(req.user.id, req.user.id);
+  const matches = [];
+  for (const m of rows) {
+    const otherId = m.user_low === req.user.id ? m.user_high : m.user_low;
+    const other = db.prepare('SELECT * FROM users WHERE id = ?').get(otherId);
+    if (!other || other.suspended || isBlockedEither(req.user.id, otherId)) continue;
+    matches.push({
+      id: m.id, chatId: m.chat_id, createdAt: m.created_at,
+      other: datingCard(other, req.user.id),
+    });
+  }
+  res.json({ ok: true, matches });
+});
+
+app.post('/api/dating/matches/:id/unmatch', requireAuth, requireProfile, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  const match = db.prepare('SELECT * FROM dating_matches WHERE id = ?')
+    .get(Number(req.params.id));
+  if (!match || (match.user_low !== req.user.id && match.user_high !== req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Match not found.' });
+  }
+  db.prepare("UPDATE dating_matches SET status = 'unmatched', updated_at = ? WHERE id = ?")
+    .run(now(), match.id);
+  res.json({ ok: true, message: 'Unmatched.' });
+});
+
+app.post('/api/dating/report', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  if (!requireDatingAdult(req, res)) return;
+  const target = findUserByUsername(req.body && req.body.username);
+  if (!target || target.id === req.user.id || target.is_bot) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
+  if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the report.' });
+  const kind = String((req.body && req.body.kind) || 'profile') === 'photo'
+    ? 'dating_photo' : 'dating';
+  db.prepare(
+    'INSERT INTO reports (reporter_id, reported_id, reason, context, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(req.user.id, target.id, reason, kind, now());
+  db.prepare(
+    `INSERT INTO dating_swipes (swiper_id, target_id, action, created_at) VALUES (?, ?, 'pass', ?)
+     ON CONFLICT(swiper_id, target_id) DO UPDATE SET action = 'pass', created_at = excluded.created_at`
+  ).run(req.user.id, target.id, now());
+  res.json({ ok: true, message: 'Report received. Thank you.' });
+});
+
+app.get('/api/admin/dating', requireAuth, requireAdmin, (req, res) => {
+  const count = (sql) => db.prepare(sql).get().c;
+  const reports = db.prepare(
+    `SELECT r.id, r.reason, r.context, r.status, r.created_at,
+            a.username AS reporter, b.username AS reported
+     FROM reports r JOIN users a ON a.id = r.reporter_id
+     JOIN users b ON b.id = r.reported_id
+     WHERE r.context IN ('dating','dating_photo')
+     ORDER BY r.id DESC LIMIT 50`
+  ).all();
+  res.json({
+    ok: true,
+    profiles: count('SELECT COUNT(*) AS c FROM users WHERE dating_enabled = 1'),
+    matches: count("SELECT COUNT(*) AS c FROM dating_matches WHERE status = 'active'"),
+    swipes: count('SELECT COUNT(*) AS c FROM dating_swipes'),
+    reports,
+  });
+});
 
 // ------------------------------------------------- language exchange
 // HelloTalk jaisa: bhasha seekhne wale asal log, moments, correction.
@@ -12690,15 +13277,22 @@ io.on('connection', (socket) => {
     const chatId = Number(payload && payload.chatId);
     const body = validateBody(payload && payload.body);
     const reply = (obj) => { if (typeof ack === 'function') ack(obj); };
+    const clientMsg = validateClientMsgId(payload && payload.clientMsgId);
+    if (!clientMsg.ok) return reply({ ok: false, error: clientMsg.error });
+    const alreadySent = findMessageByClientMsgId(user.id, clientMsg.id);
+    if (alreadySent) {
+      // Retry: purana message wapas, dobara broadcast nahi.
+      return reply({ ok: true, duplicate: true, message: messageView(alreadySent, user.id) });
+    }
     if (!body) return reply({ ok: false, error: 'The message is empty or too long.' });
     if (wordFilterHit(body)) return reply({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
     const check = canSend(chatId, user.id);
     if (!check.ok) return reply({ ok: false, error: check.error });
     const replyCheck = validateReplyTo(chatId, payload && payload.replyToId, user.id);
     if (!replyCheck.ok) return reply({ ok: false, error: replyCheck.error });
-    const m = insertMessage(chatId, user.id, body, { replyToId: replyCheck.id });
-    broadcastMessage(m);
-    reply({ ok: true, message: messageView(m, user.id) });
+    const m = insertMessage(chatId, user.id, body, { replyToId: replyCheck.id, clientMsgId: clientMsg.id });
+    if (!m.duplicateClientMsg) broadcastMessage(m);
+    reply({ ok: true, duplicate: !!m.duplicateClientMsg, message: messageView(m, user.id) });
   });
 
   socket.on('typing', (payload) => {
