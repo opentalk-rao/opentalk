@@ -102,6 +102,8 @@ const ICON_PATHS = {
   languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   translate: '<path d="M4 5h9"/><path d="M9 3v2c0 4.4-2.5 8.4-6 10"/><path d="m5 9 3.5 3.5L12 9"/><path d="m13 21 4-9 4 9"/><path d="M14.5 17.5h5"/>',
   book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>',
+  hand: '<path d="M18 11V6.5a1.5 1.5 0 0 0-3 0V11m0-5.5v-2a1.5 1.5 0 0 0-3 0V11m0-7.5a1.5 1.5 0 0 0-3 0V12m6-1a1.5 1.5 0 0 1 3 0v3c0 4-2.5 7-7 7s-6-2-7.5-5L2.6 12c-.4-1 .8-1.9 1.7-1.3L6 12V6.5a1.5 1.5 0 0 1 3 0"/>',
+  flame: '<path d="M12 22c4.4 0 7-2.8 7-6.5 0-3-2-5.5-3.5-7C14 6.8 13 5 13 2c-3 2-5 4.8-5 8-1-.7-1.7-1.7-2-3-1.2 1.6-2 3.5-2 5.5C4 18.2 7 22 12 22Z"/>',
   'pen-check': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m9 11 2 2 4-4"/>',
 };
 function iconSvg(name) {
@@ -466,7 +468,7 @@ function showReelsPane(load = true) {
   document.body.classList.add('reels-active');
   document.querySelectorAll('.tab').forEach((t) =>
     t.classList.toggle('active', t.dataset.tab === 'reels'));
-  for (const pane of ['chats', 'updates', 'reels', 'communities', 'calls', 'you']) {
+  for (const pane of ['chats', 'updates', 'reels', 'communities', 'voice', 'calls', 'you']) {
     $(`pane-${pane}`).hidden = pane !== 'reels';
   }
   $('pane-calls').classList.remove('calls-overlay');
@@ -816,11 +818,19 @@ async function loadChats() {
     console.error(e);
   }
 }
+const COUNTRY_CODES = { India:'IN', Pakistan:'PK', Bangladesh:'BD', Nepal:'NP', 'Sri Lanka':'LK', 'United States':'US', 'United Kingdom':'GB', Canada:'CA', Australia:'AU', UAE:'AE', 'Saudi Arabia':'SA', Japan:'JP', 'South Korea':'KR', China:'CN', Spain:'ES', France:'FR', Germany:'DE', Italy:'IT', Brazil:'BR', Mexico:'MX', Russia:'RU', Turkey:'TR', Indonesia:'ID', Egypt:'EG', Nigeria:'NG', Philippines:'PH', Vietnam:'VN', Thailand:'TH' };
+function countryCode(country) { return COUNTRY_CODES[country] || String(country || '').slice(0, 2).toUpperCase(); }
 function chatRow(chat) {
   const row = el('button', 'chat-row' + (state.currentChat && state.currentChat.id === chat.id ? ' active' : ''));
   const name = chat.type === 'group' ? chat.title : (chat.other ? chat.other.name : chat.title);
   const username = chat.other ? chat.other.username : null;
-  row.appendChild(avatarNode(name, username, chat.other && chat.other.online, chat.other && chat.other.avatar, chat.type === 'dm' ? chat.other : null));
+  const avWrap = el('span', 'avatar-wrap');
+  avWrap.appendChild(avatarNode(name, username, chat.other && chat.other.online, chat.other && chat.other.avatar, chat.type === 'dm' ? chat.other : null));
+  if (chat.other && chat.other.country) {
+    const cc = el('span', 'country-badge', countryCode(chat.other.country));
+    cc.title = chat.other.country; avWrap.appendChild(cc);
+  }
+  row.appendChild(avWrap);
   const main = el('div', 'chat-row-main');
   const top = el('div', 'chat-row-top');
   top.appendChild(nameNode(chat.title, chat.type === 'dm' ? chat.other : null));
@@ -853,7 +863,13 @@ function chatRow(chat) {
 function renderChatList() {
   const list = $('chat-list');
   list.textContent = '';
+  const unreadTotal = state.chats.reduce((n, c) => n + (c.unread || 0), 0);
+  const badge = $('talks-badge');
+  if (badge) { badge.hidden = !unreadTotal; badge.textContent = unreadTotal > 99 ? '99+' : String(unreadTotal); }
+  const filter = state.chatFilter || 'all';
   const active = state.chats.filter((c) => !c.archived)
+    .filter((c) => filter === 'all' || (filter === 'online' && c.other && c.other.online)
+      || (filter === 'unread' && c.unread > 0) || (filter === 'groups' && c.type === 'group'))
     .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
   const archived = state.chats.filter((c) => c.archived);
   for (const chat of active) list.appendChild(chatRow(chat));
@@ -877,6 +893,14 @@ function renderGroupList() {
   $('groups-empty').hidden = groups.length > 0;
 }
 
+document.querySelectorAll('[data-chat-filter]').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    state.chatFilter = chip.dataset.chatFilter;
+    document.querySelectorAll('[data-chat-filter]').forEach((c) => c.classList.toggle('active', c === chip));
+    renderChatList();
+  });
+});
+
 // tabs
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
@@ -887,7 +911,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     }
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
     document.body.classList.toggle('reels-active', name === 'reels');
-    for (const pane of ['chats', 'updates', 'reels', 'communities', 'calls', 'you']) {
+    for (const pane of ['chats', 'updates', 'reels', 'communities', 'voice', 'calls', 'you']) {
       $(`pane-${pane}`).hidden = pane !== name;
     }
     $('pane-calls').classList.remove('calls-overlay');
@@ -895,8 +919,10 @@ document.querySelectorAll('.tab').forEach(tab => {
     $('btn-new-chat').hidden = name !== 'chats';
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
-    if (name === 'you') { loadMySocial(); loadCloseFriends(); }
-    if (name === 'communities') { renderGroupList(); loadChannels(); loadDiscover(); loadMoments(true); }
+    if (name === 'you') { loadMySocial(); loadCloseFriends(); loadLearningTools(); }
+    if (name === 'communities') { renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
+    if (name === 'updates') loadMoments(true);
+    if (name === 'voice') loadRooms();
     if (name === 'reels') loadReels(true);
     if (name === 'calls') loadCallHistory();
   });
@@ -926,6 +952,9 @@ async function logout() {
   showView('view-login');
 }
 $('menu-logout').addEventListener('click', logout);
+if ($('menu-reels')) $('menu-reels').addEventListener('click', () => { $('menu-dropdown').hidden = true; showReelsPane(true); });
+if ($('btn-moments-videos')) $('btn-moments-videos').addEventListener('click', () => showReelsPane(true));
+if ($('btn-you-moments')) $('btn-you-moments').addEventListener('click', () => document.querySelector('[data-tab="updates"]').click());
 $('btn-logout').addEventListener('click', logout);
 
 // search
@@ -4781,6 +4810,19 @@ function clearChatPhoto() {
   if (img) img.removeAttribute('src');
 }
 if ($('btn-attach-menu')) $('btn-attach-menu').addEventListener('click', openAttachMenu);
+if ($('btn-composer-photo')) $('btn-composer-photo').addEventListener('click', () => { if (state.currentChat) $('chat-photo-file').click(); });
+if ($('btn-composer-emoji')) $('btn-composer-emoji').addEventListener('click', () => { if (state.currentChat) openStickerSheet(null); });
+if ($('btn-composer-translate')) $('btn-composer-translate').addEventListener('click', () => {
+  const text = $('composer-input').value.trim()
+    || (state.messages.filter((m) => m.body).slice(-1)[0] || {}).body || '';
+  if (!text) { showToast('Write a message first, then tap translate.'); return; }
+  openTranslateSheet(text);
+});
+if ($('btn-composer-correct')) $('btn-composer-correct').addEventListener('click', () => {
+  const last = state.messages.filter((m) => m.body && (!state.me || m.senderId !== state.me.id)).slice(-1)[0];
+  if (!last) { showToast('No message from the other person to correct yet.'); return; }
+  openCorrectionSheet(last);
+});
 $('chat-photo-file').addEventListener('change', async () => {
   const file = $('chat-photo-file').files && $('chat-photo-file').files[0];
   $('chat-photo-file').value = '';
@@ -6469,7 +6511,7 @@ async function openReelById(id) {
   // YouTube/Instagram hisse waise hi rehte hain, upload wapas nahi aata.
   $('profile-screen').hidden = true;
   $('post-screen').hidden = true;
-  document.querySelector('[data-tab="reels"]').click();
+  showReelsPane(false);
   try {
     const data = await api(`/api/reels/${id}`);
     state.reels = data.reel ? [data.reel] : [];
@@ -7328,7 +7370,7 @@ function fillSelect(select, options, anyLabel) {
   }
 }
 function fillLanguageSelects() {
-  for (const id of ['profile-native','profile-learning','you-native','you-learning','moment-language']) {
+  for (const id of ['profile-native','profile-learning','you-native','you-learning','moment-language','room-language']) {
     fillSelect($(id), LANGUAGES, 'Choose language');
   }
   for (const id of ['profile-country','you-country']) fillSelect($(id), COUNTRIES, 'Choose country');
@@ -7350,26 +7392,55 @@ function languageLine(u) {
   return bits.join(' · ');
 }
 function discoverCard(u) {
-  const card = el('div', 'discover-card');
+  const card = el('div', 'discover-card partner-card');
   const head = el('div', 'discover-head');
+  const avWrap = el('span', 'avatar-wrap partner-avatar-wrap');
   const avBtn = el('button', 'discover-avatar-btn'); avBtn.type = 'button';
   avBtn.appendChild(avatarNode(u.name, u.username, u.online, u.avatar, u));
   avBtn.addEventListener('click', () => openProfile(u.username));
-  head.appendChild(avBtn);
+  avWrap.appendChild(avBtn);
+  if (u.country) { const cc = el('span', 'country-badge', countryCode(u.country)); cc.title = u.country; avWrap.appendChild(cc); }
+  head.appendChild(avWrap);
   const main = el('div', 'chat-row-main');
   main.appendChild(nameNode(u.name || `@${u.username}`, u));
-  main.appendChild(el('div', 'chat-sub', `@${u.username}${u.online ? ' · online' : ''}`));
-  const ll = languageLine(u);
-  if (ll) {
-    const line = el('div', 'discover-lang');
-    line.appendChild(iconNode('languages'));
-    line.appendChild(el('span', '', ll));
-    main.appendChild(line);
-  }
+  const langBits = [];
+  if (u.nativeLanguage) langBits.push(countryCode(u.nativeLanguage) === u.nativeLanguage ? u.nativeLanguage : (LANG_CODES[u.nativeLanguage] || u.nativeLanguage).toUpperCase());
+  if (u.learningLanguage) langBits.push((LANG_CODES[u.learningLanguage] || u.learningLanguage).toUpperCase());
+  if (langBits.length) main.appendChild(el('div', 'partner-lang', langBits.join('  ⇄  ')));
+  main.appendChild(el('div', 'partner-active' + (u.online ? ' online' : ''),
+    u.online ? 'Active now' : (u.lastSeenAt ? `Active ${fmtTime(u.lastSeenAt)}` : `@${u.username}`)));
   head.appendChild(main);
-  if (u.matchScore > 0) head.appendChild(el('span', 'discover-match', 'Good match'));
+  const waveBtn = el('button', 'wave-btn'); waveBtn.type = 'button';
+  waveBtn.setAttribute('aria-label', `Wave at ${u.name || u.username}`);
+  waveBtn.title = 'Wave — sends a hello message';
+  waveBtn.appendChild(iconNode('hand'));
+  waveBtn.addEventListener('click', async () => {
+    waveBtn.disabled = true;
+    try {
+      const data = await api('/api/chats/dm', { method: 'POST', body: { username: u.username } });
+      const hello = state.me && state.me.learningLanguage
+        ? `Hello! I waved at you. I am learning ${state.me.learningLanguage} — let us practise together.`
+        : 'Hello! I waved at you. Let us practise together.';
+      await api(`/api/chats/${data.chat.id}/messages`, { method: 'POST', body: { body: hello } });
+      showToast(`Wave sent to @${u.username}.`);
+      document.querySelector('[data-tab="chats"]').click();
+      await loadChats();
+      openChat(data.chat.id);
+    } catch (e) { alert(e.message); waveBtn.disabled = false; }
+  });
+  head.appendChild(waveBtn);
   card.appendChild(head);
   if (u.about) card.appendChild(el('p', 'discover-about', u.about));
+  const tags = [];
+  if (u.matchScore > 0) tags.push('Good match');
+  if (u.proficiency) tags.push(u.proficiency);
+  if (u.country) tags.push(u.country);
+  for (const t of String(u.interests || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 4)) tags.push(t);
+  if (tags.length) {
+    const tagRow = el('div', 'partner-tags');
+    for (const t of tags) tagRow.appendChild(el('span', 'partner-tag', t));
+    card.appendChild(tagRow);
+  }
   const actions = el('div', 'discover-actions');
   const msgBtn = el('button', 'btn primary small-btn icon-label'); msgBtn.type = 'button';
   msgBtn.append(iconNode('chat'), el('span', '', 'Message'));
@@ -7830,6 +7901,32 @@ async function loadLearningTools() {
     box.appendChild(el('p', '', `🔥 ${d.streak} day streak · Today ${d.todayMinutes}/${d.dailyGoalMinutes} minutes · ${d.vocabCount} words saved`));
     if (d.badges.length) box.appendChild(el('p', 'muted small', `Badges: ${d.badges.map((b) => b.label).join(' · ')}`));
     else box.appendChild(el('p', 'muted small', 'Save words and practise daily to earn badges.'));
+    const points = (d.lastDays || []).reduce((n, x) => n + (x.actions || 0) * 10 + (x.minutes || 0), 0);
+    const lp = $('learning-points-card');
+    if (lp) {
+      lp.textContent = '';
+      lp.appendChild(el('h3', 'section-title', 'Learning Points'));
+      const row = el('div', 'learning-points-row');
+      for (const [icon, value, label] of [['flame', d.streak, 'Day streak'], ['star', points, 'Points'],
+        ['book', d.vocabCount, 'Words saved'], ['pen-check', d.correctionsReceived, 'Corrections']]) {
+        const cell = el('div', 'learning-point-cell');
+        cell.append(iconNode(icon), el('strong', '', String(value)), el('span', 'muted small', label));
+        row.appendChild(cell);
+      }
+      lp.appendChild(row);
+    }
+    const stats = $('you-stats-cards');
+    if (stats) {
+      stats.textContent = '';
+      const streakCard = el('button', 'you-stat-card'); streakCard.type = 'button';
+      streakCard.append(iconNode('flame'), el('strong', '', String(d.streak)), el('span', 'muted small', 'Day Streak'));
+      streakCard.addEventListener('click', () => { const c = $('learning-points-card'); if (c) c.scrollIntoView({ behavior: 'smooth' }); });
+      const intCard = el('button', 'you-stat-card'); intCard.type = 'button';
+      const interests = String((state.me && state.me.interests) || '').split(',').map((x) => x.trim()).filter(Boolean);
+      intCard.append(iconNode('heart'), el('strong', '', String(interests.length)), el('span', 'muted small', 'Interested'));
+      intCard.addEventListener('click', () => openSection('you-more-section'));
+      stats.append(streakCard, intCard);
+    }
   } catch { /* chup */ }
   try {
     const data = await api('/api/me/vocabulary');
@@ -7905,19 +8002,44 @@ async function loadRooms() {
     const list = $('rooms-list'); list.textContent = '';
     $('rooms-empty').hidden = data.rooms.length > 0;
     for (const room of data.rooms) {
-      const card = el('div', 'discover-card');
-      card.appendChild(el('strong', '', `${room.kind === 'live' ? '🔴 Live: ' : ''}${room.title}`));
-      card.appendChild(el('p', 'muted small', `${room.category}${room.language ? ` · ${room.language}` : ''} · ${room.memberCount} people`));
+      const card = el('div', 'discover-card room-card' + (room.kind === 'live' ? ' room-live' : ''));
+      const chips = el('div', 'partner-tags');
+      if (room.language) chips.appendChild(el('span', 'partner-tag', (LANG_CODES[room.language] || room.language).toUpperCase()));
+      chips.appendChild(el('span', 'partner-tag', room.category || 'Language practice'));
+      chips.appendChild(el('span', 'partner-tag', room.kind === 'live' ? 'Live talk' : 'Voice room'));
+      card.appendChild(chips);
+      card.appendChild(el('strong', 'room-card-title', room.title));
+      const host = room.members.find((m) => m.role === 'host') || room.members[0];
+      const foot = el('div', 'room-card-foot');
+      if (host) {
+        const hostBtn = el('button', 'room-host'); hostBtn.type = 'button';
+        hostBtn.appendChild(avatarNode(host.name, host.username, host.online, host.avatar, host));
+        hostBtn.appendChild(el('span', '', host.name || `@${host.username}`));
+        hostBtn.addEventListener('click', () => openProfile(host.username));
+        foot.appendChild(hostBtn);
+      }
+      const listeners = el('span', 'room-listeners');
+      for (const m of room.members.slice(0, 4)) listeners.appendChild(avatarNode(m.name, m.username, m.online, m.avatar, m));
+      listeners.appendChild(el('span', 'muted small', `${room.memberCount} in room`));
+      foot.appendChild(listeners);
       const join = el('button', 'btn primary small-btn', room.myRole ? 'Open room' : 'Join'); join.type = 'button';
       join.addEventListener('click', () => joinRoom(room.id));
-      card.appendChild(join);
+      foot.appendChild(join);
+      card.appendChild(foot);
       list.appendChild(card);
     }
   } catch (e) { $('rooms-empty').hidden = false; $('rooms-empty').textContent = e.message; }
 }
+if ($('btn-open-create-room')) $('btn-open-create-room').addEventListener('click', () => {
+  const sec = $('create-room-section'); if (sec) { sec.open = true; sec.scrollIntoView({ behavior: 'smooth' }); }
+  if ($('room-title')) $('room-title').focus();
+});
 if ($('btn-create-room')) $('btn-create-room').addEventListener('click', async () => {
   try {
-    const data = await api('/api/rooms', { method: 'POST', body: { title: $('room-title').value.trim(), kind: $('room-kind').value, language: (state.me && state.me.learningLanguage) || '' } });
+    const data = await api('/api/rooms', { method: 'POST', body: { title: $('room-title').value.trim(), kind: $('room-kind').value,
+      language: ($('room-language') && $('room-language').value) || (state.me && state.me.learningLanguage) || '',
+      category: $('room-category') ? $('room-category').value : 'Language practice',
+      isPrivate: !!($('room-private') && $('room-private').checked) } });
     $('room-title').value = '';
     await joinRoom(data.room.id, true);
   } catch (e) { $('room-msg').textContent = e.message; }
@@ -7947,7 +8069,14 @@ function renderRoomSheet() {
   localVideo.hidden = room.kind !== 'live';
   stage.appendChild(localVideo);
   body.appendChild(stage);
+  const seats = el('div', 'room-seats');
+  body.appendChild(seats);
   for (const m of room.members) {
+    const seat = el('div', 'room-seat' + (['host','cohost','speaker','moderator'].includes(m.role) ? ' speaking-seat' : ''));
+    seat.appendChild(avatarNode(m.name, m.username, m.online, m.avatar, m));
+    seat.appendChild(el('span', 'room-seat-name', m.name || `@${m.username}`));
+    seat.appendChild(el('span', 'muted small', `${m.role}${m.muted ? ' · muted' : ''}${m.handRaised ? ' · hand raised' : ''}`));
+    seats.appendChild(seat);
     const row = el('div', 'vocab-row');
     row.append(el('span', '', `${m.name || '@' + m.username} (@${m.username})`),
       el('span', 'muted small', ` ${m.role}${m.muted ? ' · muted' : ''}${m.handRaised ? ' · ✋' : ''}${m.online ? ' · online' : ''}`));
@@ -8305,6 +8434,42 @@ if ($('btn-you-reminders')) $('btn-you-reminders').addEventListener('click', () 
           () => api(`/api/reminders/${r.id}`, { method: 'DELETE' }));
       }
     } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
+
+function openSection(id) {
+  const sec = $(id);
+  if (sec) { sec.open = true; sec.scrollIntoView({ behavior: 'smooth' }); }
+}
+document.querySelectorAll('[data-tool]').forEach((tile) => {
+  tile.addEventListener('click', () => {
+    const tool = tile.dataset.tool;
+    if (tool === 'grammar') {
+      document.querySelector('[data-tab="communities"]').click();
+      setTimeout(() => { openSection('learning-tools-section'); if ($('dict-word')) $('dict-word').focus(); }, 60);
+    } else if (tool === 'favorites') {
+      $('chip-saved-posts').click();
+      $('you-posts-grid').scrollIntoView({ behavior: 'smooth' });
+    } else if (tool === 'notepad') {
+      if ($('btn-you-saved')) $('btn-you-saved').click();
+    } else if (tool === 'records') {
+      if ($('btn-calls-history')) $('btn-calls-history').click();
+    }
+  });
+});
+document.querySelectorAll('[data-settings]').forEach((row) => {
+  row.addEventListener('click', () => {
+    const key = row.dataset.settings;
+    if (key === 'account') openSection('you-profile-section');
+    else if (key === 'notifications') openSection('you-notif-section');
+    else if (key === 'privacy') openSection('you-privacy-section');
+    else if (key === 'chat') openSection('you-messages-section');
+    else if (key === 'learning') openSection('you-language-section');
+    else if (key === 'dark') {
+      setAppearance(document.documentElement.dataset.theme !== 'dark' ? 'dark' : 'light');
+      showToast(document.documentElement.dataset.theme === 'dark' ? 'Dark mode on.' : 'Light mode on.');
+    } else if (key === 'about') { location.href = '/privacy'; }
+    else if (key === 'help') openSection('you-notif-section');
   });
 });
 
