@@ -23,5 +23,5 @@ test('har button asal kaam kare: koi dummy button nahi', () => {
   for (const m of html.matchAll(/data-tab="([^"]+)"/g)) {
     assert.ok(allJs.includes(m[1]), `tab ${m[1]} juda hai`);
   }
-  assert.match(html, /app\.js\?v=20261222z11/);
+  assert.match(html, /app\.js\?v=20261222z12/);
 });
