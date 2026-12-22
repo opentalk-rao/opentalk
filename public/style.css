@@ -3455,3 +3455,10 @@ html[data-theme="light"] .tab-bar .tab.active{color:#111827}
 }
 .ai-assistant-label { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .02em; padding: 2px 8px; border-radius: 999px; margin-bottom: 5px; background: linear-gradient(90deg, #7c3aed, #2563eb); color: #fff; }
 .owner-contact-row { width: 100%; text-align: left; border: 1px solid rgba(124,58,237,.55); border-radius: 14px; margin-bottom: 12px; }
+
+.owner-assistant-btn { position: relative; }
+.owner-assistant-btn.assistant-on { color: #a78bfa; }
+.owner-assistant-dot { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34,197,94,.9); }
+.owner-assistant-option { width: 100%; text-align: left; }
+.owner-assistant-option.active { border-color: rgba(124,58,237,.8); }
+.owner-assistant-option-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }

@@ -155,9 +155,9 @@
     nameLine.appendChild(lineIcon('verified', 'find-verified'));
     mid.appendChild(nameLine);
     mid.appendChild(h('p', 'find-username', `${owner.name || 'Owner'} · @${owner.username}`));
-    mid.appendChild(h('p', 'find-status', owner.online
-      ? 'Owner is online now'
-      : 'Owner is offline — AI Assistant will reply'));
+    mid.appendChild(h('p', 'find-status', owner.assistantWillReply
+      ? (owner.online ? 'Owner is online — AI Assistant will reply' : 'Owner is offline — AI Assistant will reply')
+      : (owner.online ? 'Owner is online now' : 'Owner is offline')));
     top.appendChild(mid);
     card.appendChild(top);
     const bottom = h('div', 'find-card-bottom');

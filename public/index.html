@@ -6,8 +6,8 @@
 <title>OpenTalk — Log in with email, chat without a SIM</title>
 <meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222z21">
-<link rel="stylesheet" href="/find.css?v=20261222z21">
+<link rel="stylesheet" href="/style.css?v=20261222z22">
+<link rel="stylesheet" href="/find.css?v=20261222z22">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -100,6 +100,7 @@ setTimeout(function () {
       <header class="app-header">
         <span class="app-title">OpenTalk</span>
         <div class="header-actions">
+          <button id="btn-owner-assistant" class="icon-btn owner-assistant-btn" type="button" aria-label="AI Assistant settings" title="AI Assistant" hidden><span class="icon" data-icon="bot"></span><span id="owner-assistant-dot" class="owner-assistant-dot" hidden></span></button>
           <button id="btn-header-create" class="icon-btn" aria-label="Create a new post" title="New post"><span class="icon" data-icon="plus"></span></button>
           <button id="btn-notifications" class="icon-btn bell-btn" aria-label="Activity"><span class="icon" data-icon="heart"></span><span id="notif-badge" class="notif-badge" hidden></span></button>
           <button id="btn-menu" class="icon-btn" aria-label="Menu"><span class="icon" data-icon="menu"></span></button>
@@ -365,6 +366,7 @@ setTimeout(function () {
             <button class="settings-row" type="button" data-settings="chat"><span class="settings-icon s-sky icon" data-icon="chat"></span>Chat Settings<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="learning"><span class="settings-icon s-green icon" data-icon="book"></span>Learning Settings<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="coins"><span class="settings-icon s-gold icon" data-icon="gift"></span>Coins &amp; Gifts<span class="settings-arrow">›</span></button>
+            <button id="btn-owner-assistant-row" class="settings-row" type="button" hidden><span class="settings-icon s-purple icon" data-icon="bot"></span>AI Assistant<span id="owner-assistant-state" class="settings-state muted small"></span><span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="effects"><span class="settings-icon s-pink icon" data-icon="sparkles"></span>Special Effects<span class="settings-state muted small"></span><span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="dark"><span class="settings-icon s-indigo icon" data-icon="moon"></span>Dark Mode<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="about"><span class="settings-icon s-teal icon" data-icon="globe"></span>About<span class="settings-arrow">›</span></button>
@@ -868,7 +870,7 @@ setTimeout(function () {
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222z21"></script>
-<script src="/find.js?v=20261222z21"></script>
+<script src="/app.js?v=20261222z22"></script>
+<script src="/find.js?v=20261222z22"></script>
 </body>
 </html>

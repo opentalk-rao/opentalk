@@ -137,6 +137,7 @@ const ICON_PATHS = {
   smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2"/><circle cx="9" cy="9.5" r=".8" fill="currentColor"/><circle cx="15" cy="9.5" r=".8" fill="currentColor"/>',
   sparkles: '<path d="M12 3l1.7 4.8L18.5 9.5l-4.8 1.7L12 16l-1.7-4.8L5.5 9.5l4.8-1.7Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z"/>',
   'user-plus': '<circle cx="10" cy="8" r="4"/><path d="M2 21c0-4 3.5-6 8-6 2 0 3.8.5 5.2 1.4M19 14v6M16 17h6"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M8 4h8"/><circle cx="9" cy="13.5" r=".9" fill="currentColor" stroke="none"/><circle cx="15" cy="13.5" r=".9" fill="currentColor" stroke="none"/><path d="M9.5 17h5"/>',
   seat: '<path d="M6 11V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v5"/><path d="M4 13a2 2 0 0 1 4 0v1h8v-1a2 2 0 0 1 4 0v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M6 20v1M18 20v1"/>',
 };
 function iconSvg(name) {
@@ -852,6 +853,7 @@ function renderYou() {
   }
   setNameWithBadge($('you-name'), me.name || '', me, { tapNote: true });
   $('admin-link-card').hidden = !me.isAdmin;
+  syncOwnerAssistantUi();
   $('you-username').textContent = me.username ? `@${me.username}` : '';
   $('you-about').textContent = me.about || '';
   $('you-edit-name').value = me.name || '';
@@ -1103,7 +1105,7 @@ async function loadOwnerContactRow() {
     const main = el('div', 'chat-row-main');
     main.appendChild(el('div', 'chat-name', 'Contact with Owner'));
     main.appendChild(el('div', 'chat-sub',
-      `${owner.name || 'Owner'} · @${owner.username} · ${owner.online ? 'online now' : 'offline — AI Assistant will reply'}`));
+      `${owner.name || 'Owner'} · @${owner.username} · ${owner.assistantWillReply ? 'AI Assistant will reply' : (owner.online ? 'online now' : 'offline')}`));
     row.appendChild(main);
     row.addEventListener('click', () => startDm(owner.username));
     box.appendChild(row);
@@ -9511,6 +9513,67 @@ document.querySelectorAll('[data-settings]').forEach((row) => {
   });
 });
 
+
+// Owner bot icon: Auto (offline par), On (online par bhi), Off (bot band).
+// Sirf owner ko dikhta hai; bot hamesha "AI Assistant" label ke saath reply karta hai.
+function ownerAssistantModeLabel(mode) {
+  return mode === 'on' ? 'On' : mode === 'off' ? 'Off' : 'Auto';
+}
+function syncOwnerAssistantUi() {
+  const me = state.me;
+  const isOwner = !!(me && me.isAdmin);
+  const mode = (me && me.ownerAssistantMode) || 'auto';
+  const btn = $('btn-owner-assistant');
+  if (btn) {
+    btn.hidden = !isOwner;
+    btn.classList.toggle('assistant-on', isOwner && mode === 'on');
+    btn.title = `AI Assistant: ${ownerAssistantModeLabel(mode)}`;
+    btn.setAttribute('aria-label', `AI Assistant settings, currently ${ownerAssistantModeLabel(mode)}`);
+  }
+  const dot = $('owner-assistant-dot');
+  if (dot) dot.hidden = !(isOwner && mode === 'on');
+  const row = $('btn-owner-assistant-row');
+  if (row) row.hidden = !isOwner;
+  const stateEl = $('owner-assistant-state');
+  if (stateEl) stateEl.textContent = isOwner ? ownerAssistantModeLabel(mode) : '';
+}
+function openOwnerAssistantSheet() {
+  if (!state.me || !state.me.isAdmin) return;
+  const current = state.me.ownerAssistantMode || 'auto';
+  openGenericSheet('AI Assistant', (body, close) => {
+    body.appendChild(el('p', 'muted small',
+      'The bot always replies with a clear "AI Assistant" label. It never pretends to be you.'));
+    const options = [
+      ['on', 'On — bot handles replies', 'Replies even while you are online.'],
+      ['auto', 'Auto — only while offline', 'You reply yourself while online.'],
+      ['off', 'Off — bot is off', 'No bot replies. You reply yourself.'],
+    ];
+    for (const [mode, label, note] of options) {
+      const btn = el('button', `sheet-action-btn owner-assistant-option${mode === current ? ' active' : ''}`);
+      btn.type = 'button';
+      btn.appendChild(iconNode('bot'));
+      const text = el('span', 'owner-assistant-option-text');
+      text.appendChild(el('strong', '', label));
+      text.appendChild(el('span', 'muted small', note));
+      btn.appendChild(text);
+      if (mode === current) btn.appendChild(iconNode('check'));
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const data = await api('/api/owner/assistant', { method: 'POST', body: { mode } });
+          if (data.user) state.me = { ...state.me, ...data.user };
+          else if (state.me) state.me.ownerAssistantMode = data.mode;
+          syncOwnerAssistantUi();
+          showToast(data.message || 'AI Assistant setting saved.');
+          close();
+        } catch (e) { alert(e.message); btn.disabled = false; }
+      });
+      body.appendChild(btn);
+    }
+  });
+}
+if ($('btn-owner-assistant')) $('btn-owner-assistant').addEventListener('click', openOwnerAssistantSheet);
+if ($('btn-owner-assistant-row')) $('btn-owner-assistant-row').addEventListener('click', openOwnerAssistantSheet);
 
 // Owner kisi ko bhi coin de sakta hai (profile se). Sirf owner ko dikhta hai.
 function openGiveCoinsSheet(profile) {
