@@ -49,6 +49,6 @@ test('simple UI: My messages button asal me jude hain', () => {
 });
 
 test('simple UI: cache-bust badha', () => {
-  assert.match(html, /app\.js\?v=20261222z10/);
-  assert.match(html, /style\.css\?v=20261222z10/);
+  assert.match(html, /app\.js\?v=20261222z11/);
+  assert.match(html, /style\.css\?v=20261222z11/);
 });
