@@ -2218,6 +2218,36 @@ app.get('/api/users/search', requireAuth, requireProfile, (req, res) => {
   });
 });
 
+// Chat tab: sabki ID list. Sirf asal user, fake koi nahi.
+// Block aur age-group suraksha lagu; message ke liye match zaroori nahi.
+app.get('/api/people', requireAuth, requireProfile, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '').slice(0, 60);
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = db.prepare(
+    `SELECT u.* FROM users u
+     WHERE u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL
+       AND u.suspended = 0 AND COALESCE(u.is_bot, 0) = 0
+       AND NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1)
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+       ${q ? `AND (u.username LIKE ? ESCAPE '\\' OR lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\\'
+         OR lower(COALESCE(u.dating_city,'')) LIKE ? ESCAPE '\\'
+         OR lower(COALESCE(u.country,'')) LIKE ? ESCAPE '\\')` : ''}
+     ORDER BY u.verified DESC, u.last_seen_at DESC, u.id DESC
+     LIMIT 100`
+  ).all(req.user.id, req.user.id, req.user.id, ...(q ? [like, like, like, like] : []));
+  const people = rows
+    .filter((u) => !ageGroupMismatch(req.user, u))
+    .map((u) => ({
+      ...publicUser(u),
+      city: u.dating_city || '',
+      online: presence.has(u.id) && presence.get(u.id).size > 0,
+      onlyMatchesCanMessage: !!u.dating_only_matches,
+    }))
+    .sort((a, b) => ((b.online ? 1 : 0) - (a.online ? 1 : 0)));
+  res.json({ ok: true, people });
+});
+
 function findUserByUsername(username) {
   const u = String(username || '').trim().toLowerCase().replace(/^@/, '');
   if (!USERNAME_RE.test(u)) return null;
