@@ -1486,7 +1486,6 @@ $('my-status-row').addEventListener('click', () => {
   if (mine.length) openStatusViewer(mine);
   else openStatusSheet(false);
 });
-$('btn-add-status-text').addEventListener('click', () => openStatusSheet(true));
 $('sheet-status-text').addEventListener('click', () => openStatusSheet(true));
 $('btn-close-status-sheet').addEventListener('click', closeStatusSheet);
 $('status-sheet-backdrop').addEventListener('click', (e) => {
@@ -1622,9 +1621,7 @@ async function prepareStatusMedia(file, kind) {
     alert(e.message);
   }
 }
-$('btn-add-status-photo').addEventListener('click', () => $('status-photo-file').click());
 $('sheet-status-photo').addEventListener('click', () => $('status-photo-file').click());
-$('btn-add-status-video').addEventListener('click', () => $('status-video-file').click());
 $('sheet-status-video').addEventListener('click', () => $('status-video-file').click());
 $('status-photo-file').addEventListener('change', () => {
   const file = $('status-photo-file').files && $('status-photo-file').files[0];
@@ -3514,20 +3511,11 @@ function setFeedMode(mode) {
   state.feedMode = mode;
   $('chip-feed').classList.toggle('active', mode === 'feed');
   $('chip-explore').classList.toggle('active', mode === 'explore');
-  $('explore-search-wrap').hidden = mode !== 'explore';
   loadFeed(true);
 }
 $('chip-feed').addEventListener('click', () => setFeedMode('feed'));
 $('chip-explore').addEventListener('click', () => setFeedMode('explore'));
 $('btn-feed-more').addEventListener('click', () => loadFeed(false));
-let exploreTimer = null;
-$('explore-search').addEventListener('input', () => {
-  clearTimeout(exploreTimer);
-  exploreTimer = setTimeout(() => {
-    state.exploreQuery = $('explore-search').value.trim();
-    loadFeed(true);
-  }, 350);
-});
 
 // ---- comments
 async function openComments(post, focusInput = false, kind = 'post') {
@@ -3655,15 +3643,16 @@ function closeCreatePost(opts = {}) {
   $('create-post-backdrop').hidden = true;
   resetPostCompose();
 }
-$('btn-create-post').addEventListener('click', openCreatePost);
 $('btn-header-create').addEventListener('click', () => {
   document.querySelector('[data-tab="updates"]').click();
   openCreatePost();
 });
 $('btn-header-dm').addEventListener('click', () => {
+  $('menu-dropdown').hidden = true;
   document.querySelector('[data-tab="chats"]').click();
 });
 $('btn-edit-profile').addEventListener('click', () => {
+  const sec = $('you-profile-section'); if (sec) sec.open = true;
   const field = $('you-edit-name');
   field.scrollIntoView({ behavior: 'smooth', block: 'center' });
   setTimeout(() => field.focus({ preventScroll: true }), 350);
@@ -5208,7 +5197,6 @@ function richTextNode(text) {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         document.querySelector('[data-tab="updates"]').click();
-        $('explore-search').value = part;
         state.exploreQuery = part;
         setFeedMode('explore');
       });
@@ -6510,6 +6498,7 @@ async function openReelById(id) {
 }
 // Calls overlay (header phone button)
 $('btn-calls-history').addEventListener('click', () => {
+  $('menu-dropdown').hidden = true;
   const pane = $('pane-calls');
   pane.hidden = false;
   pane.classList.add('calls-overlay');
@@ -8248,6 +8237,76 @@ document.querySelectorAll('.tab').forEach((tab) => {
 });
 setInterval(() => { bindRoomSocket(); }, 3000);
 
+
+// My messages: Saved / Starred / Scheduled / Reminders (You tab)
+function myMsgRow(body, title, sub, onOpen, onCancel) {
+  const row = el('div', 'vocab-row');
+  const text = el('div', 'my-msg-text');
+  text.appendChild(el('p', 'small', title));
+  if (sub) text.appendChild(el('p', 'muted small', sub));
+  row.appendChild(text);
+  if (onOpen) {
+    const b = el('button', 'btn ghost small-btn', 'Open'); b.type = 'button';
+    b.addEventListener('click', onOpen); row.appendChild(b);
+  }
+  if (onCancel) {
+    const b = el('button', 'btn ghost small-btn', 'Cancel'); b.type = 'button';
+    b.addEventListener('click', async () => {
+      try { await onCancel(); row.remove(); showToast('Cancelled.'); }
+      catch (e) { alert(e.message); }
+    });
+    row.appendChild(b);
+  }
+  body.appendChild(row);
+}
+async function openChatById(chatId) {
+  document.querySelector('[data-tab="chats"]').click();
+  await loadChats();
+  openChat(chatId);
+}
+if ($('btn-you-saved')) $('btn-you-saved').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/chats/saved', { method: 'POST', body: {} });
+    openChatById(data.chat.id);
+  } catch (e) { alert(e.message); }
+});
+if ($('btn-you-starred')) $('btn-you-starred').addEventListener('click', () => {
+  openGenericSheet('Starred messages', async (body) => {
+    try {
+      const data = await api('/api/me/starred');
+      if (!data.messages.length) body.appendChild(el('p', 'muted', 'No starred messages yet. Long-press a message and tap Star.'));
+      for (const m of data.messages) {
+        myMsgRow(body, m.body || 'Media message', m.chatTitle || '', () => openChatById(m.chatId));
+      }
+    } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
+if ($('btn-you-scheduled')) $('btn-you-scheduled').addEventListener('click', () => {
+  openGenericSheet('Scheduled messages', async (body) => {
+    try {
+      const data = await api('/api/me/scheduled');
+      if (!data.scheduled.length) body.appendChild(el('p', 'muted', 'No scheduled messages.'));
+      for (const m of data.scheduled) {
+        myMsgRow(body, m.body, `${m.chatTitle || 'Chat'} · ${new Date(m.sendAt).toLocaleString('en-IN')}`,
+          () => openChatById(m.chatId),
+          () => api(`/api/scheduled/${m.id}`, { method: 'DELETE' }));
+      }
+    } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
+if ($('btn-you-reminders')) $('btn-you-reminders').addEventListener('click', () => {
+  openGenericSheet('Reminders', async (body) => {
+    try {
+      const data = await api('/api/me/reminders');
+      if (!data.reminders.length) body.appendChild(el('p', 'muted', 'No reminders. Long-press a message and tap Remind me.'));
+      for (const r of data.reminders) {
+        myMsgRow(body, r.note || 'Reminder', new Date(r.remindAt).toLocaleString('en-IN'),
+          () => openChatById(r.chatId),
+          () => api(`/api/reminders/${r.id}`, { method: 'DELETE' }));
+      }
+    } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
 
 // ---------------------------------------------------------------- boot
 hydrateIcons();

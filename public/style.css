@@ -2680,3 +2680,68 @@ html[data-theme="dark"] .messages[data-wallpaper="sand"] { background: linear-gr
 .chat-poll{display:flex;flex-direction:column;gap:6px;min-width:200px}
 
 .sticker-msg{font-size:56px;line-height:1.1}
+
+/* ---- Simple UI (HelloTalk jaisa saaf, apna rang/logo) ---- */
+.app-title { font-size: 23px; }
+.app-header { min-height: 50px; padding-bottom: 2px; }
+.header-actions .icon-btn { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+.header-actions .icon svg { width: 23px; height: 23px; }
+/* neeche navigation: icon + chhota label */
+.tab { font-size: 11px; font-weight: 600; gap: 2px; min-height: 54px; color: var(--muted); }
+.tab.active { color: var(--ink); }
+.tab-icon.icon svg { width: 24px; height: 24px; }
+.tab-panes { padding-bottom: 82px; }
+/* search sirf Chats/Discover: gol, saaf */
+.search-wrap { padding: 8px 14px 6px; }
+.search-wrap input { height: 42px; border-radius: 999px; }
+.discover-search { padding: 4px 0 8px; }
+.discover-search .search-icon { left: 14px; }
+/* band-khulne wale saaf section */
+.simple-section {
+  border: 1px solid var(--hairline); border-radius: 16px;
+  padding: 4px 14px; margin: 12px 0; background: var(--bg);
+}
+.simple-section > summary {
+  list-style: none; cursor: pointer; min-height: 48px;
+  display: flex; align-items: center; gap: 9px;
+  font-size: 15.5px; font-weight: 700; color: var(--ink);
+}
+.simple-section > summary::-webkit-details-marker { display: none; }
+.simple-section > summary::after {
+  content: ""; margin-left: auto; width: 9px; height: 9px; flex: none;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .18s ease;
+}
+.simple-section[open] > summary::after { transform: rotate(45deg); }
+.simple-section > summary .icon svg { width: 20px; height: 20px; }
+.simple-section[open] { padding-bottom: 16px; }
+.simple-section .section-title { margin-top: 14px; }
+#pane-you .simple-section h3 { margin-top: 14px; }
+#pane-you .simple-section .close-friends-card,
+#pane-you .simple-section .qr-card { border: 0; padding: 0; margin: 0; background: transparent; }
+/* Learn: saans lene ki jagah, bade card */
+#pane-communities { padding: 14px 16px 20px; }
+#pane-communities .section-title { margin: 22px 0 4px; font-size: 17px; }
+#pane-communities .section-title:first-child { margin-top: 2px; }
+.section-note { font-size: 13px; margin-bottom: 12px; }
+.discover-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.moment-compose textarea { border-radius: 14px; }
+#btn-discover-search { border-radius: 999px; min-height: 46px; }
+/* Feed: chips gol, status ke neeche jagah */
+.feed-chips { padding: 12px 14px 8px; }
+.feed-chip { border-radius: 999px; min-height: 36px; padding: 0 16px; }
+.status-rings { padding: 14px 10px 12px; }
+/* You: upar saaf, grid ke baad section */
+#pane-you { padding: 6px 16px 24px; }
+.you-head { padding: 10px 0 4px; }
+.edit-profile-btn { border-radius: 999px; min-height: 42px; margin: 10px 0 4px; }
+.my-messages-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.my-messages-actions .btn { border-radius: 12px; min-height: 44px; }
+.my-msg-text { flex: 1; min-width: 0; }
+.my-msg-text p { margin: 2px 0; overflow-wrap: anywhere; }
+/* Login/profile card: kam text, zyada jagah */
+.center-view .card { padding: 28px 22px; border-radius: 22px; }
+.center-view .card .btn { min-height: 48px; border-radius: 999px; }
+.center-view .simple-section { text-align: left; margin: 14px 0; }
+/* menu dropdown saaf */
+.dropdown button { min-height: 44px; font-size: 15px; }
