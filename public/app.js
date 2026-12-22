@@ -27,8 +27,6 @@ const state = {
   pendingVoiceNote: null,
   fileSharingEnabled: true,
   fileMaxMb: 25,
-  guest: false,
-  guestReturn: null,
   googleLoginConfigured: null,
 };
 
@@ -154,7 +152,7 @@ function fillIcon(node, name) {
 function iconNode(name, className = 'icon') {
   return fillIcon(el('span', className), name);
 }
-// Patli line wale icon (design image jaise tab + Instagram jaisa like dil)
+// Patli line wale icon (design image jaise tab + like dil)
 const LINE_ICON_PATHS = {
   heart: '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>',
   person: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/>',
@@ -459,7 +457,6 @@ function setNameWithBadge(node, text, source, opts = {}) {
   appendBadgeTitle(node, source, opts);
 }
 function showView(id) {
-  if (id !== 'view-main') document.body.classList.remove('reels-active');
   for (const v of ['view-login', 'view-profile', 'view-main']) {
     $(v).hidden = v !== id;
   }
@@ -481,21 +478,7 @@ async function startGoogleLogin(errorEl) {
     if (errorEl) errorEl.textContent = GOOGLE_SETUP_MSG;
     return;
   }
-  if (state.guestReturn) {
-    try {
-      sessionStorage.setItem('ot-guest-return', JSON.stringify(state.guestReturn));
-    } catch { /* private mode me wapas wahi video nahi milega, login chalega */ }
-  }
   window.location.href = '/auth/google';
-}
-function googleButton(errorEl) {
-  const btn = el('button', 'btn google-btn block');
-  btn.type = 'button';
-  const g = el('span', 'google-g-letter', 'G');
-  g.setAttribute('aria-hidden', 'true');
-  btn.append(g, document.createTextNode('Continue with Google'));
-  btn.addEventListener('click', () => startGoogleLogin(errorEl));
-  return btn;
 }
 const GOOGLE_ERROR_MESSAGES = {
   setup: GOOGLE_SETUP_MSG,
@@ -507,182 +490,6 @@ const GOOGLE_ERROR_MESSAGES = {
   suspended: 'Your account has been suspended by the admin.',
   failed: 'Google login failed. Try again or log in with an email code.',
 };
-
-// ---------------------------------------------------------------- guest mode
-// Bina login sirf public YouTube Shorts / Instagram reel. Like/comment/
-// share/save/chat/post dabane par email OTP sign-up sheet khulti hai,
-// login ke baad wahi video par wapas aate hain.
-function currentGuestContext(action) {
-  const mode = state.reelsMode === 'instagram' ? 'instagram' : 'youtube';
-  if (mode === 'youtube' && state.ytView === 'watch' && state.ytWatchVideo) {
-    return { action: action || 'login', mode, view: 'watch',
-      videoId: state.ytWatchVideo.videoId };
-  }
-  const feed = $(mode === 'instagram' ? 'ig-feed' : 'yt-shorts-feed');
-  const items = feed ? [...feed.querySelectorAll('.reel-item')] : [];
-  const item = items.find((x) => x.dataset.playing === '1')
-    || items.find((x) => {
-      const r = x.getBoundingClientRect();
-      return r.bottom > 80 && r.top < window.innerHeight - 80;
-    }) || items[0];
-  return {
-    action: action || 'login',
-    mode,
-    shortId: item ? item.dataset.shortId : null,
-    videoId: item ? item.dataset.videoId : null,
-    embedId: item ? item.dataset.embedId : null,
-    shortcode: item ? item.dataset.shortcode : null,
-  };
-}
-function showReelsPane(load = true) {
-  document.body.classList.add('reels-active');
-  document.querySelectorAll('.tab').forEach((t) =>
-    t.classList.toggle('active', t.dataset.tab === 'reels'));
-  for (const pane of ['chats', 'updates', 'reels', 'communities', 'voice', 'calls', 'you']) {
-    $(`pane-${pane}`).hidden = pane !== 'reels';
-  }
-  $('pane-calls').classList.remove('calls-overlay');
-  $('btn-new-chat').hidden = true;
-  if (load) loadReels(true);
-}
-function enterGuest() {
-  state.guest = true;
-  state.me = null;
-  document.body.classList.add('guest-mode');
-  $('btn-guest-login').hidden = false;
-  hideSplash();
-  showView('view-main');
-  showReelsPane(true);
-}
-function exitGuestUi() {
-  state.guest = false;
-  document.body.classList.remove('guest-mode');
-  $('btn-guest-login').hidden = true;
-}
-async function restoreGuestReturn() {
-  const ret = state.guestReturn;
-  if (!ret) return false;
-  state.guestReturn = null;
-  showReelsPane(false);
-  setReelsMode(ret.mode, false);
-  if (ret.mode === 'youtube' && ret.view === 'watch' && ret.videoId) {
-    await openYtWatch({ videoId: ret.videoId });
-    return true;
-  }
-  const feed = $(ret.mode === 'instagram' ? 'ig-feed' : 'yt-shorts-feed');
-  let item = null;
-  const findItem = () => [...feed.querySelectorAll('.reel-item')].find((x) =>
-    (ret.videoId && x.dataset.videoId === String(ret.videoId))
-    || (ret.shortId && x.dataset.shortId === String(ret.shortId))
-    || (ret.shortcode && x.dataset.shortcode === String(ret.shortcode))
-    || (ret.embedId && x.dataset.embedId === String(ret.embedId)));
-  item = findItem();
-  if (!item) {
-    await loadReels(true);
-    item = findItem();
-  }
-  if (item) {
-    item.scrollIntoView({ block: 'start' });
-    // IntersectionObserver playing item ko khud chalu karega; pakka karne
-    // ke liye thodi der baad ek baar phir wahi jagah rakho.
-    setTimeout(() => item.scrollIntoView({ block: 'start' }), 350);
-  }
-  return true;
-}
-function openGuestSignup(action, context) {
-  state.guestReturn = context || currentGuestContext(action);
-  const labels = {
-    like: 'Log in to like',
-    comment: 'Log in to comment',
-    share: 'Log in to share',
-    save: 'Log in to save',
-    chat: 'Log in to chat',
-    post: 'Log in to post',
-    login: 'Log in to OpenTalk',
-  };
-  openGenericSheet(labels[action] || labels.login, (body, close) => {
-    const googleError = el('p', 'error');
-    googleError.setAttribute('role', 'alert');
-    body.appendChild(googleButton(googleError));
-    body.appendChild(googleError);
-    body.appendChild(el('p', 'muted small',
-      'Log in with your Gmail account — your password stays with Google. '
-      + 'Or get a 6-digit code on email below. No SIM or number needed. '
-      + 'After logging in, you will come back to the same video.'));
-    const emailLabel = el('label', '', 'Your email');
-    const email = el('input', 'guest-signup-input');
-    email.type = 'email'; email.autocomplete = 'email';
-    email.placeholder = 'name@example.com';
-    const sendBtn = el('button', 'btn primary block', 'Send code');
-    sendBtn.type = 'button';
-    const codeWrap = el('div', 'guest-signup-code');
-    codeWrap.hidden = true;
-    const sentMsg = el('p', 'muted small');
-    const codeLabel = el('label', '', '6-digit code');
-    const code = el('input', 'guest-signup-input');
-    code.type = 'text'; code.inputMode = 'numeric';
-    code.autocomplete = 'one-time-code'; code.maxLength = 6;
-    code.placeholder = '123456';
-    const verifyBtn = el('button', 'btn primary block', 'Log in');
-    verifyBtn.type = 'button';
-    const error = el('p', 'error');
-    error.setAttribute('role', 'alert');
-    codeWrap.append(sentMsg, codeLabel, code, verifyBtn);
-    body.append(emailLabel, email, sendBtn, codeWrap, error);
-    sendBtn.addEventListener('click', async () => {
-      error.textContent = '';
-      const value = email.value.trim();
-      if (!value) { error.textContent = 'First enter your email.'; return; }
-      sendBtn.disabled = true;
-      try {
-        const data = await api('/api/auth/request-otp',
-          { method: 'POST', body: { email: value } });
-        state.email = value;
-        sentMsg.textContent = data.message;
-        codeWrap.hidden = false;
-        code.focus();
-      } catch (e) { error.textContent = e.message; }
-      finally { sendBtn.disabled = false; }
-    });
-    verifyBtn.addEventListener('click', async () => {
-      if (verifyBtn.disabled) return;
-      error.textContent = '';
-      verifyBtn.disabled = true;
-      try {
-        const data = await api('/api/auth/verify-otp', {
-          method: 'POST',
-          body: { email: state.email || email.value.trim(), code: code.value.trim() },
-        });
-        state.me = data.user;
-        close();
-        afterLogin();
-      } catch (e) { error.textContent = e.message; }
-      finally { verifyBtn.disabled = false; }
-    });
-    email.focus();
-  });
-}
-function requireLoginFor(action, context) {
-  if (!state.guest && state.me) return false;
-  openGuestSignup(action, context);
-  return true;
-}
-document.addEventListener('DOMContentLoaded', () => {
-  const guestBtn = $('btn-guest-shorts');
-  if (guestBtn) guestBtn.addEventListener('click', enterGuest);
-  const loginBtn = $('btn-guest-login');
-  if (loginBtn) loginBtn.addEventListener('click', () => openGuestSignup('login'));
-  // Document capture: purane button handler se pehle guest rok lage.
-  document.addEventListener('click', (e) => {
-    if (!state.guest) return;
-    const hit = e.target.closest(
-      '#btn-header-create, #btn-notifications, #btn-header-dm, #btn-calls-history, #btn-new-chat');
-    if (!hit) return;
-    e.preventDefault();
-    e.stopPropagation();
-    openGuestSignup(hit.id === 'btn-header-create' ? 'post' : 'chat');
-  }, true);
-});
 
 // ---------------------------------------------------------------- theme
 function applyTheme(dark) {
@@ -802,14 +609,6 @@ $('btn-save-profile').addEventListener('click', async () => {
 });
 
 function afterLogin() {
-  if (!state.guestReturn) {
-    try {
-      const saved = sessionStorage.getItem('ot-guest-return');
-      if (saved) state.guestReturn = JSON.parse(saved);
-      sessionStorage.removeItem('ot-guest-return');
-    } catch { /* ignore */ }
-  }
-  exitGuestUi();
   hideSplash();
   if (!state.me.profileComplete) {
     if (state.me.name && !$('profile-name').value) {
@@ -823,10 +622,8 @@ function afterLogin() {
 
 // ---------------------------------------------------------------- app
 async function enterApp() {
-  exitGuestUi();
   hideSplash();
   showView('view-main');
-  const guestBack = state.guestReturn ? restoreGuestReturn() : null;
   renderYou();
   connectSocket();
   loadAnnouncements();
@@ -837,8 +634,7 @@ async function enterApp() {
   loadNotes();
   loadCloseFriends();
   await loadChats();
-  if (guestBack) await guestBack;
-  else await openPendingQrUser();
+  await openPendingQrUser();
 }
 function renderYou() {
   const me = state.me;
@@ -984,17 +780,11 @@ document.querySelectorAll('[data-chat-filter]').forEach((chip) => {
 document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const name = tab.dataset.tab;
-    if (state.guest && name !== 'reels') {
-      openGuestSignup(name === 'chats' ? 'chat' : 'login');
-      return;
-    }
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
-    document.body.classList.toggle('reels-active', name === 'reels');
-    for (const pane of ['chats', 'updates', 'reels', 'communities', 'voice', 'calls', 'you']) {
+    for (const pane of ['chats', 'updates', 'communities', 'voice', 'calls', 'you']) {
       $(`pane-${pane}`).hidden = pane !== name;
     }
     $('pane-calls').classList.remove('calls-overlay');
-    if (name !== 'reels') pauseAllReels();
     $('btn-new-chat').hidden = name !== 'chats';
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
@@ -1002,7 +792,6 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'communities') { if (window.loadFindPeople) loadFindPeople(); renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
     if (name === 'updates') loadMoments(true);
     if (name === 'voice') loadRooms();
-    if (name === 'reels') loadReels(true);
     if (name === 'calls') loadCallHistory();
   });
 });
@@ -1026,13 +815,9 @@ async function logout() {
   try { await api('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   if (state.socket) state.socket.disconnect();
   state.me = null; state.chats = []; state.currentChat = null;
-  state.guestReturn = null;
-  exitGuestUi();
   showView('view-login');
 }
 $('menu-logout').addEventListener('click', logout);
-if ($('menu-reels')) $('menu-reels').addEventListener('click', () => { $('menu-dropdown').hidden = true; showReelsPane(true); });
-if ($('btn-moments-videos')) $('btn-moments-videos').addEventListener('click', () => showReelsPane(true));
 if ($('btn-you-moments')) $('btn-you-moments').addEventListener('click', () => document.querySelector('[data-tab="updates"]').click());
 $('btn-logout').addEventListener('click', logout);
 
@@ -3216,16 +3001,6 @@ function rememberQrUserFromUrl() {
   }
   const postId = params.get('p');
   if (postId && /^\d+$/.test(postId)) sessionStorage.setItem('ot-pending-post', postId);
-  // OpenTalk ka apna Shorts share link (?shorts=<videoId>): khulne par
-  // wahi Short website ke andar chale, YouTube par redirect nahi.
-  const shortId = params.get('shorts');
-  if (shortId && /^[A-Za-z0-9_-]{5,20}$/.test(shortId)) {
-    sessionStorage.setItem('ot-pending-short', shortId);
-  }
-  const watchId = params.get('watch');
-  if (watchId && /^[A-Za-z0-9_-]{11}$/.test(watchId)) {
-    sessionStorage.setItem('ot-pending-watch', watchId);
-  }
 }
 async function openPendingQrUser() {
   const username = sessionStorage.getItem('ot-pending-user');
@@ -3526,8 +3301,8 @@ $('btn-send-feedback').addEventListener('click', async () => {
 
 
 // ---------------------------------------------------------------- social (feed/post/profile)
-// Instagram-jaisa: status rings, post feed, like/comment/share/save, follow,
-// profile grid, explore, notifications. Reels nahi hain.
+// Moments: status rings, post feed, like/comment/share/save, follow,
+// profile grid, explore, notifications.
 state.feedMode = 'feed';
 state.feedOffset = 0;
 state.feedPosts = [];
@@ -3703,26 +3478,15 @@ function renderProfile(profile, posts) {
   const postsTab = el('button', 'feed-chip active'); postsTab.type = 'button';
   postsTab.append(iconNode('grid'), el('span', 'profile-tab-label', 'Posts'));
   postsTab.setAttribute('aria-label', 'Posts');
-  const reelsTab = el('button', 'feed-chip'); reelsTab.type = 'button';
-  reelsTab.append(iconNode('video'), el('span', 'profile-tab-label', 'Reels'));
-  reelsTab.setAttribute('aria-label', 'Reels');
   const taggedTab = el('button', 'feed-chip'); taggedTab.type = 'button';
   taggedTab.append(iconNode('user'), el('span', 'profile-tab-label', 'Tagged'));
   taggedTab.setAttribute('aria-label', 'Tagged');
-  tabs.append(postsTab, reelsTab, taggedTab);
+  tabs.append(postsTab, taggedTab);
   body.appendChild(tabs);
   const gridWrap = el('div', '');
   gridWrap.appendChild(postsGrid(posts, 'No posts yet.'));
   body.appendChild(gridWrap);
-  const setProfileTab = (active) => [postsTab, reelsTab, taggedTab].forEach((t) => t.classList.toggle('active', t === active));
-  reelsTab.addEventListener('click', async () => {
-    setProfileTab(reelsTab);
-    gridWrap.textContent = '';
-    gridWrap.appendChild(skeletonProfile());
-    const reels = await fetchUserReels(profile);
-    gridWrap.textContent = '';
-    gridWrap.appendChild(reelsGrid(reels));
-  });
+  const setProfileTab = (active) => [postsTab, taggedTab].forEach((t) => t.classList.toggle('active', t === active));
   postsTab.addEventListener('click', () => {
     setProfileTab(postsTab);
     gridWrap.textContent = ''; gridWrap.appendChild(postsGrid(posts, 'No posts yet.'));
@@ -3761,20 +3525,12 @@ function postsGrid(posts, emptyText, masonry = false) {
     }
     const meta = el('span', 'grid-meta', `${fmtCount(post.likeCount)} like · ${fmtCount(post.commentCount)} comment`);
     cell.appendChild(meta);
-    if (post.type === 'reel' || post.isReel) {
-      const badge = iconNode('video', 'grid-carousel-badge grid-reel-badge');
-      badge.title = 'Reel';
-      cell.appendChild(badge);
-    }
     if ((post.mediaItems && post.mediaItems.length > 1) || post.isCarousel) {
       const badge = iconNode('layers', 'grid-carousel-badge');
       badge.title = `${post.mediaCount || (post.mediaItems || []).length} photo`;
       cell.appendChild(badge);
     }
-    cell.addEventListener('click', () => {
-      if (post.type === 'reel' || post.isReel) openReelById(post.id);
-      else openPost(post.id);
-    });
+    cell.addEventListener('click', () => openPost(post.id));
     grid.appendChild(cell);
   });
   wrap.appendChild(grid);
@@ -4165,15 +3921,14 @@ $('chip-explore').addEventListener('click', () => setFeedMode('explore'));
 $('btn-feed-more').addEventListener('click', () => loadFeed(false));
 
 // ---- comments
-async function openComments(post, focusInput = false, kind = 'post') {
+async function openComments(post, focusInput = false) {
   state.commentsPost = post;
-  state.commentsKind = kind;
   $('comments-backdrop').hidden = false;
   const list = $('comments-list');
   list.textContent = '';
   list.appendChild(el('p', 'empty muted', 'Loading comments…'));
   try {
-    const data = await api(kind === 'reel' ? `/api/reels/${post.id}/comments` : `/api/posts/${post.id}/comments`);
+    const data = await api(`/api/posts/${post.id}/comments`);
     renderComments(data.comments);
   } catch (e) {
     list.textContent = '';
@@ -4241,7 +3996,7 @@ function commentRow(c) {
       try {
         await api(`/api/comments/${c.id}`, { method: 'DELETE' });
         row.remove();
-        if (post) { post.commentCount = Math.max(0, post.commentCount - 1); if (state.commentsKind === 'reel') refreshReelCounts(post); else refreshPostCard(post); }
+        if (post) { post.commentCount = Math.max(0, post.commentCount - 1); refreshPostCard(post); }
       } catch (e) { alert(e.message); }
     });
     row.appendChild(del);
@@ -4256,7 +4011,7 @@ $('comment-form').addEventListener('submit', async (e) => {
   if (!post || !body) return;
   input.value = '';
   try {
-    const data = await api(state.commentsKind === 'reel' ? `/api/reels/${post.id}/comments` : `/api/posts/${post.id}/comments`, { method: 'POST', body: { body, parentId: state.commentReplyTo ? state.commentReplyTo.id : null } });
+    const data = await api(`/api/posts/${post.id}/comments`, { method: 'POST', body: { body, parentId: state.commentReplyTo ? state.commentReplyTo.id : null } });
     state.commentReplyTo = null;
     $('comment-input').placeholder = 'Add a comment…';
     $('comments-empty').hidden = true;
@@ -4264,8 +4019,7 @@ $('comment-form').addEventListener('submit', async (e) => {
     $('comments-list').scrollTop = $('comments-list').scrollHeight;
     if (data.commentCount != null) post.commentCount = data.commentCount;
     else post.commentCount = (post.commentCount || 0) + 1;
-    if (state.commentsKind === 'reel') refreshReelCounts(post);
-    else refreshPostCard(post);
+    refreshPostCard(post);
   } catch (err) {
     input.value = body;
     alert(err.message);
@@ -4527,10 +4281,6 @@ async function loadMySocial() {
         .then((d) => renderHighlightsRow(hlRow, d.highlights, data.profile)).catch(() => renderHighlightsRow(hlRow, [], data.profile));
     }
     if (state.youGridMode === 'posts') renderYouGrid(data.posts);
-    else if (state.youGridMode === 'reels') {
-      const reels = await fetchUserReels(data.profile);
-      renderYouReelsGrid(reels);
-    }
     else if (state.youGridMode === 'tagged') renderYouGrid([]);
     else {
       const saved = await api('/api/me/saved');
@@ -4549,22 +4299,18 @@ function renderYouGrid(posts) {
     ? 'No saved posts yet.'
     : state.youGridMode === 'tagged'
       ? 'No tagged posts yet.'
-      : state.youGridMode === 'reels'
-        ? 'No old reels yet.'
       : 'No posts yet. Create your first post from the Feed tab.';
 }
 function setYouGridMode(mode) {
   state.youGridMode = mode;
   $('chip-my-posts').classList.toggle('active', mode === 'posts');
   $('chip-saved-posts').classList.toggle('active', mode === 'saved');
-  $('chip-reels-posts').classList.toggle('active', mode === 'reels');
   $('chip-tagged-posts').classList.toggle('active', mode === 'tagged');
   loadMySocial();
 }
 $('chip-my-posts').addEventListener('click', () => setYouGridMode('posts'));
 $('chip-saved-posts').addEventListener('click', () => setYouGridMode('saved'));
 $('chip-tagged-posts').addEventListener('click', () => setYouGridMode('tagged'));
-$('chip-reels-posts').addEventListener('click', () => setYouGridMode('reels'));
 
 
 
@@ -6114,1133 +5860,6 @@ async function openOnboarding() {
 
 
 
-// ---------------------------------------------------------------- reels + site status
-state.reels = [];
-state.reelsMuted = true;
-state.reelObserver = null;
-state.reelsMode = 'youtube'; // 'youtube' | 'instagram' (purani profile reel alag viewer me)
-state.igEmbeds = [];
-state.igLoadedAt = 0;
-state.igScriptPromise = null;
-state.ytShorts = [];
-state.ytShortsLoadedAt = 0;
-state.ytShortsMuted = true;
-state.ytCategory = 'mix'; // filter screen nahi — seedha mix feed (comedy 40% andar ka niyam)
-state.ytSearchQuery = '';
-state.ytSearchSuggestions = [];
-state.ytSearchTimer = null;
-state.ytObserver = null;
-state.ytView = 'home'; // 'home' | 'shorts' | 'watch' | 'channel' | 'search'
-state.ytHomeCategory = 'mix';
-state.ytWatchVideo = null;
-
-function pauseAllReels() {
-  document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
-  unloadYtShorts();
-}
-function unloadYtShorts(exceptItem) {
-  document.querySelectorAll('#yt-shorts-feed .yt-short-iframe').forEach((frame) => {
-    if (exceptItem && exceptItem.contains(frame)) return;
-    frame.removeAttribute('src');
-    frame.hidden = true;
-    const item = frame.closest('.yt-short-item');
-    if (item) item.dataset.playing = '';
-  });
-}
-async function loadReels() {
-  // Reels tab: YouTube wali poori jagah (home/Shorts/watch/channel/
-  // search) ya Instagram embed — sab OpenTalk ke andar.
-  if (state.reelsMode === 'instagram') return loadIgEmbeds();
-  if (state.ytView === 'shorts') return loadYtShorts();
-  if (['watch', 'channel', 'search'].includes(state.ytView)
-      && $('yt-home').children.length) return undefined;
-  return loadYtHome();
-}
-
-// Shorts search: title/channel/category se, guest bhi khoj sakta hai.
-function renderShortsSearchSuggestions(box, suggestions) {
-  box.textContent = '';
-  for (const s of suggestions || []) {
-    const chip = el('button', 'shorts-search-chip', `${s.label} (${s.count})`);
-    chip.type = 'button';
-    chip.addEventListener('click', () => {
-      $('shorts-search-input').value = s.id;
-      $('shorts-search-bar').hidden = false;
-      state.ytSearchQuery = s.id;
-      openYtSearch(s.id);
-    });
-    box.appendChild(chip);
-  }
-}
-function openShortsSearch() {
-  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
-  $('shorts-search-bar').hidden = false;
-  renderShortsSearchSuggestions($('shorts-search-suggestions'), state.ytSearchSuggestions);
-  setTimeout(() => $('shorts-search-input').focus(), 30);
-}
-function clearShortsSearch(reload = true) {
-  state.ytSearchQuery = '';
-  $('shorts-search-input').value = '';
-  $('btn-shorts-search-clear').hidden = true;
-  $('shorts-search-bar').hidden = true;
-  if (reload && state.reelsMode === 'youtube') setYtView('home');
-}
-function runShortsSearch() {
-  const q = $('shorts-search-input').value.trim().slice(0, 80);
-  $('btn-shorts-search-clear').hidden = !q;
-  if (!q) { clearShortsSearch(); return; }
-  if (q.length < 2) { showToast('Write at least 2 characters.'); return; }
-  state.ytSearchQuery = q;
-  openYtSearch(q);
-}
-$('btn-shorts-search').addEventListener('click', openShortsSearch);
-$('shorts-search-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  clearTimeout(state.ytSearchTimer);
-  runShortsSearch();
-});
-$('shorts-search-input').addEventListener('input', () => {
-  $('btn-shorts-search-clear').hidden = !$('shorts-search-input').value.trim();
-  clearTimeout(state.ytSearchTimer);
-  state.ytSearchTimer = setTimeout(runShortsSearch, 450);
-});
-$('btn-shorts-search-clear').addEventListener('click', () => clearShortsSearch());
-function renderLegacyReels() {
-  const feed = $('reel-feed');
-  feed.textContent = '';
-  for (const reel of state.reels) feed.appendChild(reelNode(reel));
-  observeReels();
-}
-function observeReels() {
-  if (state.reelObserver) state.reelObserver.disconnect();
-  const feed = $('reel-feed');
-  state.reelObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const video = entry.target.querySelector('video');
-      if (!video) continue;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.6 && !$('pane-reels').hidden && !feed.hidden) {
-        video.muted = state.reelsMuted;
-        video.play().catch(() => {});
-      } else video.pause();
-    }
-  }, { root: feed, threshold: [0.6] });
-  feed.querySelectorAll('.reel-item').forEach((item) => state.reelObserver.observe(item));
-}
-
-// ---------------------------------------------------------------- YouTube Shorts
-// Sirf YouTube ka official embed player chalta hai — download/copy nahi,
-// view asal channel ko jata hai. Dikhne wale Short ka hi iframe load hota hai.
-function setReelsMode(mode, load = true) {
-  state.reelsMode = mode === 'instagram' ? 'instagram' : 'youtube';
-  for (const m of ['youtube', 'instagram']) {
-    const btn = $(`reels-mode-${m}`);
-    btn.classList.toggle('active', m === state.reelsMode);
-    btn.setAttribute('aria-selected', String(m === state.reelsMode));
-  }
-  document.querySelectorAll('#reel-feed video').forEach((v) => v.pause());
-  $('reel-feed').hidden = true;
-  $('yt-shorts-feed').hidden = state.reelsMode !== 'youtube' || state.ytView !== 'shorts';
-  $('yt-home').hidden = state.reelsMode !== 'youtube' || state.ytView === 'shorts';
-  $('yt-subnav').hidden = state.reelsMode !== 'youtube';
-  $('ig-feed').hidden = state.reelsMode !== 'instagram';
-  $('btn-shorts-search').hidden = state.reelsMode !== 'youtube';
-  if (state.reelsMode !== 'youtube') $('shorts-search-bar').hidden = true;
-  if (state.reelsMode !== 'youtube') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
-  if (state.reelsMode !== 'instagram') $('ig-empty').hidden = true;
-  if (load) loadReels();
-}
-$('reels-mode-youtube').addEventListener('click', () => setReelsMode('youtube'));
-$('reels-mode-instagram').addEventListener('click', () => setReelsMode('instagram'));
-
-async function loadYtShorts() {
-  state.ytView = 'shorts';
-  syncYtViewUi();
-  const pendingShort = sessionStorage.getItem('ot-pending-short');
-  if (pendingShort && !state.ytSearchQuery) {
-    sessionStorage.removeItem('ot-pending-short');
-    state.ytSearchQuery = pendingShort;
-    $('shorts-search-input').value = pendingShort;
-    $('shorts-search-bar').hidden = false;
-    $('btn-shorts-search-clear').hidden = false;
-    history.replaceState(null, '', location.pathname);
-  }
-  const feed = $('yt-shorts-feed');
-  // Har baar khulne par nayi list + alag kram (shuffle), taaki wahi
-  // video baar-baar na aaye aur scroll par nayi-nayi milti rahein.
-  feed.textContent = '';
-  feed.appendChild(skeletonFeed());
-  $('yt-shorts-empty').hidden = true;
-  try {
-    const params = new URLSearchParams({ category: state.ytCategory || 'mix' });
-    if (state.ytSearchQuery) params.set('q', state.ytSearchQuery);
-    const data = await api(`/api/youtube-shorts?${params.toString()}`);
-    state.ytShorts = data.shorts || [];
-    state.ytSearchSuggestions = data.suggestions || state.ytSearchSuggestions;
-    state.ytShortsLoadedAt = Date.now();
-    renderYtShorts();
-  } catch (e) {
-    feed.textContent = '';
-    $('yt-shorts-empty').hidden = false;
-    $('yt-shorts-empty-title').textContent = e.message;
-    $('yt-shorts-empty-text').textContent = 'Try again after a short time.';
-    $('yt-shorts-empty-suggestions').textContent = '';
-  }
-}
-function ytEmbedSrc(short) {
-  const params = new URLSearchParams({
-    autoplay: '1',
-    mute: state.ytShortsMuted ? '1' : '0',
-    playsinline: '1',
-    controls: '1',
-    rel: '0',
-    loop: '1',
-    playlist: short.videoId,
-  });
-  return `${short.embedUrl}?${params.toString()}`;
-}
-function renderYtShorts() {
-  const feed = $('yt-shorts-feed');
-  feed.textContent = '';
-  $('yt-shorts-empty').hidden = state.ytShorts.length > 0;
-  if (!state.ytShorts.length) {
-    if (state.ytSearchQuery) {
-      $('yt-shorts-empty-title').textContent = `No Shorts found for “${state.ytSearchQuery}”`;
-      $('yt-shorts-empty-text').textContent = 'Type another word, or choose a suggestion below:';
-      renderShortsSearchSuggestions($('yt-shorts-empty-suggestions'), state.ytSearchSuggestions);
-    } else {
-      $('yt-shorts-empty-title').textContent = 'No YouTube Shorts yet';
-      $('yt-shorts-empty-text').textContent = 'New Shorts will keep coming here and play in the official YouTube player.';
-      $('yt-shorts-empty-suggestions').textContent = '';
-    }
-  }
-  renderShortsSearchSuggestions($('shorts-search-suggestions'), state.ytSearchSuggestions);
-  for (const short of state.ytShorts) feed.appendChild(ytShortNode(short));
-  observeYtShorts();
-}
-function observeYtShorts() {
-  if (state.ytObserver) state.ytObserver.disconnect();
-  const feed = $('yt-shorts-feed');
-  state.ytObserver = new IntersectionObserver((entries) => {
-    for (const entry of entries) {
-      const item = entry.target;
-      const frame = item.querySelector('.yt-short-iframe');
-      if (!frame) continue;
-      if (entry.isIntersecting && entry.intersectionRatio >= 0.6
-          && !$('pane-reels').hidden && state.reelsMode === 'youtube') {
-        if (item.dataset.playing !== '1') {
-          unloadYtShorts(item);
-          const short = state.ytShorts.find((x) => String(x.id) === item.dataset.shortId);
-          if (short) {
-            frame.src = ytEmbedSrc(short);
-            frame.hidden = false;
-            item.dataset.playing = '1';
-          }
-        }
-      } else if (item.dataset.playing === '1') {
-        frame.removeAttribute('src');
-        frame.hidden = true;
-        item.dataset.playing = '';
-      }
-    }
-  }, { root: feed, threshold: [0.6] });
-  feed.querySelectorAll('.yt-short-item').forEach((item) => state.ytObserver.observe(item));
-}
-function embedActionRail(context, shareUrl, shareTitle) {
-  const actions = el('div', 'yt-short-actions embed-actions');
-  const defs = [
-    ['like', 'heart', 'Like'],
-    ['comment', 'comment', 'Comment'],
-    ['save', 'bookmark', 'Save'],
-    ['share', 'send', 'Share'],
-  ];
-  for (const [action, icon, label] of defs) {
-    const wrap = el('div', 'yt-short-action');
-    const btn = el('button', 'yt-short-action-btn');
-    btn.type = 'button';
-    btn.dataset.role = `embed-${action}`;
-    btn.setAttribute('aria-label', label);
-    btn.appendChild(iconNode(icon));
-    btn.addEventListener('click', async () => {
-      if (requireLoginFor(action, context)) return;
-      if (action === 'share') {
-        try {
-          if (navigator.share) await navigator.share({ title: shareTitle, url: shareUrl });
-          else {
-            await navigator.clipboard.writeText(shareUrl);
-            showToast('Link copied.');
-          }
-        } catch { /* user ne share band kiya */ }
-        return;
-      }
-      showToast('This plays in the official player — like/comment there.');
-    });
-    wrap.append(btn, el('span', 'yt-short-action-label', label));
-    actions.appendChild(wrap);
-  }
-  return actions;
-}
-
-// Screenshot jaisa neeche ka hissa: gol DP, @id, safed Subscribe/Follow
-// button aur ek line title. DP ke liye asal photo na ho to naam ka pehla
-// akshar dikhta hai — nakli photo/ginti nahi banti.
-function embedCreatorBar({ handle, name, url, actionLabel, title,
-  onCreator = null, onAction = null, onTitle = null, actionText = '' }) {
-  const clean = String(handle || '').trim();
-  const displayHandle = clean ? (clean.startsWith('@') ? clean : `@${clean}`) : '';
-  const bottom = el('div', 'embed-creator-bottom');
-  const row = el('div', 'embed-creator-row');
-  const avatar = el(onCreator ? 'button' : 'span', 'embed-creator-avatar',
-    initials(name, clean.replace(/^@/, '')));
-  if (onCreator) {
-    avatar.type = 'button';
-    avatar.setAttribute('aria-label', `View the channel of ${displayHandle || name} on OpenTalk`);
-    avatar.addEventListener('click', onCreator);
-  } else {
-    avatar.setAttribute('aria-hidden', 'true');
-  }
-  row.appendChild(avatar);
-  if (onCreator && (displayHandle || name)) {
-    // YouTube Shorts: channel tap OpenTalk ke andar hi usi channel ki
-    // Shorts kholta hai — YouTube app/site par redirect kabhi nahi.
-    const idBtn = el('button', 'embed-creator-id', displayHandle || name);
-    idBtn.type = 'button';
-    idBtn.setAttribute('aria-label', `View the channel of ${displayHandle || name} on OpenTalk`);
-    idBtn.addEventListener('click', onCreator);
-    row.appendChild(idBtn);
-    const action = el('button', 'embed-subscribe-btn', actionText || actionLabel);
-    action.type = 'button';
-    action.addEventListener('click', () => { if (onAction) onAction(action); });
-    row.appendChild(action);
-  } else if (displayHandle && url) {
-    const idLink = el('a', 'embed-creator-id', displayHandle);
-    idLink.href = url;
-    idLink.target = '_blank';
-    idLink.rel = 'noopener noreferrer';
-    idLink.setAttribute('aria-label', `Open the channel of ${displayHandle}`);
-    row.appendChild(idLink);
-    const action = el('a', 'embed-subscribe-btn', actionLabel);
-    action.href = url;
-    action.target = '_blank';
-    action.rel = 'noopener noreferrer';
-    row.appendChild(action);
-  } else if (name) {
-    row.appendChild(el('span', 'embed-creator-id', name));
-  }
-  bottom.appendChild(row);
-  if (title && onTitle) {
-    const titleBtn = el('button', 'embed-creator-title', title);
-    titleBtn.type = 'button';
-    titleBtn.addEventListener('click', onTitle);
-    bottom.appendChild(titleBtn);
-  } else if (title) {
-    bottom.appendChild(el('p', 'embed-creator-title', title));
-  }
-  const progress = el('div', 'embed-progress');
-  progress.setAttribute('aria-hidden', 'true');
-  progress.appendChild(el('span', 'embed-progress-fill'));
-  bottom.appendChild(progress);
-  return bottom;
-}
-function ytShortNode(short) {
-  const item = el('article', 'reel-item yt-short-item');
-  item.dataset.shortId = short.id;
-  item.dataset.videoId = short.videoId;
-
-  const wrap = el('div', 'yt-short-frame-wrap');
-  const thumb = document.createElement('img');
-  thumb.className = 'yt-short-thumb';
-  thumb.src = short.thumbnailUrl;
-  thumb.alt = short.title || 'YouTube Short';
-  thumb.loading = 'lazy';
-  wrap.appendChild(thumb);
-  const frame = document.createElement('iframe');
-  frame.className = 'yt-short-iframe';
-  frame.title = short.title || 'YouTube Short';
-  frame.hidden = true;
-  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-  frame.allowFullscreen = true;
-  frame.referrerPolicy = 'strict-origin-when-cross-origin';
-  wrap.appendChild(frame);
-  item.appendChild(wrap);
-  // YouTube Shorts ka har tap OpenTalk ke andar rahega: channel tap par
-  // andar hi usi channel ki Shorts search, Subscribe andar ki pasand,
-  // title tap par wahi Short andar phir chale, share par OpenTalk ka
-  // apna link. Asal YouTube link data me rehta hai (admin/attribution),
-  // aam user ko YouTube app/site par kabhi nahi bhejte.
-  const subKey = String(short.channelHandle || short.channelName || '').toLowerCase();
-  const readSubs = () => {
-    try { return JSON.parse(localStorage.getItem('opentalk-yt-subs') || '[]'); }
-    catch { return []; }
-  };
-  item.appendChild(embedCreatorBar({
-    handle: short.channelHandle, name: short.channelName, url: '',
-    actionLabel: 'Subscribe', title: short.title,
-    actionText: subKey && readSubs().includes(subKey) ? 'Subscribed' : 'Subscribe',
-    onCreator: () => openYtChannel(short),
-    onAction: (btn) => {
-      if (!subKey) return;
-      const subs = readSubs();
-      const at = subs.indexOf(subKey);
-      if (at >= 0) subs.splice(at, 1); else subs.push(subKey);
-      try { localStorage.setItem('opentalk-yt-subs', JSON.stringify(subs)); } catch { /* ignore */ }
-      btn.textContent = at >= 0 ? 'Subscribe' : 'Subscribed';
-      showToast(at >= 0 ? 'Unsubscribed.' : 'Subscribed — it will stay in OpenTalk.');
-    },
-    onTitle: () => {
-      item.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (item.dataset.playing === '1') frame.src = ytEmbedSrc(short);
-    },
-  }));
-
-  const actions = embedActionRail(
-    { mode: 'youtube', shortId: short.id, videoId: short.videoId },
-    `${location.origin}/?shorts=${encodeURIComponent(short.videoId)}`,
-    short.title || 'YouTube Short');
-  const soundWrap = el('div', 'yt-short-action');
-  const soundBtn = el('button', 'yt-short-action-btn');
-  soundBtn.appendChild(iconNode(state.ytShortsMuted ? 'bell-off' : 'speaker'));
-  soundBtn.type = 'button';
-  soundBtn.setAttribute('aria-label', 'Turn sound on or off');
-  const soundLabel = el('span', 'yt-short-action-label', state.ytShortsMuted ? 'Sound on' : 'Mute');
-  soundBtn.addEventListener('click', () => {
-    state.ytShortsMuted = !state.ytShortsMuted;
-    document.querySelectorAll('#yt-shorts-feed .yt-short-action-btn[data-role="yt-sound"]')
-      .forEach((b) => setIcon(b, state.ytShortsMuted ? 'bell-off' : 'speaker'));
-    document.querySelectorAll('#yt-shorts-feed .yt-short-action-label[data-role="yt-sound-label"]')
-      .forEach((b) => { b.textContent = state.ytShortsMuted ? 'Sound on' : 'Mute'; });
-    if (item.dataset.playing === '1') frame.src = ytEmbedSrc(short);
-  });
-  soundBtn.dataset.role = 'yt-sound';
-  soundLabel.dataset.role = 'yt-sound-label';
-  soundWrap.append(soundBtn, soundLabel);
-
-  actions.append(soundWrap);
-  item.appendChild(actions);
-
-  return item;
-}
-
-
-
-// ---------------------------------------------------------------- YouTube home/watch/channel/search
-// Poori YouTube-jaisi jagah OpenTalk ke andar: home par lambi video +
-// Shorts kataar, tap par andar hi original YouTube player, channel page
-// aur search bhi andar. youtube.com iframe me nahi dal sakte (YouTube
-// rokta hai), isliye ye apni jagah hai — nakli YouTube nahi, video
-// YouTube se aati hain aur official player me chalti hain.
-function syncYtViewUi() {
-  const yt = state.reelsMode === 'youtube';
-  $('yt-home').hidden = !yt || state.ytView === 'shorts';
-  $('yt-shorts-feed').hidden = !yt || state.ytView !== 'shorts';
-  $('yt-subnav').hidden = !yt;
-  for (const v of ['home', 'shorts']) {
-    const btn = $(`yt-view-${v}`);
-    const active = state.ytView === v
-      || (v === 'home' && ['watch', 'channel', 'search'].includes(state.ytView));
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-selected', String(active));
-  }
-  if (state.ytView !== 'shorts') { unloadYtShorts(); $('yt-shorts-empty').hidden = true; }
-  if (state.ytView !== 'watch') {
-    const frame = document.querySelector('#yt-home .yt-watch-iframe');
-    if (frame) frame.removeAttribute('src');
-  }
-}
-function setYtView(view) {
-  state.ytView = view;
-  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
-  syncYtViewUi();
-  if (view === 'home') loadYtHome();
-  else if (view === 'shorts') loadYtShorts();
-}
-$('yt-view-home').addEventListener('click', () => setYtView('home'));
-$('yt-view-shorts').addEventListener('click', () => setYtView('shorts'));
-function ytTimeAgo(publishedAt) {
-  const pub = Number(publishedAt) || 0;
-  if (!pub) return '';
-  const mins = Math.max(1, Math.round((Date.now() - pub) / 60000));
-  if (mins < 60) return `${mins} minutes ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} hours ago`;
-  const days = Math.round(hours / 24);
-  if (days < 30) return `${days} days ago`;
-  const months = Math.round(days / 30);
-  if (months < 12) return `${months} months ago`;
-  return `${Math.round(months / 12)} years ago`;
-}
-function ytSubKey(video) {
-  return String(video.channelHandle || video.channelId || video.channelName || '')
-    .toLowerCase();
-}
-function ytReadSubs() {
-  try { return JSON.parse(localStorage.getItem('opentalk-yt-subs') || '[]'); }
-  catch { return []; }
-}
-function ytSubscribeBtn(video) {
-  const key = ytSubKey(video);
-  const btn = el('button', 'yt-subscribe-btn',
-    key && ytReadSubs().includes(key) ? 'Subscribed' : 'Subscribe');
-  btn.type = 'button';
-  btn.addEventListener('click', () => {
-    if (!key) return;
-    const subs = ytReadSubs();
-    const at = subs.indexOf(key);
-    if (at >= 0) subs.splice(at, 1); else subs.push(key);
-    try { localStorage.setItem('opentalk-yt-subs', JSON.stringify(subs)); } catch { /* ignore */ }
-    btn.textContent = at >= 0 ? 'Subscribe' : 'Subscribed';
-    showToast(at >= 0 ? 'Unsubscribed.' : 'Subscribed — it will stay in OpenTalk.');
-  });
-  return btn;
-}
-function ytChannelBtn(video, className) {
-  const btn = el('button', className,
-    video.channelHandle || video.channelName || 'Channel');
-  btn.type = 'button';
-  btn.addEventListener('click', (e) => { e.stopPropagation(); openYtChannel(video); });
-  return btn;
-}
-function ytLongCard(video) {
-  const card = el('article', 'yt-long-card');
-  const thumbBtn = el('button', 'yt-long-thumb-btn');
-  thumbBtn.type = 'button';
-  thumbBtn.setAttribute('aria-label', `Watch ${video.title} on OpenTalk`);
-  const img = document.createElement('img');
-  img.className = 'yt-long-thumb';
-  img.src = video.thumbnailUrl;
-  img.alt = video.title || 'YouTube video';
-  img.loading = 'lazy';
-  thumbBtn.appendChild(img);
-  thumbBtn.addEventListener('click', () => openYtWatch(video));
-  card.appendChild(thumbBtn);
-  const meta = el('div', 'yt-long-meta');
-  const avatar = el('button', 'yt-channel-avatar',
-    initials(video.channelName, String(video.channelHandle || '').replace(/^@/, '')));
-  avatar.type = 'button';
-  avatar.setAttribute('aria-label', `View the channel of ${video.channelName} on OpenTalk`);
-  avatar.addEventListener('click', () => openYtChannel(video));
-  const texts = el('div', 'yt-long-texts');
-  const title = el('button', 'yt-long-title', video.title || 'YouTube video');
-  title.type = 'button';
-  title.addEventListener('click', () => openYtWatch(video));
-  const sub = el('div', 'yt-long-sub');
-  sub.appendChild(ytChannelBtn(video, 'yt-channel-name'));
-  const when = ytTimeAgo(video.publishedAt);
-  if (when) sub.appendChild(el('span', '', ` • ${when}`));
-  texts.append(title, sub);
-  meta.append(avatar, texts);
-  card.appendChild(meta);
-  return card;
-}
-function ytShortShelfCard(video) {
-  const card = el('button', 'yt-shelf-card');
-  card.type = 'button';
-  const img = document.createElement('img');
-  img.className = 'yt-shelf-thumb';
-  img.src = video.thumbnailUrl;
-  img.alt = video.title || 'YouTube Short';
-  img.loading = 'lazy';
-  card.append(img, el('span', 'yt-shelf-title', video.title || 'Short'));
-  card.addEventListener('click', () => {
-    state.ytSearchQuery = video.videoId;
-    $('shorts-search-input').value = video.videoId;
-    setYtView('shorts');
-  });
-  return card;
-}
-function ytShortsShelf(videos, heading = 'Shorts') {
-  const wrap = el('section', 'yt-shorts-shelf');
-  const head = el('div', 'yt-shelf-head');
-  const shelfTitle = el('h3', 'icon-heading');
-  shelfTitle.append(iconNode('video'), el('span', '', heading));
-  head.appendChild(shelfTitle);
-  const all = el('button', 'yt-shelf-all', 'All Shorts ›');
-  all.type = 'button';
-  all.addEventListener('click', () => {
-    state.ytSearchQuery = '';
-    $('shorts-search-input').value = '';
-    setYtView('shorts');
-  });
-  head.appendChild(all);
-  const row = el('div', 'yt-shelf-row');
-  for (const v of videos) row.appendChild(ytShortShelfCard(v));
-  wrap.append(head, row);
-  return wrap;
-}
-async function loadYtHome() {
-  state.ytView = 'home';
-  syncYtViewUi();
-  const pendingWatch = sessionStorage.getItem('ot-pending-watch');
-  if (pendingWatch) {
-    sessionStorage.removeItem('ot-pending-watch');
-    history.replaceState(null, '', location.pathname);
-    return openYtWatch({ videoId: pendingWatch });
-  }
-  const home = $('yt-home');
-  home.textContent = '';
-  home.appendChild(skeletonFeed());
-  try {
-    const data = await api(`/api/youtube-home?category=${encodeURIComponent(state.ytHomeCategory)}`);
-    renderYtHome(data);
-  } catch (e) {
-    home.textContent = '';
-    const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', e.message), el('p', 'muted', 'Try again after a short time.'));
-    home.appendChild(box);
-  }
-  return undefined;
-}
-function renderYtHome(data) {
-  const home = $('yt-home');
-  home.textContent = '';
-  home.scrollTop = 0;
-  const head = el('div', 'yt-home-head');
-  const ytTitle = el('h2', 'yt-home-title icon-heading');
-  ytTitle.append(iconNode('play'), el('span', '', 'YouTube — inside OpenTalk'));
-  head.appendChild(ytTitle);
-  head.appendChild(el('p', 'yt-home-note',
-    'Shorts and long videos will all play here. Videos come from YouTube and '
-    + 'play in the official player — it will not send you to Chrome or the YouTube app.'));
-  home.appendChild(head);
-  const chips = el('div', 'yt-chips');
-  for (const c of data.categories || []) {
-    const chip = el('button', 'yt-chip' + (c.id === data.category ? ' active' : ''),
-      c.id === 'mix' ? 'All' : c.label.replace(/^\S+\s/, ''));
-    chip.type = 'button';
-    chip.addEventListener('click', () => {
-      state.ytHomeCategory = c.id;
-      loadYtHome();
-    });
-    chips.appendChild(chip);
-  }
-  home.appendChild(chips);
-  if (!data.items || !data.items.length) {
-    const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', 'No videos in this category yet.'),
-      el('p', 'muted', 'New videos will keep coming on their own.'));
-    home.appendChild(box);
-    return;
-  }
-  for (const item of data.items) {
-    if (item.type === 'long') home.appendChild(ytLongCard(item.video));
-    else if (item.type === 'shorts' && item.videos.length) {
-      home.appendChild(ytShortsShelf(item.videos));
-    }
-  }
-}
-async function openYtWatch(video) {
-  state.ytView = 'watch';
-  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
-  syncYtViewUi();
-  const home = $('yt-home');
-  home.textContent = '';
-  home.appendChild(skeletonFeed());
-  try {
-    const data = await api(`/api/youtube-watch/${encodeURIComponent(video.videoId)}`);
-    const full = { ...data.video };
-    if (video.title && full.source === 'link') Object.assign(full, video);
-    state.ytWatchVideo = full;
-    renderYtWatch(full, data.related || { longs: [], shorts: [] });
-  } catch (e) {
-    home.textContent = '';
-    const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', e.message));
-    const back = el('button', 'btn ghost', '‹ Home');
-    back.type = 'button';
-    back.addEventListener('click', () => setYtView('home'));
-    box.appendChild(back);
-    home.appendChild(box);
-  }
-}
-function renderYtWatch(video, related) {
-  const home = $('yt-home');
-  home.textContent = '';
-  home.scrollTop = 0;
-  const back = el('button', 'yt-back-btn', '‹ Home');
-  back.type = 'button';
-  back.addEventListener('click', () => setYtView('home'));
-  home.appendChild(back);
-  const playerWrap = el('div', 'yt-watch-player');
-  const frame = document.createElement('iframe');
-  frame.className = 'yt-watch-iframe';
-  frame.title = video.title || 'YouTube video';
-  frame.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-  frame.allowFullscreen = true;
-  frame.referrerPolicy = 'strict-origin-when-cross-origin';
-  const params = new URLSearchParams({
-    autoplay: '1', playsinline: '1', controls: '1', rel: '0',
-  });
-  frame.src = `${video.embedUrl}?${params.toString()}`;
-  playerWrap.appendChild(frame);
-  home.appendChild(playerWrap);
-  home.appendChild(el('h2', 'yt-watch-title', video.title || 'YouTube video'));
-  const when = ytTimeAgo(video.publishedAt);
-  if (when) home.appendChild(el('p', 'yt-watch-when', when));
-  const chanRow = el('div', 'yt-watch-channel');
-  const avatar = el('button', 'yt-channel-avatar',
-    initials(video.channelName, String(video.channelHandle || '').replace(/^@/, '')));
-  avatar.type = 'button';
-  avatar.addEventListener('click', () => openYtChannel(video));
-  chanRow.append(avatar, ytChannelBtn(video, 'yt-channel-name'), ytSubscribeBtn(video));
-  home.appendChild(chanRow);
-  const actions = el('div', 'yt-watch-actions');
-  for (const [action, icon, label] of [['like', 'thumbs-up', 'Like'], ['comment', 'comment', 'Comment'],
-    ['save', 'bookmark', 'Save'], ['share', 'share', 'Share']]) {
-    const btn = el('button', 'yt-action-chip icon-label');
-    btn.append(iconNode(icon), el('span', '', label));
-    btn.type = 'button';
-    btn.addEventListener('click', async () => {
-      if (requireLoginFor(action, { mode: 'youtube', view: 'watch', videoId: video.videoId })) return;
-      if (action === 'share') {
-        const url = `${location.origin}/?watch=${encodeURIComponent(video.videoId)}`;
-        try {
-          if (navigator.share) await navigator.share({ title: video.title, url });
-          else { await navigator.clipboard.writeText(url); showToast('OpenTalk link copied.'); }
-        } catch { /* share band kiya */ }
-        return;
-      }
-      showToast('This plays in the official player — like/comment there.');
-    });
-    actions.appendChild(btn);
-  }
-  home.appendChild(actions);
-  if (related.shorts && related.shorts.length) {
-    home.appendChild(ytShortsShelf(related.shorts));
-  }
-  if (related.longs && related.longs.length) {
-    home.appendChild(el('h3', 'yt-related-head', 'More videos'));
-    for (const v of related.longs) home.appendChild(ytLongCard(v));
-  }
-}
-async function openYtChannel(video) {
-  state.ytView = 'channel';
-  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
-  syncYtViewUi();
-  const home = $('yt-home');
-  home.textContent = '';
-  home.appendChild(skeletonFeed());
-  const params = new URLSearchParams();
-  if (video.channelId) params.set('channelId', video.channelId);
-  else if (video.channelHandle) params.set('handle', video.channelHandle);
-  else params.set('name', video.channelName || '');
-  try {
-    const data = await api(`/api/youtube-channel?${params.toString()}`);
-    renderYtChannel(data);
-  } catch (e) {
-    home.textContent = '';
-    const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', e.message),
-      el('p', 'muted', 'You can also search by writing the channel name.'));
-    const back = el('button', 'btn ghost', '‹ Home');
-    back.type = 'button';
-    back.addEventListener('click', () => setYtView('home'));
-    box.appendChild(back);
-    home.appendChild(box);
-  }
-}
-function renderYtChannel(data) {
-  const home = $('yt-home');
-  home.textContent = '';
-  home.scrollTop = 0;
-  const back = el('button', 'yt-back-btn', '‹ Home');
-  back.type = 'button';
-  back.addEventListener('click', () => setYtView('home'));
-  home.appendChild(back);
-  const ch = data.channel;
-  const head = el('div', 'yt-channel-head');
-  head.appendChild(el('div', 'yt-channel-avatar big',
-    initials(ch.name, String(ch.handle || '').replace(/^@/, ''))));
-  head.appendChild(el('h2', 'yt-channel-title', ch.name || ch.handle));
-  if (ch.handle) head.appendChild(el('p', 'muted', ch.handle));
-  head.appendChild(ytSubscribeBtn({
-    channelHandle: ch.handle, channelId: ch.channelId, channelName: ch.name,
-  }));
-  home.appendChild(head);
-  if (data.shorts && data.shorts.length) {
-    home.appendChild(ytShortsShelf(data.shorts, 'Shorts from this channel'));
-  }
-  if (data.longs && data.longs.length) {
-    const longHead = el('h3', 'yt-related-head icon-heading');
-    longHead.append(iconNode('video'), el('span', '', 'Long videos'));
-    home.appendChild(longHead);
-    for (const v of data.longs) home.appendChild(ytLongCard(v));
-  }
-  if (!(data.shorts || []).length && !(data.longs || []).length) {
-    home.appendChild(el('p', 'muted', 'Videos from this channel are not in the pool yet.'));
-  }
-}
-async function openYtSearch(q) {
-  state.ytView = 'search';
-  if (state.reelsMode !== 'youtube') setReelsMode('youtube', false);
-  syncYtViewUi();
-  const home = $('yt-home');
-  home.textContent = '';
-  home.appendChild(skeletonFeed());
-  try {
-    const data = await api(`/api/youtube-search?q=${encodeURIComponent(q)}`);
-    renderYtSearch(data);
-  } catch (e) {
-    home.textContent = '';
-    const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', e.message));
-    home.appendChild(box);
-  }
-}
-function renderYtSearch(data) {
-  const home = $('yt-home');
-  home.textContent = '';
-  home.scrollTop = 0;
-  home.appendChild(el('h2', 'yt-search-title', `Results for “${data.query}”`));
-  if (data.scopeNote) home.appendChild(el('p', 'yt-home-note', data.scopeNote));
-  if (!data.videos || !data.videos.length) {
-    const box = el('div', 'yt-home-empty');
-    box.append(el('p', '', 'No video found.'),
-      el('p', 'muted', 'Type another word, or choose a suggestion:'));
-    const sugg = el('div', 'shorts-search-suggestions');
-    renderShortsSearchSuggestions(sugg, data.suggestions);
-    box.appendChild(sugg);
-    home.appendChild(box);
-    return;
-  }
-  if (data.shorts && data.shorts.length) {
-    home.appendChild(ytShortsShelf(data.shorts));
-  }
-  for (const v of data.longs || []) home.appendChild(ytLongCard(v));
-}
-
-// ---------------------------------------------------------------- Instagram embeds
-// Sirf Instagram ka official embed dikhta hai — download/copy nahi,
-// view asal account ko jata hai. Bahari button nahi hai; reel app me hi chalti hai.
-function loadInstagramScript() {
-  if (window.instgrm && window.instgrm.Embeds) return Promise.resolve(true);
-  if (state.igScriptPromise) return state.igScriptPromise;
-  state.igScriptPromise = new Promise((resolve) => {
-    const script = document.createElement('script');
-    script.src = 'https://www.instagram.com/embed.js';
-    script.async = true;
-    script.onload = () => resolve(!!(window.instgrm && window.instgrm.Embeds));
-    script.onerror = () => { state.igScriptPromise = null; resolve(false); };
-    document.head.appendChild(script);
-    setTimeout(() => resolve(!!(window.instgrm && window.instgrm.Embeds)), 8000);
-  });
-  return state.igScriptPromise;
-}
-async function loadIgEmbeds() {
-  const feed = $('ig-feed');
-  if (state.igEmbeds.length && Date.now() - state.igLoadedAt < 20000
-      && feed.querySelector('.ig-item')) {
-    processIgEmbeds();
-    return;
-  }
-  feed.textContent = '';
-  feed.appendChild(skeletonFeed());
-  $('ig-empty').hidden = true;
-  try {
-    const data = await api('/api/instagram-embeds');
-    state.igEmbeds = data.embeds || [];
-    state.igLoadedAt = Date.now();
-    renderIgEmbeds();
-  } catch (e) {
-    feed.textContent = '';
-    $('ig-empty').hidden = false;
-    $('ig-empty').querySelector('p strong').textContent = e.message;
-  }
-}
-function renderIgEmbeds() {
-  const feed = $('ig-feed');
-  feed.textContent = '';
-  $('ig-empty').hidden = state.igEmbeds.length > 0;
-  for (const embed of state.igEmbeds) feed.appendChild(igEmbedNode(embed));
-  processIgEmbeds();
-}
-async function processIgEmbeds() {
-  const ok = await loadInstagramScript();
-  if (ok && window.instgrm && window.instgrm.Embeds) {
-    try { window.instgrm.Embeds.process(); } catch { /* app ke andar fallback jaankari hai */ }
-  }
-}
-function igEmbedNode(embed) {
-  const item = el('article', 'reel-item ig-item');
-  item.dataset.embedId = embed.id;
-  item.dataset.shortcode = embed.shortcode;
-  const wrap = el('div', 'ig-embed-wrap');
-
-  const quote = document.createElement('blockquote');
-  quote.className = 'instagram-media';
-  quote.dataset.instgrmPermalink = embed.permalink;
-  quote.dataset.instgrmVersion = '14';
-  const quoteText = el('span', '', 'Instagram reel is loading in this app…');
-  quote.appendChild(quoteText);
-  wrap.appendChild(quote);
-
-  const fallback = el('div', 'ig-fallback');
-  fallback.appendChild(el('p', 'muted small',
-    'The reel will play in this app. If it does not load, scroll to the next reel.'));
-  wrap.appendChild(fallback);
-
-  item.appendChild(wrap);
-  item.appendChild(embedCreatorBar({
-    handle: embed.accountHandle,
-    name: embed.accountName,
-    url: embed.profileUrl,
-    actionLabel: 'Follow', title: embed.title,
-  }));
-  item.appendChild(embedActionRail(
-    { mode: 'instagram', embedId: embed.id, shortcode: embed.shortcode },
-    embed.permalink, embed.title || 'Instagram reel'));
-  return item;
-}
-
-function reelActionBtn(icon, label, activeClass) {
-  const wrap = el('div', 'reel-action');
-  const btn = el('button', `reel-action-btn${activeClass ? ` ${activeClass}` : ''}`);
-  btn.type = 'button';
-  btn.appendChild(icon === 'heart' ? lineIconNode('heart') : iconNode(icon));
-  btn.setAttribute('aria-label', label);
-  const count = el('span', 'reel-action-count');
-  wrap.append(btn, count);
-  return { wrap, btn, count };
-}
-function refreshReelCounts(reel) {
-  document.querySelectorAll(`.reel-item[data-reel-id="${reel.id}"]`).forEach((item) => {
-    const like = item.querySelector('[data-role="reel-likes"]');
-    if (like) like.textContent = fmtCount(reel.likeCount || 0);
-    const comments = item.querySelector('[data-role="reel-comments"]');
-    if (comments) comments.textContent = fmtCount(reel.commentCount || 0);
-    const likeBtn = item.querySelector('[data-role="reel-like-btn"]');
-    if (likeBtn) likeBtn.classList.toggle('liked', !!reel.liked);
-    const saveBtn = item.querySelector('[data-role="reel-save-btn"]');
-    if (saveBtn) saveBtn.classList.toggle('saved', !!reel.saved);
-  });
-}
-function reelNode(reel) {
-  const item = el('article', 'reel-item');
-  item.dataset.reelId = reel.id;
-  const video = document.createElement('video');
-  video.src = reel.mediaUrl;
-  video.loop = true; video.playsInline = true; video.preload = 'metadata';
-  video.muted = state.reelsMuted;
-  video.className = 'reel-video';
-  item.appendChild(video);
-
-  const muteBadge = el('span', 'reel-mute-badge');
-  const syncMute = () => {
-    muteBadge.textContent = '';
-    muteBadge.appendChild(iconNode(state.reelsMuted ? 'bell-off' : 'speaker'));
-    muteBadge.title = state.reelsMuted ? 'Muted — tap to turn sound on' : 'Sound is on';
-  };
-  syncMute();
-  item.appendChild(muteBadge);
-
-  let lastTap = 0;
-  video.addEventListener('click', () => {
-    const t = Date.now();
-    if (t - lastTap < 350) {
-      const heart = burstHeart();
-      item.appendChild(heart);
-      setTimeout(() => heart.remove(), 700);
-      if (!reel.liked) toggleReelLike(reel);
-      lastTap = 0;
-      return;
-    }
-    lastTap = t;
-    setTimeout(() => {
-      if (!lastTap) return;
-      state.reelsMuted = !state.reelsMuted;
-      document.querySelectorAll('#reel-feed video').forEach((v) => { v.muted = state.reelsMuted; });
-      document.querySelectorAll('.reel-mute-badge').forEach((b) => {
-        b.textContent = '';
-        b.appendChild(iconNode(state.reelsMuted ? 'bell-off' : 'speaker'));
-      });
-      if (video.paused) video.play().catch(() => {});
-    }, 360);
-  });
-
-  // side action rail
-  const rail = el('div', 'reel-rail');
-  const like = reelActionBtn('heart', 'Like', reel.liked ? 'liked' : '');
-  like.btn.dataset.role = 'reel-like-btn';
-  like.count.dataset.role = 'reel-likes';
-  like.count.textContent = fmtCount(reel.likeCount || 0);
-  like.btn.addEventListener('click', () => { if (!reel.liked) popEffect(like.btn); toggleReelLike(reel); });
-  const comment = reelActionBtn('comment', 'View comments');
-  comment.count.dataset.role = 'reel-comments';
-  comment.count.textContent = fmtCount(reel.commentCount || 0);
-  comment.btn.addEventListener('click', () => openComments(reel, false, 'reel'));
-  const share = reelActionBtn('send', 'Share');
-  share.count.textContent = 'Share';
-  share.btn.addEventListener('click', () => shareReel(reel));
-  const save = reelActionBtn('bookmark', 'Save', reel.saved ? 'saved' : '');
-  save.btn.dataset.role = 'reel-save-btn';
-  save.count.textContent = reel.savedCollection || 'Save';
-  save.btn.addEventListener('click', async () => {
-    try {
-      const data = await api(`/api/reels/${reel.id}/save`, { method: 'POST' });
-      reel.saved = data.saved;
-      if (data.savedCollection !== undefined) reel.savedCollection = data.savedCollection;
-      refreshReelCounts(reel);
-    } catch (e) { alert(e.message); }
-  });
-  const menu = reelActionBtn('menu', 'Reel menu');
-  menu.count.textContent = '';
-  menu.btn.addEventListener('click', () => reelMenu(reel, item));
-  rail.append(like.wrap, comment.wrap, save.wrap, share.wrap, menu.wrap);
-  item.appendChild(rail);
-
-  // neeche author + caption
-  const bottom = el('div', 'reel-bottom');
-  const authorRow = el('div', 'reel-author-row');
-  const authorBtn = el('button', 'reel-author'); authorBtn.type = 'button';
-  authorBtn.appendChild(avatarNode(reel.author.name, reel.author.username, false, reel.author.avatar, reel.author));
-  authorBtn.appendChild(nameNode(reel.author.name || `@${reel.author.username}`, reel.author, 'reel-author-name'));
-  authorBtn.addEventListener('click', () => { pauseAllReels(); openProfile(reel.author.username); });
-  authorRow.appendChild(authorBtn);
-  if (!reel.mine && !reel.authorFollowing) {
-    const userRef = { username: reel.author.username, isFollowing: false };
-    const follow = followButton(userRef, () => { reel.authorFollowing = true; follow.remove(); });
-    follow.classList.add('reel-follow-btn');
-    authorRow.appendChild(follow);
-  }
-  bottom.appendChild(authorRow);
-  if (reel.caption) {
-    const cap = el('p', 'reel-caption');
-    cap.appendChild(richTextNode(reel.caption));
-    bottom.appendChild(cap);
-  }
-  bottom.appendChild(el('p', 'reel-time', fmtRelative(reel.createdAt)));
-  const progress = el('div', 'embed-progress reel-progress');
-  const progressFill = el('span', 'embed-progress-fill');
-  progress.appendChild(progressFill);
-  video.addEventListener('timeupdate', () => {
-    if (video.duration > 0) progressFill.style.width = `${Math.min(100, (video.currentTime / video.duration) * 100)}%`;
-  });
-  bottom.appendChild(progress);
-  item.appendChild(bottom);
-  return item;
-}
-async function toggleReelLike(reel) {
-  try {
-    const data = await api(`/api/reels/${reel.id}/like`, { method: 'POST' });
-    reel.liked = data.liked;
-    reel.likeCount = data.likeCount;
-    refreshReelCounts(reel);
-  } catch (e) { alert(e.message); }
-}
-function shareReel(reel) {
-  openShareSheet({
-    title: 'Share reel',
-    text: `OpenTalk reel by @${reel.author.username}`,
-    url: `${location.origin}/?reel=${reel.id}`,
-    mediaUrl: reel.mediaUrl || null,
-    mediaName: `reel-${reel.id}`,
-    onSendFriend: (username) => api(`/api/reels/${reel.id}/share`, { method: 'POST', body: { username } }),
-  });
-}
-function reelMenu(reel, item) {
-  openGenericSheet('Reel', (body, close) => {
-    if (reel.mediaUrl) {
-      body.appendChild(sheetActionBtn('Reel download', 'download', () => {
-        close();
-        downloadMedia(reel.mediaUrl, `reel-${reel.id}`);
-      }));
-    }
-    body.appendChild(sheetActionBtn('Share', 'share', () => { close(); shareReel(reel); }));
-    body.appendChild(sheetActionBtn('Copy link', 'copy', async () => {
-      close();
-      try { await navigator.clipboard.writeText(`${location.origin}/?reel=${reel.id}`); showToast('Link copied.'); }
-      catch { prompt('Copy this link:', `${location.origin}/?reel=${reel.id}`); }
-    }));
-    if (reel.mine) {
-      body.appendChild(sheetActionBtn('Delete reel', 'trash', async () => {
-        close();
-        if (!confirm('This reel will be deleted forever. Are you sure?')) return;
-        try {
-          await api(`/api/reels/${reel.id}`, { method: 'DELETE' });
-          state.reels = state.reels.filter((r) => r.id !== reel.id);
-          item.remove();
-          observeReels();
-        } catch (e) { alert(e.message); }
-      }, true));
-    } else {
-      body.appendChild(sheetActionBtn('Report', 'flag', async () => {
-        close();
-        const reason = prompt('Write the reason for the report:');
-        if (!reason) return;
-        try {
-          const data = await api(`/api/reels/${reel.id}/report`, { method: 'POST', body: { reason } });
-          alert(data.message || 'Report sent. Thank you.');
-        } catch (e) { alert(e.message); }
-      }, true));
-    }
-  });
-}
-async function fetchUserReels(profile) {
-  if (profile && profile.reels) return profile.reels;
-  try {
-    const data = await api(`/api/reels?username=${encodeURIComponent(profile.username)}`);
-    return (data.reels || []).filter((r) => !r.author || r.author.username === profile.username);
-  } catch { return []; }
-}
-function reelsGrid(reels) {
-  if (!reels || !reels.length) return el('p', 'empty muted', 'No reels yet.');
-  const grid = el('div', 'posts-grid reels-grid');
-  for (const reel of reels) {
-    const cell = el('button', 'grid-cell reel-grid-cell'); cell.type = 'button';
-    const video = document.createElement('video');
-    video.src = reel.mediaUrl; video.muted = true; video.playsInline = true; video.preload = 'metadata';
-    cell.appendChild(video);
-    const badge = iconNode('video', 'grid-carousel-badge grid-reel-badge');
-    cell.appendChild(badge);
-    cell.appendChild(el('span', 'grid-meta', `${fmtCount(reel.likeCount || 0)} like · ${fmtCount(reel.commentCount || 0)} comment`));
-    cell.addEventListener('click', () => openReelById(reel.id));
-    grid.appendChild(cell);
-  }
-  return grid;
-}
-function renderYouReelsGrid(reels) {
-  const grid = $('you-posts-grid');
-  const fresh = reelsGrid(reels);
-  if (fresh.classList && fresh.classList.contains('posts-grid')) {
-    fresh.id = 'you-posts-grid';
-    grid.replaceWith(fresh);
-    $('you-posts-empty').hidden = true;
-  } else {
-    grid.textContent = '';
-    $('you-posts-empty').textContent = 'No old reels yet.';
-    $('you-posts-empty').hidden = false;
-  }
-}
-async function openReelById(id) {
-  // Purani OpenTalk reel sirf profile/link se khulti hai; Reels tab ke
-  // YouTube/Instagram hisse waise hi rehte hain, upload wapas nahi aata.
-  $('profile-screen').hidden = true;
-  $('post-screen').hidden = true;
-  showReelsPane(false);
-  try {
-    const data = await api(`/api/reels/${id}`);
-    state.reels = data.reel ? [data.reel] : [];
-  } catch {
-    state.reels = [];
-  }
-  if (!state.reels.length) {
-    alert('This old reel was not found.');
-    setReelsMode(state.reelsMode);
-    return;
-  }
-  unloadYtShorts();
-  for (const m of ['youtube', 'instagram']) {
-    const btn = $(`reels-mode-${m}`);
-    btn.classList.remove('active');
-    btn.setAttribute('aria-selected', 'false');
-  }
-  $('yt-shorts-feed').hidden = true;
-  $('yt-shorts-empty').hidden = true;
-  $('yt-home').hidden = true;
-  $('yt-subnav').hidden = true;
-  $('ig-feed').hidden = true;
-  $('ig-empty').hidden = true;
-  $('reel-feed').hidden = false;
-  renderLegacyReels();
-}
 // Calls overlay (header phone button)
 $('btn-calls-history').addEventListener('click', () => {
   $('menu-dropdown').hidden = true;
@@ -7290,14 +5909,13 @@ loadSiteStatus();
 
 
 // ---------------------------------------------------------------- badge/upload/download/draft bundle
-// Instagram-jaisa upload: preview + ratio crop (photo), caption tools,
+// Moments upload: preview + ratio crop (photo), caption tools,
 // Share par upar progress bar, background upload, fail par retry.
 // Draft localStorage me (caption + chhota media), download + share sheet.
 state.postRatio = 'original';
 state.statusRatio = 'original';
 state.currentPostDraftId = null;
 state.currentStatusDraftId = null;
-state.currentReelDraftId = null;
 
 let appToastTimer = null;
 function showToast(message, ms = 3200) {
@@ -10128,18 +8746,12 @@ rememberQrUserFromUrl();
     afterLogin();
   } catch (e) {
     const suspended = e && /suspend|band/.test(e.message || '');
-    const pending = sessionStorage.getItem('ot-pending-user')
-      || sessionStorage.getItem('ot-pending-post');
-    if (!suspended && !pending && !googleError) {
-      enterGuest();
-    } else {
-      hideSplash();
-      showView('view-login');
-      if (suspended) $('login-error').textContent = e.message;
-      else if (googleError) {
-        $('login-error').textContent =
-          GOOGLE_ERROR_MESSAGES[googleError] || GOOGLE_ERROR_MESSAGES.failed;
-      }
+    hideSplash();
+    showView('view-login');
+    if (suspended) $('login-error').textContent = e.message;
+    else if (googleError) {
+      $('login-error').textContent =
+        GOOGLE_ERROR_MESSAGES[googleError] || GOOGLE_ERROR_MESSAGES.failed;
     }
   }
 })();

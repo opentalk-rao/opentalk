@@ -6,8 +6,8 @@
 <title>OpenTalk — Log in with email, chat without a SIM</title>
 <meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222z23">
-<link rel="stylesheet" href="/find.css?v=20261222z23">
+<link rel="stylesheet" href="/style.css?v=20261222z24">
+<link rel="stylesheet" href="/find.css?v=20261222z24">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -44,7 +44,6 @@ setTimeout(function () {
       <label for="login-email">Your email</label>
       <input id="login-email" type="email" autocomplete="email" placeholder="name@example.com">
       <button id="btn-send-code" class="btn primary">Send code</button>
-      <button id="btn-guest-shorts" class="btn ghost" type="button">Watch Shorts without logging in</button>
     </div>
     <div id="login-step-code" hidden>
       <p class="muted" id="code-sent-msg"></p>
@@ -107,7 +106,6 @@ setTimeout(function () {
           <div id="menu-dropdown" class="dropdown" hidden>
             <button id="btn-header-dm" type="button"><span class="icon" data-icon="send"></span>Messages</button>
             <button id="btn-calls-history" type="button"><span class="icon" data-icon="phone"></span>Call history</button>
-            <button id="menu-reels" type="button"><span class="icon" data-icon="video"></span>Videos &amp; Reels</button>
             <button id="menu-dark"><span class="icon" data-icon="moon"></span>Dark mode</button>
             <button id="menu-privacy"><span class="icon" data-icon="shield"></span>Privacy Policy</button>
             <button id="menu-terms"><span class="icon" data-icon="file"></span>Terms</button>
@@ -182,7 +180,7 @@ setTimeout(function () {
               <button id="btn-post-status-media" class="btn primary small-btn" type="button">Share</button>
             </div>
           </div>
-          <div class="moments-top-row"><h3 class="section-title icon-heading"><span class="icon" data-icon="layers"></span>Moments</h3><button id="btn-moments-videos" class="btn ghost small-btn icon-label" type="button"><span class="icon" data-icon="video"></span>Videos</button></div>
+          <div class="moments-top-row"><h3 class="section-title icon-heading"><span class="icon" data-icon="layers"></span>Moments</h3></div>
           <details class="simple-section"><summary>Write a moment</summary>
           <div class="moment-compose">
             <input id="moment-topic" type="text" maxlength="60" placeholder="Topic (optional), for example Daily life">
@@ -209,43 +207,6 @@ setTimeout(function () {
             <p class="muted">Tap + at the top to create the first post.</p>
           </div>
           <button id="btn-feed-more" class="btn ghost block" type="button" hidden>Show more posts</button>
-        </div>
-
-        <div id="pane-reels" class="pane pane-reels" hidden>
-          <div class="reels-topbar">
-            <div class="reels-switch" role="tablist" aria-label="YouTube or Instagram">
-              <button id="reels-mode-youtube" class="reels-switch-btn active" type="button" role="tab" aria-selected="true">YouTube</button>
-              <button id="reels-mode-instagram" class="reels-switch-btn" type="button" role="tab" aria-selected="false">Instagram</button>
-            </div>
-            <span class="reels-topbar-spacer"></span>
-            <button id="btn-shorts-search" class="shorts-search-btn" type="button" aria-label="Search YouTube"><span class="icon" data-icon="search"></span></button>
-            <button id="btn-guest-login" class="guest-login-btn" type="button" hidden>Log in</button>
-          </div>
-          <div id="shorts-search-bar" class="shorts-search-bar" hidden>
-            <form id="shorts-search-form" class="shorts-search-form">
-              <input id="shorts-search-input" type="search" maxlength="80" placeholder="Search YouTube — title, channel or category" aria-label="Search YouTube" autocomplete="off">
-              <button id="btn-shorts-search-clear" class="shorts-search-clear" type="button" aria-label="Clear search" hidden><span class="icon" data-icon="close"></span></button>
-              <button class="shorts-search-go" type="submit">Search</button>
-            </form>
-            <div id="shorts-search-suggestions" class="shorts-search-suggestions"></div>
-          </div>
-          <div id="yt-subnav" class="yt-subnav" role="tablist" aria-label="YouTube sections">
-            <button id="yt-view-home" class="yt-subnav-btn active" type="button" role="tab" aria-selected="true"><span class="icon" data-icon="home"></span>Home</button>
-            <button id="yt-view-shorts" class="yt-subnav-btn" type="button" role="tab" aria-selected="false"><span class="icon" data-icon="video"></span>Shorts</button>
-          </div>
-          <div id="yt-home" class="yt-home"></div>
-          <div id="reel-feed" class="reel-feed" hidden></div>
-          <div id="yt-shorts-feed" class="reel-feed yt-shorts-feed"></div>
-          <div id="yt-shorts-empty" class="reels-empty" hidden>
-            <p><strong id="yt-shorts-empty-title">No YouTube Shorts yet</strong></p>
-            <p class="muted" id="yt-shorts-empty-text">New Shorts will appear here.</p>
-            <div id="yt-shorts-empty-suggestions" class="shorts-search-suggestions"></div>
-          </div>
-          <div id="ig-feed" class="reel-feed ig-feed" hidden></div>
-          <div id="ig-empty" class="reels-empty" hidden>
-            <p><strong>No Instagram reels yet</strong></p>
-            <p class="muted">Reels added by the owner will appear here.</p>
-          </div>
         </div>
 
         <div id="pane-communities" class="pane" hidden>
@@ -381,7 +342,6 @@ setTimeout(function () {
           <div class="feed-chips you-grid-chips">
             <button id="chip-my-posts" class="feed-chip active" type="button">My posts</button>
             <button id="chip-saved-posts" class="feed-chip" type="button">Saved</button>
-            <button id="chip-reels-posts" class="feed-chip" type="button">Reels</button>
             <button id="chip-tagged-posts" class="feed-chip" type="button">Tagged</button>
           </div>
           <div id="you-posts-grid" class="posts-grid"></div>
@@ -870,7 +830,7 @@ setTimeout(function () {
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222z23"></script>
-<script src="/find.js?v=20261222z23"></script>
+<script src="/app.js?v=20261222z24"></script>
+<script src="/find.js?v=20261222z24"></script>
 </body>
 </html>

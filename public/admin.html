@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222z23">
+<link rel="stylesheet" href="/admin.css?v=20261222z24">
 </head>
 <body>
 <header class="topbar">
@@ -44,8 +44,6 @@
       <button class="tab" data-section="coins" type="button">Coins &amp; Gifts</button>
       <button class="tab" data-section="effects" type="button">Special Effects</button>
       <button class="tab" data-section="posts" type="button">Posts</button>
-      <button class="tab" data-section="youtube" type="button">▶ YouTube Shorts</button>
-      <button class="tab" data-section="instagram" type="button">📷 Instagram</button>
       <button class="tab" data-section="moderation" type="button">Moderation</button>
       <button class="tab" data-section="settings" type="button">Settings</button>
       <button class="tab" data-section="reports" type="button">Reports <span id="badge-reports" class="badge" hidden></span></button>
@@ -70,7 +68,6 @@
       <div class="chart-legend">
         <span><i class="legend-dot users"></i>Users</span>
         <span><i class="legend-dot posts"></i>Posts</span>
-        <span><i class="legend-dot reels"></i>Reels</span>
       </div>
       <div id="analytics-chart" class="analytics-chart"></div>
       <p id="analytics-empty" class="empty muted" hidden>No analytics data yet.</p>
@@ -157,115 +154,11 @@
     </section>
 
 
-    <section id="section-youtube" class="section" hidden>
-      <div class="section-head"><h2>YouTube Shorts</h2>
-        <button id="btn-refresh-youtube" class="btn ghost" type="button">Refresh</button>
-      </div>
-      <p class="muted small">These Shorts play in the Reels part of the app in the <strong>official YouTube player</strong> — the video is not downloaded, and the view goes to the real channel.</p>
-      <h3>🤖 Automatic feed</h3>
-      <p class="muted small">Fresh videos from the channels below will come <strong>on their own</strong>; you will not need to add a link for every video. The feed will show in a different order each time — big creators only ~5%, medium the most, and a 70% lower chance of the same creator coming again, so different creators appear. Comedy will be 40% of the mix. Only Shorts will show — long videos only ~4%, and new Shorts uploaded within 1 month will be ~60%.</p>
-      <label class="switch-row"><span><strong>Auto feed on (resume)</strong><small>While paused, no new videos will come from RSS; old videos from the pool will keep showing</small></span><input id="yt-auto-enabled" type="checkbox"></label>
-      <p id="yt-auto-status" class="muted small" role="status"></p>
-      <p><button id="btn-yt-auto-refresh" class="btn ghost" type="button">Get fresh videos now</button></p>
-      <div id="yt-channels-list" class="list"></div>
-      <label for="yt-channel-url">Add a new channel (youtube.com/channel/UC… link or channel ID)</label>
-      <input id="yt-channel-url" type="text" placeholder="https://youtube.com/channel/UC…">
-      <label for="yt-channel-category">Channel category</label>
-      <select id="yt-channel-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 All (mix)</option></select>
-      <label for="yt-channel-size">Creator size</label>
-      <select id="yt-channel-size"><option value="bada">⭐ Big creator (~5% of feed)</option><option value="medium" selected>👤 Medium creator (most)</option><option value="chhota">🌱 Small creator</option></select>
-      <label for="yt-channel-name">Channel name (you can leave it empty)</label>
-      <input id="yt-channel-name" type="text" maxlength="80" placeholder="Example: Aaj Tak">
-      <p><button id="btn-add-yt-channel" class="btn primary" type="button">Add channel — videos will come on their own</button></p>
-      <p id="yt-auto-msg" class="muted small" role="status"></p>
-      <h3>Add a Short by hand</h3>
-      <p class="muted small">You can add a link to <strong>your own or anyone else's</strong> public Short — just add the link; you can leave the other fields empty. Many links at once, one on each line.</p>
-      <label for="yt-url">YouTube Short / video link (one or many, one on each line)</label>
-      <textarea id="yt-url" rows="4" placeholder="https://youtube.com/shorts/…&#10;https://youtube.com/shorts/…"></textarea>
-      <label for="yt-category">Short category</label>
-      <select id="yt-category"><option value="comedy">😂 Comedy</option><option value="facts">🧠 Facts</option><option value="news">📰 News</option><option value="tech">💻 Tech</option><option value="study">📚 Study</option><option value="sports">🏏 Sports</option><option value="motivation">🔥 Motivation</option><option value="mix" selected>🎲 All (mix)</option></select>
-      <label for="yt-size">Creator size</label>
-      <select id="yt-size"><option value="bada">⭐ Big creator (~5% of feed)</option><option value="medium" selected>👤 Medium creator (most)</option><option value="chhota">🌱 Small creator</option></select>
-      <label for="yt-kind">Video type</label>
-      <select id="yt-kind"><option value="" selected>🤖 Detect on its own (from link/title)</option><option value="short">📱 Short</option><option value="long">🎬 Long video (only ~4% of feed)</option></select>
-      <label for="yt-title">Title (only for one link; you can leave it empty)</label>
-      <input id="yt-title" type="text" maxlength="160" placeholder="Example: Kutte Se Jung">
-      <label for="yt-channel">Channel name</label>
-      <input id="yt-channel" type="text" maxlength="80" placeholder="Example: Muse Shorts Creat">
-      <label for="yt-handle">Channel @handle</label>
-      <input id="yt-handle" type="text" maxlength="40" placeholder="@MuseCreat">
-      <p><button id="btn-add-youtube" class="btn primary" type="button">Add link — it will play in the app</button></p>
-      <p id="youtube-msg" class="muted small" role="status"></p>
-      <h3>List (the top one shows first)</h3>
-      <div id="youtube-list" class="list"></div>
-      <p id="youtube-empty" class="empty muted" hidden>No Shorts in the list yet.</p>
-    </section>
-
-
-    <section id="section-instagram" class="section" hidden>
-      <div class="section-head"><h2>Instagram reels/posts</h2>
-        <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
-      </div>
-      <p class="muted small">These show in the Reels part of the app in the <strong>official Instagram embed</strong> — the video is not downloaded, and the view goes to the real account. You can add a link to <strong>anyone's</strong> public reel/post — just add the link; you can leave the other fields empty. Many links at once, one on each line.</p>
-      <p class="muted small">Links are added by hand only. Nothing is downloaded or scraped, and no fake view/like numbers are shown.</p>
-      <div class="card" id="ig-bot-card">
-        <h3>Instagram reels — waiting list</h3>
-        <p id="ig-bot-status" class="muted small" role="status">Loading…</p>
-        <label hidden><input id="ig-bot-enabled" type="checkbox" disabled> Bot on (resume)</label>
-        <label hidden><input id="ig-bot-auto-approve" type="checkbox" disabled> Approve found links on its own (if off, approval is needed)</label>
-        <label for="ig-bot-speed" hidden>Speed — how often 1 new reel is added (first batch ~10 at once)</label>
-        <select id="ig-bot-speed" hidden>
-          <option value="15" selected>1 every 15 minutes (~96-100 a day)</option>
-          <option value="30">1 every 30 minutes (~48 a day)</option>
-          <option value="60">1 every 1 hour (~24 a day)</option>
-          <option value="120">1 every 2 hours (~12 a day)</option>
-        </select>
-        <p>
-          <button id="btn-ig-bot-save" class="btn primary" type="button" hidden>Save bot settings</button>
-          <button id="btn-ig-bot-discover" class="btn ghost" type="button" hidden>Find links now</button>
-          <button id="btn-ig-bot-post-now" class="btn ghost" type="button">Add one from the queue now</button>
-        </p>
-        <div id="ig-bot-pending-wrap" hidden>
-          <h4>Waiting for approval</h4>
-          <p>
-            <button id="btn-ig-approve-all" class="btn small-btn primary" type="button">Approve all</button>
-            <button id="btn-ig-reject-all" class="btn small-btn danger" type="button">Reject all</button>
-          </p>
-          <div id="ig-bot-pending" class="list"></div>
-        </div>
-        <div id="ig-bot-queue-wrap" hidden>
-          <h4>Waiting to be added</h4>
-          <div id="ig-bot-queue" class="list"></div>
-        </div>
-          <p id="ig-bots-summary" class="muted small"></p>
-        <p>
-          <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button" hidden>Start all bots</button>
-          <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button" hidden>Turn off all bots</button>
-        </p>
-        <div id="ig-bots-list" class="list"></div>
-        <div id="ig-bot-detail"></div>
-      </div>
-      <label for="ig-url">Instagram reel / post link (one or many, one on each line)</label>
-      <textarea id="ig-url" rows="4" placeholder="https://www.instagram.com/reel/…&#10;https://www.instagram.com/reel/…"></textarea>
-      <label for="ig-title">Title (only for one link; you can leave it empty)</label>
-      <input id="ig-title" type="text" maxlength="160" placeholder="Example: Comedy reel">
-      <label for="ig-account">Account name</label>
-      <input id="ig-account" type="text" maxlength="80" placeholder="Example: Rao">
-      <label for="ig-handle">Account @handle</label>
-      <input id="ig-handle" type="text" maxlength="40" placeholder="@username">
-      <p><button id="btn-add-instagram" class="btn primary" type="button">Add link — one link at once, many links into the waiting list</button></p>
-      <p id="instagram-msg" class="muted small" role="status"></p>
-      <h3>List (the top one shows first)</h3>
-      <div id="instagram-list" class="list"></div>
-      <p id="instagram-empty" class="empty muted" hidden>No Instagram reels/posts in the list yet.</p>
-    </section>
-
     <section id="section-moderation" class="section" hidden>
       <div class="section-head"><h2>Content moderation</h2></div>
-      <p class="muted small">You can remove posts, reels, statuses and comments from here. You can also make a post/reel featured.</p>
+      <p class="muted small">You can remove posts, statuses and comments from here. You can also make a post featured.</p>
       <div class="mod-chips" role="tablist" aria-label="Content type">
         <button class="mod-chip active" data-mod-type="posts" type="button">Posts</button>
-        <button class="mod-chip" data-mod-type="reels" type="button">Reels</button>
         <button class="mod-chip" data-mod-type="status" type="button">Status</button>
         <button class="mod-chip" data-mod-type="comments" type="button">Comments</button>
       </div>
@@ -298,7 +191,7 @@
         <li>In Railway project → opentalk service → <strong>Variables</strong>, add two things: <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>. Then let it redeploy.</li>
         <li>Never put the secret in chat, code or GitHub — keep it only in Railway Variables.</li>
       </ol>
-      <p class="muted small">As soon as setup is done, the "Continue with Google" button on the login page and guest Shorts will start working. Until then, pressing the button will show "Google login setup is pending" and email code login will work.</p>
+      <p class="muted small">As soon as setup is done, the "Continue with Google" button on the login page will start working. Until then, pressing the button will show "Google login setup is pending" and email code login will work.</p>
     </section>
 
     <section id="section-reports" class="section" hidden>
@@ -359,6 +252,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222z23"></script>
+<script src="/admin.js?v=20261222z24"></script>
 </body>
 </html>

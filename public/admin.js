@@ -142,7 +142,6 @@ const STAT_LABELS = [
   ['callsToday', 'Calls today'],
   ['statusesActive', 'Active status'],
   ['totalPosts', 'Total posts'],
-  ['totalReels', 'Total reels'],
   ['postsToday', 'Posts today'],
   ['totalFollows', 'Total follows'],
   ['reportsPending', 'Pending reports'],
@@ -526,7 +525,7 @@ const ACTION_LABELS = {
   'feedback.read': 'Feedback read', 'feedback.resolved': 'Feedback resolved',
   'feedback.new': 'Feedback marked as new', 'feedback.reply': 'Feedback reply sent',
   'content.delete': 'Content deleted', 'content.featured': 'Featured changed',
-  'settings.update': 'Site settings changed', 'reel.delete': 'Reel deleted',
+  'settings.update': 'Site settings changed',
   'announcement.create': 'Announcement posted', 'announcement.on': 'Announcement turned on',
   'announcement.off': 'Announcement turned off', 'announcement.delete': 'Announcement deleted',
 };
@@ -560,11 +559,11 @@ async function loadAnalytics(days = analyticsDays) {
     chart.textContent = '';
     $('analytics-empty').hidden = series.length > 0;
     if (!series.length) return;
-    const max = Math.max(1, ...series.flatMap((d) => [d.users || 0, d.posts || 0, d.reels || 0]));
+    const max = Math.max(1, ...series.flatMap((d) => [d.users || 0, d.posts || 0]));
     for (const d of series) {
       const group = el('div', 'chart-group');
       const bars = el('div', 'chart-bars');
-      for (const key of ['users', 'posts', 'reels']) {
+      for (const key of ['users', 'posts']) {
         const bar = el('div', `chart-bar ${key}`);
         const value = d[key] || 0;
         bar.style.height = `${Math.max(2, Math.round((value / max) * 100))}%`;
@@ -576,7 +575,7 @@ async function loadAnalytics(days = analyticsDays) {
         ? new Date(d.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
         : (d.label || '');
       group.appendChild(el('span', 'chart-label', label));
-      group.title = `${label} · Users ${d.users || 0} · Posts ${d.posts || 0} · Reels ${d.reels || 0}`;
+      group.title = `${label} · Users ${d.users || 0} · Posts ${d.posts || 0}`;
       chart.appendChild(group);
     }
   } catch (e) {
@@ -590,7 +589,7 @@ $('btn-analytics-30').addEventListener('click', () => loadAnalytics(30));
 
 // ---------------------------------------------------------------- moderation
 let moderationType = 'posts';
-const MOD_LABELS = { posts: 'Post', reels: 'Reel', status: 'Status', comments: 'Comment' };
+const MOD_LABELS = { posts: 'Post', status: 'Status', comments: 'Comment' };
 async function loadModeration(type = moderationType) {
   moderationType = type;
   document.querySelectorAll('.mod-chip').forEach((c) => c.classList.toggle('active', c.dataset.modType === type));
@@ -626,21 +625,21 @@ function moderationItem(type, item) {
   const mediaUrl = item.mediaUrl || (item.mediaItems && item.mediaItems[0] && item.mediaItems[0].url);
   const mediaType = item.type || (item.mediaItems && item.mediaItems[0] && item.mediaItems[0].type);
   if (mediaUrl && (mediaType === 'image' || type === 'posts' || type === 'status')) {
-    if (mediaType !== 'video' && type !== 'reels') {
+    if (mediaType !== 'video') {
       const img = document.createElement('img');
       img.src = mediaUrl; img.alt = 'Content photo'; img.className = 'admin-post-media'; img.loading = 'lazy';
       img.addEventListener('error', () => img.remove(), { once: true });
       node.appendChild(img);
     }
   }
-  if (mediaUrl && (mediaType === 'video' || type === 'reels')) {
+  if (mediaUrl && mediaType === 'video') {
     const video = document.createElement('video');
     video.src = mediaUrl; video.controls = true; video.playsInline = true;
     video.className = 'admin-post-media'; video.preload = 'metadata';
     node.appendChild(video);
   }
   const actions = el('div', 'actions');
-  if (type === 'posts' || type === 'reels') {
+  if (type === 'posts') {
     actions.appendChild(actionBtn(item.featured ? 'Remove featured' : 'Make featured', item.featured ? 'ghost' : 'ok', async () => {
       const d = await api(`/api/admin/content/${type}/${item.id}`, {
         method: 'PATCH', body: { featured: !item.featured },
@@ -1056,459 +1055,6 @@ $('btn-effects-save').addEventListener('click', async () => {
 });
 
 
-// ---------------------------------------------------------------- YouTube Shorts
-const YT_SIZE_LABELS = { bada: '⭐ Big', medium: '👤 Medium', chhota: '🌱 Small' };
-const YT_KIND_LABELS = { short: '📱 Short', long: '🎬 Long (~4%)' };
-function ytKindSelect(current, onChange) {
-  const sel = document.createElement('select');
-  sel.className = 'yt-kind-select';
-  sel.title = 'Video type — long videos are only ~4% of the feed';
-  for (const [value, label] of Object.entries(YT_KIND_LABELS)) {
-    const opt = document.createElement('option');
-    opt.value = value; opt.textContent = label;
-    if ((current || 'short') === value) opt.selected = true;
-    sel.appendChild(opt);
-  }
-  sel.addEventListener('change', () => onChange(sel.value));
-  return sel;
-}
-function ytSizeSelect(current, onChange) {
-  const sel = document.createElement('select');
-  sel.className = 'yt-size-select';
-  sel.title = 'Creator size — big is ~5% of the feed, medium the most';
-  for (const [value, label] of Object.entries(YT_SIZE_LABELS)) {
-    const opt = document.createElement('option');
-    opt.value = value; opt.textContent = label;
-    if ((current || 'medium') === value) opt.selected = true;
-    sel.appendChild(opt);
-  }
-  sel.addEventListener('change', () => onChange(sel.value));
-  return sel;
-}
-async function loadYouTubeShorts() {
-  const data = await api('/api/admin/youtube-shorts');
-  renderYouTubeShorts(data.shorts || []);
-  renderYouTubeAuto(data);
-}
-function renderYouTubeAuto(data) {
-  const toggle = $('yt-auto-enabled');
-  if (toggle) toggle.checked = data.autoEnabled !== false;
-  const paused = data.autoPaused === true || data.autoEnabled === false;
-  const statusEl = $('yt-auto-status');
-  if (statusEl) statusEl.textContent = paused
-    ? '⏸️ Paused — no new videos are coming from YouTube RSS. Old videos from the pool will keep showing on home/Shorts. Turn on the switch above to resume.'
-    : '🟢 Auto feed is on — new videos will keep coming on their own from channel RSS.';
-  const refreshBtn = $('btn-yt-auto-refresh');
-  if (refreshBtn) refreshBtn.disabled = paused;
-  const list = $('yt-channels-list');
-  if (!list) return;
-  list.textContent = '';
-  for (const ch of data.channels || []) {
-    const row = document.createElement('div');
-    row.className = 'yt-admin-row';
-    const info = document.createElement('div');
-    info.className = 'yt-admin-info';
-    const title = document.createElement('p');
-    const strong = document.createElement('strong');
-    strong.textContent = `🤖 ${ch.name || ch.channelId} ${ch.handle || ''}`;
-    title.appendChild(strong);
-    const meta = document.createElement('p');
-    meta.className = 'muted small';
-    meta.textContent = `${ch.category || 'mix'} · ${YT_SIZE_LABELS[ch.creatorSize] || '👤 Medium'} · ${ch.videoCount} auto video` +
-      (ch.lastFetchedAt ? ` · last check ${new Date(ch.lastFetchedAt).toLocaleString('en-IN')}` : ' · not checked yet') +
-      (ch.lastError ? ` · problem: ${ch.lastError}` : '');
-    info.append(title, meta);
-    const actions = document.createElement('div');
-    actions.className = 'yt-admin-actions';
-    const del = document.createElement('button');
-    del.type = 'button'; del.className = 'btn small-btn danger'; del.textContent = 'Remove channel';
-    del.addEventListener('click', async () => {
-      if (!confirm(`"${ch.name || ch.channelId}" and its auto videos will be removed. Sure?`)) return;
-      try {
-        const d = await api(`/api/admin/youtube-auto/channels/${ch.id}`, { method: 'DELETE' });
-        renderYouTubeShorts(d.shorts || []); renderYouTubeAuto(d);
-        toast(d.message || 'Channel removed.');
-      } catch (e) { toast(e.message, true); }
-    });
-    actions.appendChild(ytSizeSelect(ch.creatorSize, async (creatorSize) => {
-      try {
-        const d = await api(`/api/admin/youtube-auto/channels/${ch.id}`, {
-          method: 'PATCH', body: { creatorSize },
-        });
-        renderYouTubeShorts(d.shorts || []); renderYouTubeAuto(d);
-        toast(d.message || 'Creator size changed.');
-      } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
-    }));
-    actions.appendChild(del);
-    row.append(info, actions);
-    list.appendChild(row);
-  }
-}
-async function youtubeAutoAction(body, msg) {
-  const data = await api('/api/admin/youtube-auto', { method: 'POST', body });
-  renderYouTubeShorts(data.shorts || []);
-  renderYouTubeAuto(data);
-  $('yt-auto-msg').textContent = msg || data.message || '';
-  return data;
-}
-function renderYouTubeShorts(shorts) {
-  const list = $('youtube-list');
-  list.textContent = '';
-  $('youtube-empty').hidden = shorts.length > 0;
-  shorts.forEach((short, index) => {
-    const row = document.createElement('div');
-    row.className = 'yt-admin-row';
-    const thumb = document.createElement('img');
-    thumb.className = 'yt-admin-thumb';
-    thumb.src = short.thumbnailUrl;
-    thumb.alt = '';
-    thumb.loading = 'lazy';
-    const info = document.createElement('div');
-    info.className = 'yt-admin-info';
-    const title = document.createElement('p');
-    const strong = document.createElement('strong');
-    strong.textContent = `${index + 1}. ${short.title || short.videoId}`;
-    title.appendChild(strong);
-    const channel = document.createElement('p');
-    channel.className = 'muted small';
-    channel.textContent = [short.category || 'mix', YT_SIZE_LABELS[short.creatorSize] || '👤 Medium',
-      YT_KIND_LABELS[short.videoKind] || '📱 Short',
-      short.publishedAt ? (short.isFresh ? '🆕 new (within 1 month)' : new Date(short.publishedAt).toLocaleDateString('en-IN')) : '',
-      short.channelName, short.channelHandle].filter(Boolean).join(' · ');
-    const link = document.createElement('a');
-    link.href = short.watchUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.textContent = short.watchUrl;
-    const linkP = document.createElement('p');
-    linkP.className = 'small';
-    linkP.appendChild(link);
-    info.append(title, channel, linkP);
-
-    const actions = document.createElement('div');
-    actions.className = 'yt-admin-actions';
-    const mkBtn = (label, cls, fn) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = `btn small-btn ${cls}`;
-      b.textContent = label;
-      b.addEventListener('click', fn);
-      return b;
-    };
-    const move = async (direction) => {
-      try {
-        const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
-          method: 'PATCH', body: { direction },
-        });
-        renderYouTubeShorts(data.shorts || []);
-      } catch (e) { toast(e.message, true); }
-    };
-    actions.appendChild(ytKindSelect(short.videoKind, async (videoKind) => {
-      try {
-        const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
-          method: 'PATCH', body: { videoKind },
-        });
-        renderYouTubeShorts(data.shorts || []);
-        toast('Video type changed.');
-      } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
-    }));
-    actions.appendChild(ytSizeSelect(short.creatorSize, async (creatorSize) => {
-      try {
-        const data = await api(`/api/admin/youtube-shorts/${short.id}`, {
-          method: 'PATCH', body: { creatorSize },
-        });
-        renderYouTubeShorts(data.shorts || []);
-        toast('Creator size changed.');
-      } catch (e) { toast(e.message, true); loadYouTubeShorts().catch(() => {}); }
-    }));
-    if (index > 0) actions.appendChild(mkBtn('↑ Up', 'ghost', () => move('up')));
-    if (index < shorts.length - 1) actions.appendChild(mkBtn('↓ Down', 'ghost', () => move('down')));
-    actions.appendChild(mkBtn('Remove', 'danger', async () => {
-      if (!confirm(`"${short.title || short.videoId}" will be removed from the list. Sure?`)) return;
-      try {
-        const data = await api(`/api/admin/youtube-shorts/${short.id}`, { method: 'DELETE' });
-        renderYouTubeShorts(data.shorts || []);
-        toast(data.message || 'Short removed.');
-      } catch (e) { toast(e.message, true); }
-    }));
-    row.append(thumb, info, actions);
-    list.appendChild(row);
-  });
-}
-$('btn-refresh-youtube').addEventListener('click', () => {
-  loadYouTubeShorts().catch((e) => toast(e.message, true));
-});
-$('yt-auto-enabled').addEventListener('change', async (e) => {
-  try {
-    await youtubeAutoAction({ enabled: e.target.checked },
-      e.target.checked ? 'Auto feed resumed.' : '⏸️ Auto feed paused — old videos from the pool will keep showing.');
-  } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
-});
-$('btn-yt-auto-refresh').addEventListener('click', async () => {
-  try {
-    const d = await youtubeAutoAction({ refresh: true });
-    $('yt-auto-msg').textContent = d.refresh && d.refresh.paused
-      ? '⏸️ Auto feed is paused — resume it first.'
-      : `Fresh check done — ${d.refresh && d.refresh.added ? d.refresh.added + ' new videos added.' : 'no new videos found.'}`;
-  } catch (err) { toast(err.message, true); }
-});
-$('btn-add-yt-channel').addEventListener('click', async () => {
-  const url = $('yt-channel-url').value.trim();
-  if (!url) { toast('Add a channel link or ID.', true); return; }
-  try {
-    const data = await api('/api/admin/youtube-auto/channels', {
-      method: 'POST', body: { url, name: $('yt-channel-name').value.trim(), category: $('yt-channel-category').value, creatorSize: $('yt-channel-size').value },
-    });
-    renderYouTubeShorts(data.shorts || []); renderYouTubeAuto(data);
-    $('yt-channel-url').value = ''; $('yt-channel-name').value = '';
-    $('yt-auto-msg').textContent = data.message || 'Channel added.';
-    toast(data.message || 'Channel added.');
-  } catch (err) { $('yt-auto-msg').textContent = err.message; toast(err.message, true); }
-});
-$('btn-add-youtube').addEventListener('click', async () => {
-  const btn = $('btn-add-youtube');
-  if (btn.disabled) return;
-  btn.disabled = true;
-  try {
-    await addEmbedLinks({
-      textareaId: 'yt-url', msgId: 'youtube-msg', path: '/api/admin/youtube-shorts',
-      common: () => ({
-        category: $('yt-category').value,
-        creatorSize: $('yt-size').value,
-        ...($('yt-kind').value ? { videoKind: $('yt-kind').value } : {}),
-      }),
-      extra: () => ({
-        title: $('yt-title').value.trim(),
-        channelName: $('yt-channel').value.trim(),
-        channelHandle: $('yt-handle').value.trim(),
-      }),
-      render: renderYouTubeShorts, listKey: 'shorts', noun: 'Short',
-    });
-    $('yt-title').value = '';
-  } catch (e) {
-    $('youtube-msg').textContent = e.message;
-    toast(e.message, true);
-  } finally { btn.disabled = false; }
-});
-
-
-// ---------------------------------------------------------------- Instagram embeds
-async function loadInstagramEmbeds() {
-  const data = await api('/api/admin/instagram-embeds');
-  renderInstagramEmbeds(data.embeds || []);
-  renderIgLinkBot(data.bot);
-}
-function renderIgLinkBot(bot) {
-  if (!bot) return;
-  $('ig-bot-enabled').checked = !!bot.enabled;
-  $('ig-bot-auto-approve').checked = !!bot.autoApprove;
-  const speedMin = Math.round(1440 / (bot.perDay || 96));
-  $('ig-bot-speed').value = [15, 30, 60, 120].includes(speedMin) ? String(speedMin) : '15';
-  renderIgBots(bot);
-  // Bots are deleted: discovery is off, adding by hand from the queue is on.
-  const postBtn = $('btn-ig-bot-post-now');
-  if (postBtn) postBtn.disabled = !(bot.queuedCount > 0);
-  const bits = [
-    'Feed reels keep showing; waiting reels can be added by hand',
-    `in queue ${bot.queuedCount}`,
-    `waiting for approval ${bot.pendingCount}`,
-    `total in feed ${bot.activeCount}`,
-  ];
-  if (bot.lastMessage) bits.push(bot.lastMessage);
-  if (bot.lastError) bits.push(`⚠️ ${bot.lastError}`);
-  $('ig-bot-status').textContent = bits.join(' · ');
-  const renderRows = (wrapId, listId, rows, withApproval) => {
-    $(wrapId).hidden = !rows.length;
-    const list = $(listId);
-    list.textContent = '';
-    rows.forEach((row) => {
-      const div = document.createElement('div');
-      div.className = 'yt-admin-row';
-      const info = document.createElement('div');
-      info.className = 'yt-admin-info';
-      const a = document.createElement('a');
-      a.href = row.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer';
-      a.textContent = row.permalink;
-      const meta = document.createElement('p');
-      meta.className = 'muted small';
-      meta.textContent = `Category: ${row.category} · source: ${row.source} · ${row.seenCount || 1} places seen${(row.seenCount || 1) > 1 ? ' (popular)' : ''}`;
-      info.append(a, meta);
-      div.appendChild(info);
-      if (withApproval) {
-        const actions = document.createElement('div');
-        actions.className = 'yt-admin-actions';
-        const mk = (label, cls, body) => {
-          const b = document.createElement('button');
-          b.type = 'button'; b.className = `btn small-btn ${cls}`; b.textContent = label;
-          b.addEventListener('click', () => igBotAction(body).catch((e) => toast(e.message, true)));
-          return b;
-        };
-        actions.append(mk('Approve', 'primary', { approveId: row.id }),
-          mk('Reject', 'danger', { rejectId: row.id }));
-        div.appendChild(actions);
-      }
-      list.appendChild(div);
-    });
-  };
-  renderRows('ig-bot-pending-wrap', 'ig-bot-pending', bot.pending || [], true);
-  renderRows('ig-bot-queue-wrap', 'ig-bot-queue', bot.queued || [], false);
-}
-function renderIgBots() { $('ig-bots-summary').textContent=''; $('ig-bots-list').textContent=''; $('ig-bot-detail').textContent=''; }
-async function showIgBotDetail(botId) {
-  const data = await api(`/api/admin/instagram-link-bot/bots/${botId}`);
-  const box = $('ig-bot-detail');
-  box.textContent = '';
-  const head = document.createElement('h4');
-  head.textContent = `🤖 ${data.bot.name} (${data.bot.category}) — added reels (${data.reels.length})`;
-  box.appendChild(head);
-  if (!data.reels.length) {
-    box.appendChild(Object.assign(document.createElement('p'),
-      { className: 'muted small', textContent: 'This bot has not added any reels yet.' }));
-  }
-  data.reels.forEach((reel) => {
-    const p = document.createElement('p');
-    p.className = 'small';
-    const a = document.createElement('a');
-    a.href = reel.permalink; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    a.textContent = reel.permalink;
-    p.append(a, document.createTextNode(
-      ` · ${new Date(reel.createdAt || Date.now()).toLocaleString('en-IN')}`));
-    box.appendChild(p);
-  });
-  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-async function igBotAction(body) {
-  const data = await api('/api/admin/instagram-link-bot', { method: 'POST', body });
-  renderInstagramEmbeds(data.embeds || []);
-  renderIgLinkBot(data.bot);
-  toast(data.message || 'Done.');
-  return data;
-}
-$('btn-ig-bot-save').addEventListener('click', () => {
-  igBotAction({
-    enabled: $('ig-bot-enabled').checked,
-    autoApprove: $('ig-bot-auto-approve').checked,
-    perDay: Math.round(1440 / (Number($('ig-bot-speed').value) || 15)),
-  }).catch((e) => toast(e.message, true));
-});
-$('btn-ig-bot-discover').addEventListener('click', () => {
-  igBotAction({ discoverNow: true }).catch((e) => toast(e.message, true));
-});
-$('btn-ig-bot-post-now').addEventListener('click', () => {
-  igBotAction({ postNow: true }).catch((e) => toast(e.message, true));
-});
-$('btn-ig-bots-all-on').addEventListener('click', () => {
-  igBotAction({ allBotsEnabled: true }).catch((e) => toast(e.message, true));
-});
-$('btn-ig-bots-all-off').addEventListener('click', () => {
-  igBotAction({ allBotsEnabled: false }).catch((e) => toast(e.message, true));
-});
-$('btn-ig-approve-all').addEventListener('click', () => {
-  igBotAction({ approveAll: true }).catch((e) => toast(e.message, true));
-});
-$('btn-ig-reject-all').addEventListener('click', () => {
-  igBotAction({ rejectAll: true }).catch((e) => toast(e.message, true));
-});
-function renderInstagramEmbeds(embeds) {
-  const list = $('instagram-list');
-  list.textContent = '';
-  $('instagram-empty').hidden = embeds.length > 0;
-  embeds.forEach((embed, index) => {
-    const row = document.createElement('div');
-    row.className = 'yt-admin-row';
-    const info = document.createElement('div');
-    info.className = 'yt-admin-info';
-    const title = document.createElement('p');
-    const strong = document.createElement('strong');
-    strong.textContent = `${index + 1}. ${embed.title || embed.shortcode} (${embed.kind})`;
-    title.appendChild(strong);
-    const account = document.createElement('p');
-    account.className = 'muted small';
-    account.textContent = [embed.botLabel, embed.accountName, embed.accountHandle,
-      embed.addedBy === 'bot' ? `source: ${embed.source} · ${embed.category}` : '']
-      .filter(Boolean).join(' ') || 'No account name given';
-    const link = document.createElement('a');
-    link.href = embed.permalink;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.textContent = embed.permalink;
-    const linkP = document.createElement('p');
-    linkP.className = 'small';
-    linkP.appendChild(link);
-    info.append(title, account, linkP);
-
-    const actions = document.createElement('div');
-    actions.className = 'yt-admin-actions';
-    const mkBtn = (label, cls, fn) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = `btn small-btn ${cls}`;
-      b.textContent = label;
-      b.addEventListener('click', fn);
-      return b;
-    };
-    const move = async (direction) => {
-      try {
-        const data = await api(`/api/admin/instagram-embeds/${embed.id}`, {
-          method: 'PATCH', body: { direction },
-        });
-        renderInstagramEmbeds(data.embeds || []);
-      } catch (e) { toast(e.message, true); }
-    };
-    if (index > 0) actions.appendChild(mkBtn('↑ Up', 'ghost', () => move('up')));
-    if (index < embeds.length - 1) actions.appendChild(mkBtn('↓ Down', 'ghost', () => move('down')));
-    actions.appendChild(mkBtn('Remove', 'danger', async () => {
-      if (!confirm(`"${embed.title || embed.shortcode}" will be removed from the list. Sure?`)) return;
-      try {
-        const data = await api(`/api/admin/instagram-embeds/${embed.id}`, { method: 'DELETE' });
-        renderInstagramEmbeds(data.embeds || []);
-        toast(data.message || 'Instagram item removed.');
-      } catch (e) { toast(e.message, true); }
-    }));
-    row.append(info, actions);
-    list.appendChild(row);
-  });
-}
-$('btn-refresh-instagram').addEventListener('click', () => {
-  loadInstagramEmbeds().catch((e) => toast(e.message, true));
-});
-$('btn-add-instagram').addEventListener('click', async () => {
-  const btn = $('btn-add-instagram');
-  if (btn.disabled) return;
-  btn.disabled = true;
-  try {
-    const urls = [...new Set($('ig-url').value.split(/\s+/).map((x) => x.trim()).filter(Boolean))];
-    if (!urls.length) throw new Error('Add a link first.');
-    if (urls.length > 50) throw new Error('Add up to 50 links at a time.');
-    if (urls.length > 1) {
-      // Many links at once: into the bot queue, not straight into the feed.
-      const data = await api('/api/admin/instagram-embeds', {
-        method: 'POST', body: { urls },
-      });
-      renderInstagramEmbeds(data.embeds || []);
-      renderIgLinkBot(data.bot);
-      $('instagram-msg').textContent = data.message;
-      toast(data.message);
-      $('ig-url').value = '';
-    } else {
-      await addEmbedLinks({
-        textareaId: 'ig-url', msgId: 'instagram-msg', path: '/api/admin/instagram-embeds',
-        extra: () => ({
-          title: $('ig-title').value.trim(),
-          accountName: $('ig-account').value.trim(),
-          accountHandle: $('ig-handle').value.trim(),
-        }),
-        render: renderInstagramEmbeds, listKey: 'embeds', noun: 'Instagram reel/post',
-      });
-    }
-    $('ig-title').value = '';
-  } catch (e) {
-    $('instagram-msg').textContent = e.message;
-    toast(e.message, true);
-  } finally { btn.disabled = false; }
-});
-
-
 // ---------------------------------------------------------------- coins & gifts
 let coinsSearchTimer = null;
 async function loadCoins() {
@@ -1639,7 +1185,7 @@ if ($('coins-user-search')) $('coins-user-search').addEventListener('input', () 
 const LOADERS = {
   dashboard: async () => { await loadStats(); loadAnalytics(); },
   users: loadUsers, coins: loadCoins, effects: loadEffectsAdmin, posts: loadPosts, moderation: () => loadModeration(),
-  settings: loadSettings, reports: loadReports, youtube: loadYouTubeShorts, instagram: loadInstagramEmbeds,
+  settings: loadSettings, reports: loadReports,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };
 document.querySelectorAll('.tab').forEach((tab) => {
