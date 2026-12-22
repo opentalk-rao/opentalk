@@ -2409,7 +2409,7 @@ test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat
   assert.ok(html.includes('Watch Shorts without logging in'), 'guest button login page par');
   assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
   assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222z12/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222z13/, 'cache-bust badha');
   assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
   assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
   assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');

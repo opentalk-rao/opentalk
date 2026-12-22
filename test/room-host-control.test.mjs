@@ -145,7 +145,7 @@ test('UI: leave par pehle poochho, dusra room chunav, host controls, stage reque
   assert.match(js, /Remove from room/, 'host hataaye');
   assert.match(js, /room\.hostId === state\.me\.id/, 'control sirf host ko dikhe');
   assert.match(js, /Lower hand/, 'haath neeche bhi ho');
-  assert.match(html, /20261222z12/, 'cache-bust badha');
+  assert.match(html, /20261222z13/, 'cache-bust badha');
 });
 
 test('kinari haalat: host jaye to naya host, khaali room band, stage khaali ho to haath wala upar', async () => {

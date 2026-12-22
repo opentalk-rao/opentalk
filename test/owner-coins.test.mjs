@@ -156,5 +156,5 @@ test('screen par Unlimited aur Give coins sirf owner ko', () => {
   assert.match(app, /\/api\/owner\/give-coins/);
   assert.match(admin, /Give coins/);
   assert.match(admin, /Unlimited coins \(owner\)/);
-  assert.match(html, /app\.js\?v=20261222z12/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222z13/, 'cache-bust badha');
 });
