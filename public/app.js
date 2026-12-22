@@ -6,6 +6,7 @@ setTimeout(function () {
 }, 6000);
 /* OpenTalk frontend. Saara user text textContent se render hota hai (XSS-safe). */
 const $ = (id) => document.getElementById(id);
+let splashHidden = false;
 const state = {
   me: null,
   chats: [],
@@ -4875,7 +4876,7 @@ function closeChatSearch() {
   const input = $('chat-search-input');
   if (input) input.value = '';
 }
-$('btn-chat-search').addEventListener('click', openChatSearch);
+if ($('btn-chat-search')) $('btn-chat-search').addEventListener('click', openChatSearch);
 $('chat-search-menu').addEventListener('click', () => { $('chat-dropdown').hidden = true; openChatSearch(); });
 $('btn-close-chat-search').addEventListener('click', closeChatSearch);
 let chatSearchTimer = null;
@@ -5277,7 +5278,6 @@ $('btn-close-channel').addEventListener('click', () => { $('channel-screen').hid
 
 
 // ---------------------------------------------------------------- micro-polish bundle
-let splashHidden = false;
 function hideSplash() {
   if (splashHidden) return;
   splashHidden = true;
