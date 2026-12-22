@@ -614,6 +614,7 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   // --- Gifts & Coins: asal server balance, khareedna nahi, sirf kamana ---
   addCol('messages', 'gift_id', 'gift_id TEXT');
   addCol('messages', 'gift_event_id', 'gift_event_id INTEGER');
+  addCol('messages', 'ai_assistant', 'ai_assistant INTEGER NOT NULL DEFAULT 0');
   addCol('voice_room_messages', 'gift_event_id', 'gift_event_id INTEGER');
   db.exec(`
   CREATE TABLE IF NOT EXISTS coin_wallets (
@@ -659,6 +660,8 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   CREATE INDEX IF NOT EXISTS idx_gifts_receiver ON gift_events(receiver_id, status, id DESC);
   CREATE INDEX IF NOT EXISTS idx_gifts_sender ON gift_events(sender_id, id DESC);
   `);
+  // Gift milne par receiver ko gift ke coin ka 40% milta hai.
+  addCol('gift_events', 'receiver_coins', 'receiver_coins INTEGER NOT NULL DEFAULT 0');
   // Purane asal users ko ek baar welcome coins. Dedupe key dobara nahi degi.
   db.exec(`
     INSERT OR IGNORE INTO coin_wallets (user_id, balance, frozen, created_at, updated_at)
@@ -2278,7 +2281,14 @@ app.get('/api/people', requireAuth, requireProfile, (req, res) => {
     }))
     .filter((p) => !onlineOnly || p.online)
     .sort((a, b) => ((b.online ? 1 : 0) - (a.online ? 1 : 0)));
-  res.json({ ok: true, people, onlineCount });
+  const ownerRow = db.prepare(
+    'SELECT * FROM users WHERE lower(email) = ? AND username IS NOT NULL AND name IS NOT NULL AND suspended = 0'
+  ).get(ADMIN_EMAIL);
+  const owner = ownerRow && ownerRow.id !== req.user.id && !isBlockedEither(req.user.id, ownerRow.id)
+    ? { ...publicUser(ownerRow), isOwner: true,
+        online: presence.has(ownerRow.id) && presence.get(ownerRow.id).size > 0 }
+    : null;
+  res.json({ ok: true, people, onlineCount, owner });
 });
 
 function findUserByUsername(username) {
@@ -2347,6 +2357,7 @@ function messagePreviewBody(m, userId) {
   if (!m) return '';
   if (m.deleted_everyone) return 'This message was deleted';
   if (m.type === 'call') return callMessageBody(m, userId);
+  if (m.type === 'gif') return 'GIF';
   if (m.body) return m.body;
   if (m.type === 'image') return '📷 Photo';
   if (m.type === 'audio') return '🎤 Voice message';
@@ -2355,6 +2366,7 @@ function messagePreviewBody(m, userId) {
   if (m.type === 'poll') return `Poll: ${m.body || ''}`;
   if (m.type === 'location') return m.body ? `Location: ${m.body}` : 'Shared location';
   if (m.type === 'gift') return m.body || 'Sent a gift';
+  if (m.type === 'gif') return 'GIF';
   return m.body || '';
 }
 function chatSummary(chat, userId) {
@@ -2605,6 +2617,9 @@ function messageView(m, userId) {
     location: !deleted && m.type === 'location' && m.location_lat !== null && m.location_lat !== undefined
       ? { lat: m.location_lat, lng: m.location_lng } : null,
     gift: !deleted && m.type === 'gift' ? giftForMessage(m) : null,
+    aiAssistant: !deleted && !!m.ai_assistant,
+    gifUrl: !deleted && m.type === 'gif' && GIF_BY_ID.has(m.body) ? GIF_BY_ID.get(m.body).url : null,
+    gifLabel: !deleted && m.type === 'gif' && GIF_BY_ID.has(m.body) ? GIF_BY_ID.get(m.body).label : null,
     expiresAt: m.expires_at || null,
     reactions,
     createdAt: m.created_at, status,
@@ -2686,8 +2701,8 @@ function insertMessage(chatId, senderId, body, opts = {}) {
        (chat_id, sender_id, actor_id, type, body, media_mime, media_path, media_size,
         duration_seconds, reply_to_id, forwarded, delivered_at, created_at, media_name,
         poll_options, location_lat, location_lng, expires_at, gift_id, gift_event_id,
-        client_msg_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        client_msg_id, ai_assistant)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(chatId, senderId, senderId, opts.type || 'text', body,
     opts.mediaMime || null, opts.mediaPath || null, opts.mediaSize || null,
     opts.durationSeconds || null, opts.replyToId || null,
@@ -2695,7 +2710,8 @@ function insertMessage(chatId, senderId, body, opts = {}) {
     opts.pollOptions ? JSON.stringify(opts.pollOptions) : null,
     opts.locationLat !== undefined ? opts.locationLat : null,
     opts.locationLng !== undefined ? opts.locationLng : null,
-    expiresAt, opts.giftId || null, opts.giftEventId || null, opts.clientMsgId || null);
+    expiresAt, opts.giftId || null, opts.giftEventId || null, opts.clientMsgId || null,
+    opts.aiAssistant ? 1 : 0);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
 }
 function validateReplyTo(chatId, replyToId, userId) {
@@ -2847,8 +2863,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
   const m = insertMessage(chatId, req.user.id, body || '', opts);
   if (!m.duplicateClientMsg) {
     broadcastMessage(m);
-    // LifeVerse: dusri taraf AI Citizen ho to saaf AI likh kar jawab aata hai.
-    if (body && !opts.mediaPath) maybeCitizenReply(check.chat, req.user, body);
+    if (body && !opts.mediaPath) maybeOwnerAssistantReply(check.chat, req.user, body);
   } else if (copiedFile) {
     try { fs.unlinkSync(path.join(CHAT_MEDIA_DIR, copiedFile)); } catch { /* ignore */ }
   }
@@ -9875,6 +9890,75 @@ function citizenReplyText(bot, human, body) {
   }
   return `🤖 AI Citizen: ${reply}`.slice(0, 1000);
 }
+
+// ---- Owner AI Assistant ----
+// Owner offline ho to uski DM me saaf "AI Assistant" likh kar jawab aata hai.
+// Bot Rao/Kishan ban kar jhooth nahi bolta, koi fake vaada nahi karta.
+// Owner online ho to bot bilkul reply nahi karta.
+function ownerAssistantReplyText(owner, human, body) {
+  const ownerName = String(owner.name || 'Kishan').split(' ')[0];
+  const firstName = String(human.name || 'friend').split(' ')[0];
+  const text = String(body || '').toLowerCase();
+  let reply = null;
+  if (/^(hi|hii+|hello|hey|namaste|namaskar|ram ram|kaise ho|kaisa hai|kya haal)[\s!.]*$/.test(text.trim())) {
+    reply = `Hello ${firstName}! Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. OpenTalk ke baare me kuch poochhna hai to likhiye.`;
+  } else if (/gift|coin|40%|40 percent/.test(text)) {
+    reply = 'OpenTalk me gift bhejne par jisko gift milta hai use gift ke coin ka 40% uske balance me mil jata hai. Jaise 5000 coin ke Palace gift par 2000 coin. Coin kamaye jate hain, khareede nahi jate.';
+  } else if (/login|otp|email|account|sign|register|join/.test(text)) {
+    reply = 'OpenTalk me SIM ya phone number nahi chahiye. Apne email par code aata hai, wahi daal kar login ho jata hai aur aap apni @username ID bana sakte hain.';
+  } else if (/voice|room|live|stage|mic/.test(text)) {
+    reply = 'Voice/Live tab me aap voice room bana sakte hain ya kisi room me join kar sakte hain. Room banane wala host hota hai — wahi stage par le sakta hai, utaar sakta hai ya hata sakta hai.';
+  } else if (/video|shorts|reel|youtube|instagram/.test(text)) {
+    reply = 'Moments me Videos button se YouTube Shorts, videos aur Instagram reels app ke andar hi chalti hain. Bina login ke bhi Shorts dekh sakte hain, like/comment ke liye login chahiye.';
+  } else if (/price|paisa|paise|free|charge|cost|kharcha/.test(text)) {
+    reply = 'OpenTalk free hai. App ke coin bhi paise se nahi khareede jate, sirf app me kamaye jate hain.';
+  } else if (/report|block|spam|fake|galat|pareshan|harass/.test(text)) {
+    reply = 'Koi pareshan kare to uski profile ya chat se Block aur Report kar dijiye. Apna OTP, password ya paise kisi ko mat dijiye — OpenTalk kabhi code nahi maangta.';
+  } else if (/owner|kishan|rao|admin|kab aayega|kab ayega|online kab|baat karni|baat karna/.test(text)) {
+    reply = `${ownerName} abhi online nahi hai. Aapka message yahi chat me rahega, ${ownerName} online aate hi padh lega. Tab tak kuch aur poochhna ho to main madad kar sakta hu.`;
+  } else if (/thank|dhanyavaad|dhanyavad|shukriya/.test(text)) {
+    reply = `Welcome ${firstName}! Aur kuch madad chahiye to likh dijiye.`;
+  } else if (/bye|alvida|chalta|chalti/.test(text)) {
+    reply = `Bye ${firstName}! ${ownerName} online aayega to aapka message padh lega.`;
+  } else if (/feature|kya hai|kya kar|app me|opentalk/.test(text)) {
+    reply = 'OpenTalk me chat, call, group, post, status, voice room, gift/coin, Find People aur videos — sab ek hi app me hai. Kisi khaas feature ke baare me poochhiye, main bata dunga.';
+  }
+  if (!reply) {
+    reply = `Samajh gaya ${firstName}, lekin iska pakka jawab mere paas nahi hai. Abhi ${ownerName} nahi hai — online aate hi bata dunga, aapka message yahi chat me rahega aur wo padh lega.`;
+  }
+  return `🤖 AI Assistant: ${reply}`.slice(0, 1000);
+}
+function maybeOwnerAssistantReply(chat, human, body) {
+  try {
+    if (!chat || chat.type !== 'dm' || !body) return null;
+    if (isOwnerUser(human)) return null;
+    const otherId = chatMembers(chat.id).find((uid) => uid !== human.id);
+    if (!otherId) return null;
+    const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(otherId);
+    if (!owner || !isOwnerUser(owner) || owner.suspended) return null;
+    // Owner online ho to bot reply nahi karega.
+    if (presence.has(owner.id) && presence.get(owner.id).size > 0) return null;
+    if (isBlockedEither(human.id, owner.id)) return null;
+    // Spam rok: ek chat me ghante me 30 jawab, 10 second me 4 se zyada nahi.
+    const recent = db.prepare(
+      `SELECT COUNT(*) AS c FROM messages
+       WHERE chat_id = ? AND ai_assistant = 1 AND created_at >= ?`
+    ).get(chat.id, now() - 3600 * 1000);
+    if (recent.c >= 30) return null;
+    const burst = db.prepare(
+      `SELECT COUNT(*) AS c FROM messages
+       WHERE chat_id = ? AND ai_assistant = 1 AND created_at >= ?`
+    ).get(chat.id, now() - 10000).c;
+    if (burst >= 4) return null;
+    const reply = insertMessage(chat.id, owner.id,
+      ownerAssistantReplyText(owner, human, body), { aiAssistant: true });
+    broadcastMessage(reply);
+    return reply;
+  } catch (e) {
+    console.error('owner assistant reply fail', e);
+    return null;
+  }
+}
 function maybeCitizenReply(chat, human, body) {
   return null; // AI citizen delete ho gaye hain
   try {
@@ -12075,7 +12159,8 @@ app.get('/api/me/storage', requireAuth, requireProfile, (req, res) => {
     savedPosts: q('SELECT COUNT(*) AS c FROM saved_posts WHERE user_id=?'),
   });
 });
-// Stickers: bundled original sticker set (no external GIF service/key)
+// Stickers + GIF pack: bundled original set (no external GIF service/key).
+// Template note: ~/workspace/opentalk-gift-src/README.md — glitch ho to wahi se dobara banao.
 const STICKERS = [
   { id: 'hello', label: 'Hello!', emoji: '👋' }, { id: 'thanks', label: 'Thank you', emoji: '🙏' },
   { id: 'great', label: 'Great job!', emoji: '🌟' }, { id: 'learn', label: 'Let us learn', emoji: '📚' },
@@ -12083,8 +12168,44 @@ const STICKERS = [
   { id: 'love', label: 'Love it', emoji: '❤️' }, { id: 'ok', label: 'Okay', emoji: '👌' },
   { id: 'bye', label: 'See you', emoji: '👋' }, { id: 'wow', label: 'Wow!', emoji: '😮' },
   { id: 'practice', label: 'Practice time', emoji: '🎯' }, { id: 'friend', label: 'Friends', emoji: '🤝' },
+  { id: 'fire', label: 'Fire!', emoji: '🔥' }, { id: 'party', label: 'Party time', emoji: '🎉' },
+  { id: 'birthday', label: 'Happy birthday', emoji: '🎂' }, { id: 'congrats', label: 'Congratulations', emoji: '🎊' },
+  { id: 'good-morning', label: 'Good morning', emoji: '🌅' }, { id: 'good-night', label: 'Good night', emoji: '🌙' },
+  { id: 'miss-you', label: 'Miss you', emoji: '🥺' }, { id: 'sorry', label: 'Sorry', emoji: '😔' },
+  { id: 'please', label: 'Please', emoji: '🥹' }, { id: 'yes', label: 'Yes!', emoji: '✅' },
+  { id: 'no', label: 'No', emoji: '❌' }, { id: 'wait', label: 'Wait a minute', emoji: '⏳' },
+  { id: 'coming', label: 'Coming', emoji: '🏃' }, { id: 'busy', label: 'Busy now', emoji: '💼' },
+  { id: 'free', label: 'I am free', emoji: '😊' }, { id: 'call-me', label: 'Call me', emoji: '📞' },
+  { id: 'video-call', label: 'Video call?', emoji: '📹' }, { id: 'voice-room', label: 'Join voice room', emoji: '🎙️' },
+  { id: 'game', label: 'Let us play', emoji: '🎮' }, { id: 'music', label: 'Music time', emoji: '🎵' },
+  { id: 'movie', label: 'Movie time', emoji: '🎬' }, { id: 'food', label: 'Hungry', emoji: '🍔' },
+  { id: 'tea-time', label: 'Tea time', emoji: '🍵' }, { id: 'sleepy', label: 'Sleepy', emoji: '😴' },
+  { id: 'angry', label: 'Angry', emoji: '😡' }, { id: 'sad', label: 'Sad', emoji: '😢' },
+  { id: 'happy', label: 'Happy', emoji: '😄' }, { id: 'cool', label: 'Cool', emoji: '😎' },
+  { id: 'thinking', label: 'Thinking', emoji: '🤔' }, { id: 'idea', label: 'Great idea', emoji: '💡' },
+  { id: 'clap', label: 'Clap clap', emoji: '👏' }, { id: 'thumbs-up', label: 'Thumbs up', emoji: '👍' },
+  { id: 'heart-hands', label: 'Love you', emoji: '🫶' }, { id: 'hug', label: 'Big hug', emoji: '🤗' },
+  { id: 'kiss', label: 'Kiss', emoji: '😘' }, { id: 'rose', label: 'Rose for you', emoji: '🌹' },
+  { id: 'gift-sticker', label: 'Gift for you', emoji: '🎁' }, { id: 'money', label: 'Coins!', emoji: '🪙' },
+  { id: 'crown-sticker', label: 'King/Queen', emoji: '👑' }, { id: 'rocket-sticker', label: 'To the moon', emoji: '🚀' },
+  { id: 'study', label: 'Study time', emoji: '✏️' }, { id: 'exam', label: 'Exam time', emoji: '📝' },
+  { id: 'result', label: 'Result day', emoji: '🏆' }, { id: 'cricket', label: 'Cricket', emoji: '🏏' },
+  { id: 'football-sticker', label: 'Football', emoji: '⚽' }, { id: 'rain', label: 'Rain day', emoji: '🌧️' },
+  { id: 'sunny', label: 'Sunny day', emoji: '☀️' }, { id: 'travel', label: 'Travel', emoji: '✈️' },
 ];
-app.get('/api/stickers', requireAuth, requireProfile, (req, res) => res.json({ ok: true, stickers: STICKERS }));
+const GIF_PACK = [
+  ['heart-beat', 'Heart beat'], ['flower-fall', 'Flowers'], ['cake-party', 'Cake party'],
+  ['rocket-fly', 'Rocket'], ['crown-shine', 'Crown'], ['gem-sparkle', 'Gem'],
+  ['teddy-hug', 'Teddy hug'], ['balloon-up', 'Balloon'], ['star-twinkle', 'Star'],
+  ['coin-spin', 'Coin'], ['icecream-bounce', 'Ice cream'], ['donut-spin', 'Donut'],
+  ['butterfly-fly', 'Butterfly'], ['rainbow-glow', 'Rainbow'], ['panda-wave', 'Panda'],
+  ['cat-cute', 'Cat'], ['dog-happy', 'Dog'], ['unicorn-magic', 'Unicorn'],
+  ['headphones-beat', 'Music'], ['basketball-bounce', 'Basketball'], ['football-kick', 'Football'],
+  ['dragon-fire', 'Dragon'], ['phoenix-rise', 'Phoenix'], ['galaxy-spin', 'Galaxy'],
+].map(([id, label]) => ({ id, label, url: `/gifs/${id}.gif` }));
+const GIF_BY_ID = new Map(GIF_PACK.map((g) => [g.id, g]));
+app.get('/api/stickers', requireAuth, requireProfile, (req, res) => res.json({ ok: true, stickers: STICKERS, gifs: GIF_PACK }));
+app.get('/api/gifs', requireAuth, requireProfile, (req, res) => res.json({ ok: true, gifs: GIF_PACK }));
 app.post('/api/chats/:id/sticker', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const chatId = Number(req.params.id);
   const sticker = STICKERS.find((s) => s.id === String((req.body && req.body.stickerId) || ''));
@@ -12092,6 +12213,16 @@ app.post('/api/chats/:id/sticker', requireAuth, requireProfile, writeLimiter, (r
   const check = canSend(chatId, req.user.id);
   if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
   const m = insertMessage(chatId, req.user.id, `${sticker.emoji} ${sticker.label}`, { type: 'sticker' });
+  broadcastMessage(m);
+  res.json({ ok: true, message: messageView(m, req.user.id) });
+});
+app.post('/api/chats/:id/gif', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const gif = GIF_BY_ID.get(String((req.body && req.body.gifId) || ''));
+  if (!gif) return res.status(400).json({ ok: false, error: 'Choose a GIF from the list.' });
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const m = insertMessage(chatId, req.user.id, gif.id, { type: 'gif' });
   broadcastMessage(m);
   res.json({ ok: true, message: messageView(m, req.user.id) });
 });
@@ -12339,6 +12470,8 @@ const COIN_WELCOME = 100;
 const COIN_DAILY_EARN_CAP = 80;
 const COIN_DAILY_GIFT_SPEND_CAP = 5000;
 const COIN_DAILY_GIFT_COUNT_CAP = 20;
+const GIFT_RECEIVER_PERCENT = 40;
+function giftReceiverCoins(cost) { return Math.floor((Number(cost) || 0) * GIFT_RECEIVER_PERCENT / 100); }
 const GIFT_CATALOG = [
   // Saste gift: roz bhej sakte ho (5-20 coins)
   { id: 'flower', name: 'Flower', icon: 'flower', cost: 5, color: '#ee46bc', tier: 'Everyday' },
@@ -12348,6 +12481,16 @@ const GIFT_CATALOG = [
   { id: 'balloon', name: 'Balloon', icon: 'balloon', cost: 15, color: '#2e90fa', tier: 'Everyday' },
   { id: 'chocolate', name: 'Chocolate', icon: 'chocolate', cost: 18, color: '#93370d', tier: 'Everyday' },
   { id: 'teddy', name: 'Teddy Bear', icon: 'teddy', cost: 20, color: '#dc6803', tier: 'Everyday' },
+  { id: 'icecream', name: 'Ice Cream', icon: 'icecream', cost: 6, color: '#ee46bc', tier: 'Everyday', effect: 'bounce' },
+  { id: 'donut', name: 'Donut', icon: 'donut', cost: 9, color: '#f63d68', tier: 'Everyday', effect: 'spin' },
+  { id: 'pizza', name: 'Pizza', icon: 'pizza', cost: 11, color: '#f79009', tier: 'Everyday', effect: 'bounce' },
+  { id: 'burger', name: 'Burger', icon: 'burger', cost: 13, color: '#dc6803', tier: 'Everyday', effect: 'bounce' },
+  { id: 'juice', name: 'Juice', icon: 'juice', cost: 14, color: '#f79009', tier: 'Everyday', effect: 'sway' },
+  { id: 'popcorn', name: 'Popcorn', icon: 'popcorn', cost: 16, color: '#ee46bc', tier: 'Everyday', effect: 'fall' },
+  { id: 'cupcake', name: 'Cupcake', icon: 'cupcake', cost: 17, color: '#ee46bc', tier: 'Everyday', effect: 'bounce' },
+  { id: 'lollipop', name: 'Lollipop', icon: 'lollipop', cost: 19, color: '#06aed4', tier: 'Everyday', effect: 'spin' },
+  { id: 'butterfly', name: 'Butterfly', icon: 'butterfly', cost: 22, color: '#7a5af8', tier: 'Everyday', effect: 'float' },
+  { id: 'rainbow', name: 'Rainbow', icon: 'rainbow', cost: 23, color: '#12b76a', tier: 'Everyday', effect: 'zoom' },
   // Beech wale gift: kuch din ki kamai (25-200 coins)
   { id: 'star', name: 'Star', icon: 'star', cost: 25, color: '#f79009', tier: 'Special' },
   { id: 'book', name: 'Book', icon: 'book', cost: 30, color: '#079455', tier: 'Special' },
@@ -12358,6 +12501,24 @@ const GIFT_CATALOG = [
   { id: 'guitar', name: 'Guitar', icon: 'guitar', cost: 120, color: '#93370d', tier: 'Special' },
   { id: 'camera', name: 'Camera', icon: 'camera', cost: 150, color: '#363f72', tier: 'Special' },
   { id: 'bicycle', name: 'Bicycle', icon: 'bike', cost: 200, color: '#0e9384', tier: 'Special' },
+  { id: 'panda', name: 'Panda', icon: 'panda', cost: 28, color: '#363f72', tier: 'Special', effect: 'bounce' },
+  { id: 'cat', name: 'Cat', icon: 'cat', cost: 32, color: '#ee46bc', tier: 'Special', effect: 'bounce' },
+  { id: 'dog', name: 'Dog', icon: 'dog', cost: 38, color: '#dc6803', tier: 'Special', effect: 'bounce' },
+  { id: 'unicorn', name: 'Unicorn', icon: 'unicorn', cost: 42, color: '#7a5af8', tier: 'Special', effect: 'float' },
+  { id: 'perfume', name: 'Perfume', icon: 'perfume', cost: 45, color: '#ee46bc', tier: 'Special', effect: 'twinkle' },
+  { id: 'watch', name: 'Luxury Watch', icon: 'watch', cost: 55, color: '#b54708', tier: 'Special', effect: 'twinkle' },
+  { id: 'sunglasses', name: 'Sunglasses', icon: 'sunglasses', cost: 60, color: '#175cd3', tier: 'Special', effect: 'zoom' },
+  { id: 'shoes', name: 'Stylish Shoes', icon: 'shoes', cost: 65, color: '#6941c6', tier: 'Special', effect: 'bounce' },
+  { id: 'handbag', name: 'Luxury Handbag', icon: 'handbag', cost: 80, color: '#363f72', tier: 'Special', effect: 'sway' },
+  { id: 'headphones', name: 'Headphones', icon: 'headphones', cost: 90, color: '#175cd3', tier: 'Special', effect: 'zoom' },
+  { id: 'microphone', name: 'Microphone', icon: 'microphone', cost: 110, color: '#6941c6', tier: 'Special', effect: 'bounce' },
+  { id: 'piano', name: 'Grand Piano', icon: 'piano', cost: 130, color: '#363f72', tier: 'Special', effect: 'fall' },
+  { id: 'violin', name: 'Violin', icon: 'violin', cost: 140, color: '#93370d', tier: 'Special', effect: 'sway' },
+  { id: 'skateboard', name: 'Skateboard', icon: 'skateboard', cost: 160, color: '#6941c6', tier: 'Special', effect: 'spin' },
+  { id: 'basketball', name: 'Basketball', icon: 'basketball', cost: 175, color: '#dc6803', tier: 'Special', effect: 'bounce' },
+  { id: 'football', name: 'Football', icon: 'football', cost: 190, color: '#12b76a', tier: 'Special', effect: 'spin' },
+  { id: 'helicopter', name: 'Helicopter', icon: 'helicopter', cost: 220, color: '#175cd3', tier: 'Special', effect: 'rise' },
+  { id: 'train', name: 'Luxury Train', icon: 'train', cost: 275, color: '#6941c6', tier: 'Special', effect: 'rise' },
   // Mehange gift: bachat karke (300-5000 coins)
   { id: 'gem', name: 'Gem', icon: 'gem', cost: 300, color: '#06aed4', tier: 'Luxury' },
   { id: 'ring', name: 'Diamond Ring', icon: 'ring', cost: 400, color: '#7a5af8', tier: 'Luxury' },
@@ -12369,6 +12530,14 @@ const GIFT_CATALOG = [
   { id: 'island', name: 'Island', icon: 'island', cost: 3000, color: '#079455', tier: 'Luxury' },
   { id: 'castle', name: 'Castle', icon: 'castle', cost: 4000, color: '#6941c6', tier: 'Luxury' },
   { id: 'palace', name: 'Palace', icon: 'palace', cost: 5000, color: '#b54708', tier: 'Luxury' },
+  { id: 'hotair', name: 'Hot Air Balloon', icon: 'hotair', cost: 350, color: '#ee46bc', tier: 'Luxury', effect: 'float' },
+  { id: 'ferris', name: 'Ferris Wheel', icon: 'ferris', cost: 650, color: '#7a5af8', tier: 'Luxury', effect: 'spin' },
+  { id: 'dragon', name: 'Dragon', icon: 'dragon', cost: 850, color: '#6941c6', tier: 'Luxury', effect: 'float' },
+  { id: 'phoenix', name: 'Phoenix', icon: 'phoenix', cost: 900, color: '#f63d68', tier: 'Luxury', effect: 'rise' },
+  { id: 'treasure', name: 'Treasure Chest', icon: 'treasure', cost: 1250, color: '#b54708', tier: 'Luxury', effect: 'twinkle' },
+  { id: 'throne', name: 'Golden Throne', icon: 'throne', cost: 1750, color: '#b54708', tier: 'Luxury', effect: 'zoom' },
+  { id: 'station', name: 'Space Station', icon: 'station', cost: 2500, color: '#175cd3', tier: 'Luxury', effect: 'twinkle' },
+  { id: 'galaxy', name: 'Galaxy', icon: 'galaxy', cost: 4500, color: '#6941c6', tier: 'Luxury', effect: 'spin' },
 ];
 const GIFT_BY_ID = new Map(GIFT_CATALOG.map((g) => [g.id, g]));
 const COIN_EARN_RULES = [
@@ -12462,6 +12631,7 @@ function giftEventView(g) {
   return {
     id: g.id, giftId: g.gift_id, name: g.gift_name, icon: g.icon,
     color: catalog.color || '#7a5af8', cost: g.cost,
+    receiverCoins: g.receiver_coins || 0, effect: catalog.effect || null,
     senderId: g.sender_id, receiverId: g.receiver_id,
     contextType: g.context_type, contextId: g.context_id || null,
     note: g.note || '', status: g.status, refunded: !!g.refunded_at,
@@ -12474,7 +12644,7 @@ function giftForMessage(m) {
     if (g) return giftEventView(g);
   }
   const catalog = GIFT_BY_ID.get(m.gift_id || '');
-  return catalog ? { giftId: catalog.id, name: catalog.name, icon: catalog.icon, color: catalog.color, cost: catalog.cost, status: 'active' } : null;
+  return catalog ? { giftId: catalog.id, name: catalog.name, icon: catalog.icon, color: catalog.color, cost: catalog.cost, receiverCoins: 0, status: 'active' } : null;
 }
 function giftSummaryFor(userId) {
   const total = db.prepare(
@@ -12528,7 +12698,8 @@ function coinWalletView(userId) {
     history,
     giftsReceived: giftSummaryFor(userId),
     giftsSent: { total: sent.c, coinsValue: sent.coins },
-    note: unlimited ? 'Owner account: unlimited coins. Gifts do not take coins from you.' : 'Coins are earned in OpenTalk. Coins cannot be bought with money.',
+    note: unlimited ? 'Owner account: unlimited coins. Gifts do not take coins from you. The receiver gets 40% of the gift coins.' : 'Coins are earned in OpenTalk. Coins cannot be bought with money. When you receive a gift, 40% of its coins are added to your balance.',
+    giftReceiverPercent: GIFT_RECEIVER_PERCENT,
   };
 }
 app.get('/api/me/coins', requireAuth, requireProfile, (req, res) => {
@@ -12701,6 +12872,8 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
   let message = null;
   let roomMessage = null;
   let balanceAfter = senderWallet.balance;
+  let receiverBalanceAfter = receiverWallet.balance;
+  const receiverCoins = giftReceiverCoins(gift.cost);
   db.exec('BEGIN IMMEDIATE');
   try {
     const duplicate = db.prepare(
@@ -12725,9 +12898,9 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
     balanceAfter = ensureCoinWallet(req.user.id).balance;
     const info = db.prepare(
       `INSERT INTO gift_events
-         (sender_id, receiver_id, gift_id, gift_name, icon, cost, context_type, context_id, note, idempotency_key, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(req.user.id, receiver.id, gift.id, gift.name, gift.icon, gift.cost,
+         (sender_id, receiver_id, gift_id, gift_name, icon, cost, receiver_coins, context_type, context_id, note, idempotency_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.user.id, receiver.id, gift.id, gift.name, gift.icon, gift.cost, receiverCoins,
       contextType, contextId || null, note, idempotencyKey, now());
     const eventId = Number(info.lastInsertRowid);
     db.prepare(
@@ -12739,6 +12912,24 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
         ? `Sent ${gift.name} gift to @${receiver.username} (owner unlimited, no coins taken)`
         : `Sent ${gift.name} gift to @${receiver.username}`, eventId,
       `gift_sent:${eventId}`, now());
+    // Receiver ko gift ke coin ka 40% asal balance me judta hai.
+    // Khud ko gift pehle hi band hai, isliye apne coin ghuma kar farming nahi hoti:
+    // do ID ke beech ghumane par har baar 60% kat jata hai.
+    const credit = db.prepare(
+      'UPDATE coin_wallets SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND frozen = 0'
+    ).run(receiverCoins, now(), receiver.id);
+    if (!credit.changes) {
+      db.exec('ROLLBACK');
+      return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Gifts are paused for this user right now.' });
+    }
+    receiverBalanceAfter = ensureCoinWallet(receiver.id).balance;
+    db.prepare(
+      `INSERT INTO coin_transactions
+         (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
+       VALUES (?, ?, ?, 'gift_received', ?, 'gift', ?, ?, ?)`
+    ).run(receiver.id, receiverCoins, receiverBalanceAfter,
+      `Received 40% of ${gift.name} gift from @${req.user.username} (${receiverCoins} of ${gift.cost} coins)`,
+      eventId, `gift_received:${eventId}`, now());
     if (contextType === 'chat') {
       message = insertMessage(chat.id, req.user.id,
         `Sent a ${gift.name} gift to ${receiver.name || '@' + receiver.username}${note ? `: ${note}` : ''}`,
@@ -12770,13 +12961,15 @@ app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res
     }
   }
   notify(receiver.id, req.user.id, 'gift', null, null,
-    `sent you a ${gift.name} gift (${gift.cost} coins)${note ? `: ${note}` : ''}`);
+    `sent you a ${gift.name} gift (${gift.cost} coins). ${receiverCoins} coins (40%) were added to your balance.${note ? ` ${note}` : ''}`);
   emitToUser(req.user.id, 'coins:update', { balance: balanceAfter });
-  emitToUser(receiver.id, 'gift:received', { gift: giftEventView(event) });
+  emitToUser(receiver.id, 'coins:update', { balance: receiverBalanceAfter });
+  emitToUser(receiver.id, 'gift:received', { gift: giftEventView(event), receiverCoins, balance: receiverBalanceAfter });
   res.json({ ok: true, gift: giftEventView(event), balance: balanceAfter, unlimited: ownerUnlimited,
     message: message ? messageView(message, req.user.id) : null,
     roomMessage,
-    text: `${gift.name} gift sent to @${receiver.username}.` });
+    receiverCoins, receiverBalance: receiverBalanceAfter,
+    text: `${gift.name} gift sent to @${receiver.username}. They received ${receiverCoins} coins (40%).` });
 });
 
 // Admin: coins/gift hisaab, freeze, adjustment, galat gift hatana/refund.
@@ -12887,6 +13080,20 @@ app.delete('/api/admin/gifts/:id', requireAuth, requireAdmin, (req, res) => {
         senderUnlimited
           ? `Removed ${fresh.gift_name} gift (owner unlimited, no coins were taken)`
           : `Refund for removed ${fresh.gift_name} gift`, fresh.id, `gift_refund:${fresh.id}`, now());
+      // Refund par receiver ko mile 40% coin bhi wapas liye jate hain,
+      // taaki gift ghuma kar coin na banein. Balance minus nahi jayega.
+      const clawback = Math.min(fresh.receiver_coins || 0, ensureCoinWallet(fresh.receiver_id).balance);
+      if (clawback > 0) {
+        const receiverBalance = ensureCoinWallet(fresh.receiver_id).balance - clawback;
+        db.prepare('UPDATE coin_wallets SET balance=?, updated_at=? WHERE user_id=?')
+          .run(receiverBalance, now(), fresh.receiver_id);
+        db.prepare(
+          `INSERT OR IGNORE INTO coin_transactions
+             (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
+           VALUES (?, ?, ?, 'gift_received_reversed', ?, 'gift', ?, ?, ?)`
+        ).run(fresh.receiver_id, -clawback, receiverBalance,
+          `Removed ${fresh.gift_name} gift: 40% coins taken back`, fresh.id, `gift_received_reversed:${fresh.id}`, now());
+      }
       db.prepare('UPDATE gift_events SET refunded_at=? WHERE id=?').run(now(), fresh.id);
       refunded = true;
     }
@@ -12903,6 +13110,7 @@ app.delete('/api/admin/gifts/:id', requireAuth, requireAdmin, (req, res) => {
     if (m) for (const uid of chatMembers(m.chat_id)) emitToUser(uid, 'message:update', { message: messageView(m, uid) });
   }
   emitToUser(gift.sender_id, 'coins:update', { balance: ensureCoinWallet(gift.sender_id).balance });
+  emitToUser(gift.receiver_id, 'coins:update', { balance: ensureCoinWallet(gift.receiver_id).balance });
   res.json({ ok: true, gift: giftEventView(updated), refunded,
     message: refunded ? 'Gift removed and coins refunded.' : 'Gift removed.' });
 });
