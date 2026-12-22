@@ -7,11 +7,11 @@ const findCss = readFileSync(new URL('../public/find.css', import.meta.url), 'ut
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const index = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 
-test('design match: AI icon gol glass ring me, kaala dabba nahi', () => {
-  assert.match(css, /\.ai-icon\{border-radius:50%!important/);
-  assert.match(css, /\.tab-icon\.icon \.ai-icon\{width:28px;height:28px\}/);
+test('design match: patli line wale icon, kaala dabba nahi', () => {
+  assert.ok(!css.includes('.ai-icon'), 'AI icon CSS gaya');
+  assert.match(css, /\.icon svg\{width:22px;height:22px/);
   assert.match(css, /\.icon-btn\{width:42px;height:42px\}/);
-  assert.match(css, /\.tools-grid \.tool-tile \.ai-icon,\.tool-tile \.ai-icon\{width:44px;height:44px\}/);
+  assert.match(css, /\.tools-grid \.tool-tile \.icon svg,\.tool-tile \.icon svg\{width:30px;height:30px\}/);
 });
 
 test('design match: floating glass tab bar, glow background, glass card', () => {
@@ -28,7 +28,7 @@ test('design match: Find card Message/Follow neeche dayein, bada title', () => {
   assert.match(findCss, /\.find-avatar\{flex:0 0 auto;width:66px;height:66px/);
 });
 
-test('design match: pehli baar dark premium theme, cache-bust z16', () => {
+test('design match: pehli baar dark premium theme, cache-bust z17', () => {
   assert.match(app, /ot-theme'\) === 'light' \? 'light' : 'dark'/);
-  assert.match(index, /20261222z16/);
+  assert.match(index, /20261222z17/);
 });
