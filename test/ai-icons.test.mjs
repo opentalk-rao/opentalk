@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 
 const pub = new URL('../public/', import.meta.url);
 const appJs = fs.readFileSync(new URL('app.js', pub), 'utf8');
-const datingJs = fs.readFileSync(new URL('dating.js', pub), 'utf8');
+const datingJs = fs.readFileSync(new URL('find.js', pub), 'utf8');
 const css = fs.readFileSync(new URL('style.css', pub), 'utf8');
 const html = fs.readFileSync(new URL('index.html', pub), 'utf8');
 
@@ -31,19 +31,20 @@ test('AI neon icons: 72 alag icon, halki file, SVG fallback', () => {
   assert.ok(appJs.includes("img.src = `/ui-icons/${ai}.webp`"), 'AI icon lagta hai');
   assert.ok(appJs.includes("img.loading = 'lazy'"), 'lazy load');
   assert.ok(appJs.includes("node.innerHTML = iconSvg(name)"), 'SVG fallback hai');
-  assert.ok(datingJs.includes('fillIcon(s, name)'), 'dating icons bhi AI wale');
+  assert.ok(datingJs.includes('fillIcon(s, name)'), 'find icons bhi AI wale');
   assert.ok(css.includes('.icon .ai-icon'), 'icon size CSS');
-  assert.match(html, /app\.js\?v=20261222z5/);
+  assert.match(html, /app\.js\?v=20261222z8/);
 });
 
-test('AI avatar, banner aur fx template', () => {
-  assert.equal(list('avatars').length, 9);
+test('AI banner aur fx template, fake avatar nahi', () => {
+  assert.ok(!fs.existsSync(new URL('avatars/', pub)), 'fake avatar folder gaya');
   assert.deepEqual(list('banners').sort(),
     ['aurora.webp', 'city.webp', 'hearts.webp', 'nebula.webp', 'ocean.webp', 'rocket.webp']);
   assert.deepEqual(list('fx').sort(),
     ['coin.webp', 'flame.webp', 'gift.webp', 'hand.webp', 'heart.webp', 'sparkle.webp']);
-  assert.ok(totalBytes('avatars') + totalBytes('banners') + totalBytes('fx') < 400 * 1024);
-  assert.ok(appJs.includes('defaultAvatarUrl'), 'photo na ho to AI avatar');
+  assert.ok(totalBytes('banners') + totalBytes('fx') < 400 * 1024);
+  assert.ok(!appJs.includes('defaultAvatarUrl'), 'fake avatar function gaya');
+  assert.ok(!appJs.includes('/avatars/'), 'fake avatar photo kahin nahi');
   assert.ok(appJs.includes('defaultBannerUrl'), 'profile par AI banner');
   assert.ok(appJs.includes('banner-choices'), 'banner chunav sheet');
   assert.ok(appJs.includes('function playEffect('), 'AI fx burst');

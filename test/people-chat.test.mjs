@@ -51,10 +51,7 @@ test('Chat tab: sabki ID dikhti hai, bina match message, search, suraksha', asyn
   const teen = await loginUser('people-t@example.com', 'People T', 'people_t');
   await a.call('/api/me', { method: 'PATCH', body: { dateOfBirth: adultDob } });
   await teen.call('/api/me', { method: 'PATCH', body: { dateOfBirth: teenDob } });
-  await b.call('/api/dating/profile', {
-    method: 'PUT',
-    body: { enabled: false, dateOfBirth: adultDob, city: 'Patna', country: 'India' },
-  });
+  await b.call('/api/me', { method: 'PATCH', body: { city: 'Patna', country: 'India', interests: 'music, cricket', nativeLanguage: 'Hindi' } });
 
   // Sabki ID list: khud nahi, baaki sab; teen age-group ki wajah se adult ko nahi
   const list = await a.call('/api/people');
@@ -82,14 +79,19 @@ test('Chat tab: sabki ID dikhti hai, bina match message, search, suraksha', asyn
   const dm = await a.call('/api/chats/dm', { method: 'POST', body: { username: 'people_b' } });
   assert.equal(dm.status, 200, JSON.stringify(dm.data));
 
-  // Only-matches setting wale ko naya message nahi
-  await c.call('/api/dating/profile', {
-    method: 'PUT',
-    body: { dateOfBirth: adultDob, onlyMatchesCanMessage: true },
-  });
-  const blockedDm = await a.call('/api/chats/dm', { method: 'POST', body: { username: 'people_c' } });
-  assert.equal(blockedDm.status, 403);
-  assert.equal(blockedDm.data.code, 'only_matches');
+  // Find filters: city / country / interest / language / online
+  assert.deepEqual((await a.call('/api/people?city=patna')).data.people.map((x) => x.username), ['people_b']);
+  assert.deepEqual((await a.call('/api/people?country=india')).data.people.map((x) => x.username), ['people_b']);
+  assert.deepEqual((await a.call('/api/people?interest=cricket')).data.people.map((x) => x.username), ['people_b']);
+  assert.deepEqual((await a.call('/api/people?language=hindi')).data.people.map((x) => x.username), ['people_b']);
+  const online = await a.call('/api/people?online=1');
+  assert.ok(online.data.people.every((x) => x.online), 'online filter sirf online');
+  const pb2 = (await a.call('/api/people')).data.people.find((x) => x.username === 'people_b');
+  assert.deepEqual(pb2.interests, ['music', 'cricket']);
+  assert.equal(pb2.isFollowing, false);
+  await a.call('/api/users/people_b/follow', { method: 'POST' });
+  const pb3 = (await a.call('/api/people')).data.people.find((x) => x.username === 'people_b');
+  assert.equal(pb3.isFollowing, true);
 
   // Block karne par ID list se gayab
   await a.call('/api/users/people_b/block', { method: 'POST' });
@@ -97,19 +99,22 @@ test('Chat tab: sabki ID dikhti hai, bina match message, search, suraksha', asyn
   assert.ok(!afterBlock.data.people.some((p) => p.username === 'people_b'));
 });
 
-test('Chat tab UI: pehle sabki ID, Dating andar section me', () => {
+test('Chat tab UI: Find People, premium theme, koi dating/fake nahi', () => {
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const datingJs = fs.readFileSync(new URL('../public/dating.js', import.meta.url), 'utf8');
-  const datingCss = fs.readFileSync(new URL('../public/dating.css', import.meta.url), 'utf8');
+  const findJs = fs.readFileSync(new URL('../public/find.js', import.meta.url), 'utf8');
+  const findCss = fs.readFileSync(new URL('../public/find.css', import.meta.url), 'utf8');
+  const style = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
   assert.ok(html.includes('>Chat</button>'), 'tab ka naam Chat');
-  assert.ok(!html.includes('>Dating</button>'), 'Dating tab hata');
-  assert.ok(datingJs.includes("call(`/api/people"), 'people API se list');
-  assert.ok(datingJs.includes("'Message', 'chat'"), 'har ID par Message button');
-  assert.ok(datingJs.includes('people-q'), 'search box');
-  assert.ok(datingJs.includes('No people yet'), 'khaali haal saaf English');
-  assert.ok(datingJs.includes("h('details', 'simple-section dating-section')"), 'Dating band section me');
-  assert.ok(datingJs.indexOf('people-list') < datingJs.indexOf('dating-section'),
-    'pehle ID list, phir Dating section');
-  assert.ok(datingCss.includes('.people-row'), 'people row style');
-  assert.match(html, /dating\.js\?v=20261222z5/);
+  assert.ok(html.includes('id="find-root"'), 'Find root');
+  assert.ok(findJs.includes('Find People'), 'Find People title');
+  for (const f of ['All', 'Online', 'City', 'Country', 'Interest', 'Language']) {
+    assert.ok(findJs.includes(`'${f}'`), `filter ${f}`);
+  }
+  assert.ok(findJs.includes("'Message'") && findJs.includes("'Follow'"), 'Message/Follow button');
+  assert.ok(findJs.includes('No people found'), 'khaali haal saaf English');
+  assert.ok(!/Dating|Super Like|swipe|Boost|match/i.test(findJs), 'dating UI gaya');
+  assert.ok(!/Dating|Super Like/i.test(html), 'page par dating copy nahi');
+  assert.ok(findCss.includes('linear-gradient(90deg,#7c3aed,#2563eb,#22d3ee)'), 'premium gradient');
+  assert.ok(style.includes('--premium-gradient') && style.includes('#05060f'), 'premium theme tokens');
+  assert.match(html, /find\.js\?v=20261222z8/);
 });

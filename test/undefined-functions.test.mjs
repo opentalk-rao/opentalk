@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // Chat khulne par "applyChatWallpaper is not defined" wala bug dobara na aaye:
-// app.js + dating.js me bulaya gaya har bare function kahin declare hona chahiye.
-const files = ['../public/app.js', '../public/dating.js'];
+// app.js + find.js me bulaya gaya har bare function kahin declare hona chahiye.
+const files = ['../public/app.js', '../public/find.js'];
 const sources = files.map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8'));
 
 function strip(src) {
