@@ -329,6 +329,70 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('chat_members', 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');
   addCol('chat_members', 'archived', 'archived INTEGER NOT NULL DEFAULT 0');
   addCol('chat_members', 'muted', 'muted INTEGER NOT NULL DEFAULT 0');
+  // --- 2026-12-22 naye chat feature (purane DB par safe) ---
+  addCol('chat_members', 'wallpaper', "wallpaper TEXT NOT NULL DEFAULT 'default'");
+  addCol('chats', 'pinned_message_id', 'pinned_message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL');
+  addCol('chats', 'disappearing_seconds', 'disappearing_seconds INTEGER NOT NULL DEFAULT 0');
+  addCol('messages', 'poll_options', 'poll_options TEXT');
+  addCol('messages', 'location_lat', 'location_lat REAL');
+  addCol('messages', 'location_lng', 'location_lng REAL');
+  addCol('messages', 'expires_at', 'expires_at INTEGER');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS starred_messages (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY (user_id, message_id)
+  );
+  CREATE TABLE IF NOT EXISTS poll_votes (
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option_index INTEGER NOT NULL, created_at INTEGER NOT NULL,
+    PRIMARY KEY (message_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS scheduled_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    body TEXT NOT NULL, send_at INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_scheduled_due ON scheduled_messages(status, send_at);
+  CREATE TABLE IF NOT EXISTS message_reminders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+    chat_id INTEGER REFERENCES chats(id) ON DELETE CASCADE,
+    note TEXT NOT NULL DEFAULT '', remind_at INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_reminders_due ON message_reminders(status, remind_at);
+  `);
+  // Saved Messages ke liye chats.type me 'saved' bhi chahiye: purani CHECK
+  // rok ho to table surakshit tareeke se dobara banao, data waisa hi rakho.
+  {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='chats'").get();
+    if (row && !String(row.sql).includes("'saved'")) {
+      const cols = db.prepare('PRAGMA table_info(chats)').all().map((c) => c.name);
+      const colList = cols.join(', ');
+      db.exec('PRAGMA foreign_keys = OFF');
+      try {
+        db.exec(`CREATE TABLE chats_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          type TEXT NOT NULL CHECK (type IN ('dm','group','saved')),
+          name TEXT,
+          created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          created_at INTEGER NOT NULL,
+          pinned_message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+          disappearing_seconds INTEGER NOT NULL DEFAULT 0
+        )`);
+        db.exec(`INSERT INTO chats_new (${colList}) SELECT ${colList} FROM chats`);
+        db.exec('DROP TABLE chats');
+        db.exec('ALTER TABLE chats_new RENAME TO chats');
+      } finally {
+        db.exec('PRAGMA foreign_keys = ON');
+      }
+    }
+  }
   db.exec(`
   CREATE TABLE IF NOT EXISTS post_media (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1949,6 +2013,8 @@ function messagePreviewBody(m, userId) {
   if (m.type === 'audio') return '🎤 Voice message';
   if (m.type === 'video') return '🎥 Video';
   if (m.type === 'file') return `📎 ${m.media_name || 'File'}`;
+  if (m.type === 'poll') return `Poll: ${m.body || ''}`;
+  if (m.type === 'location') return m.body ? `Location: ${m.body}` : 'Shared location';
   return m.body || '';
 }
 function chatSummary(chat, userId) {
@@ -1961,7 +2027,7 @@ function chatSummary(chat, userId) {
            AND COALESCE(hbs.hidden_from_users, 0) = 1))
        AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
      ORDER BY id DESC LIMIT 1`).get(chat.id, adminFlag, userId, userId);
-  const member = db.prepare('SELECT last_read_message_id, pinned, archived, muted FROM chat_members WHERE chat_id=? AND user_id=?')
+  const member = db.prepare('SELECT last_read_message_id, pinned, archived, muted, wallpaper FROM chat_members WHERE chat_id=? AND user_id=?')
     .get(chat.id, userId);
   const unread = db.prepare(
     `SELECT COUNT(*) AS c FROM messages WHERE chat_id=? AND id > ?
@@ -1974,6 +2040,7 @@ function chatSummary(chat, userId) {
   ).get(chat.id, member ? member.last_read_message_id : 0, userId, adminFlag, userId).c;
   let title = chat.name;
   let other = null;
+  if (chat.type === 'saved') title = 'Saved Messages';
   if (chat.type === 'dm') {
     const otherRow = db.prepare(
       `SELECT u.* FROM chat_members cm JOIN users u ON u.id = cm.user_id
@@ -1992,11 +2059,22 @@ function chatSummary(chat, userId) {
          WHERE hbs.user_id = cm.user_id AND hbu.is_bot = 1
            AND COALESCE(hbs.hidden_from_users, 0) = 1))`
   ).get(chat.id, adminFlag, userId).c;
+  let pinnedMessage = null;
+  if (chat.pinned_message_id) {
+    const pm = db.prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?').get(chat.pinned_message_id, chat.id);
+    if (pm && !pm.deleted_everyone) {
+      const ps = pm.sender_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(pm.sender_id) : null;
+      pinnedMessage = { id: pm.id, body: messagePreviewBody(pm, userId), senderName: ps ? ps.name : 'OpenTalk' };
+    }
+  }
   return {
     id: chat.id, type: chat.type, title, other, memberCount,
     pinned: !!(member && member.pinned),
     archived: !!(member && member.archived),
     muted: !!(member && member.muted),
+    wallpaper: (member && member.wallpaper) || 'default',
+    pinnedMessage,
+    disappearingSeconds: chat.disappearing_seconds || 0,
     lastMessage: last ? { id: last.id, body: messagePreviewBody(last, userId), senderId: last.sender_id, type: last.type || 'text', createdAt: last.created_at } : null,
     unread, createdAt: chat.created_at,
   };
@@ -2102,6 +2180,25 @@ function messageView(m, userId) {
        MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS mine
      FROM message_reactions WHERE message_id = ? GROUP BY emoji ORDER BY MIN(created_at) ASC`
   ).all(userId, m.id).map((r) => ({ emoji: r.emoji, count: r.c, mine: !!r.mine }));
+  let poll = null;
+  if (!deleted && m.type === 'poll') {
+    let options = [];
+    try { options = JSON.parse(m.poll_options || '[]'); } catch { options = []; }
+    const votes = db.prepare(
+      'SELECT option_index, COUNT(*) AS c FROM poll_votes WHERE message_id = ? GROUP BY option_index'
+    ).all(m.id);
+    const mine = db.prepare('SELECT option_index FROM poll_votes WHERE message_id = ? AND user_id = ?')
+      .get(m.id, userId);
+    poll = {
+      options: options.map((label, i) => ({
+        label, votes: (votes.find((v) => v.option_index === i) || {}).c || 0,
+      })),
+      totalVotes: votes.reduce((a, v) => a + v.c, 0),
+      myVote: mine ? mine.option_index : null,
+    };
+  }
+  const starred = !deleted && !!db.prepare(
+    'SELECT 1 FROM starred_messages WHERE user_id = ? AND message_id = ?').get(userId, m.id);
   return {
     id: m.id, chatId: m.chat_id, senderId: m.sender_id, actorId: m.actor_id || m.sender_id,
     senderName: sender ? sender.name : 'Deleted user',
@@ -2131,6 +2228,11 @@ function messageView(m, userId) {
     editedAt: m.edited_at || null,
     deletedEveryone: deleted,
     forwarded: !!m.forwarded,
+    starred,
+    poll,
+    location: !deleted && m.type === 'location' && m.location_lat !== null && m.location_lat !== undefined
+      ? { lat: m.location_lat, lng: m.location_lng } : null,
+    expiresAt: m.expires_at || null,
     reactions,
     createdAt: m.created_at, status,
   };
@@ -2184,15 +2286,23 @@ function insertMessage(chatId, senderId, body, opts = {}) {
   const othersOnline = chatMembers(chatId).some(
     uid => uid !== senderId && presence.has(uid) && presence.get(uid).size > 0
   );
+  const chatRow = db.prepare('SELECT disappearing_seconds FROM chats WHERE id = ?').get(chatId);
+  const expiresAt = chatRow && chatRow.disappearing_seconds > 0 && (opts.type || 'text') !== 'system'
+    ? t + chatRow.disappearing_seconds * 1000 : null;
   const info = db.prepare(
     `INSERT INTO messages
        (chat_id, sender_id, actor_id, type, body, media_mime, media_path, media_size,
-        duration_seconds, reply_to_id, forwarded, delivered_at, created_at, media_name)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        duration_seconds, reply_to_id, forwarded, delivered_at, created_at, media_name,
+        poll_options, location_lat, location_lng, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(chatId, senderId, senderId, opts.type || 'text', body,
     opts.mediaMime || null, opts.mediaPath || null, opts.mediaSize || null,
     opts.durationSeconds || null, opts.replyToId || null,
-    opts.forwarded ? 1 : 0, othersOnline ? t : null, t, opts.mediaName || null);
+    opts.forwarded ? 1 : 0, othersOnline ? t : null, t, opts.mediaName || null,
+    opts.pollOptions ? JSON.stringify(opts.pollOptions) : null,
+    opts.locationLat !== undefined ? opts.locationLat : null,
+    opts.locationLng !== undefined ? opts.locationLng : null,
+    expiresAt);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
 }
 function validateReplyTo(chatId, replyToId) {
@@ -2313,6 +2423,15 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
       opts.mediaName = src.media_name || null;
     } else if (src.type === 'call' && !body) {
       body = callMessageBody(src, req.user.id);
+    } else if (src.type === 'poll') {
+      opts.type = 'poll';
+      try { opts.pollOptions = JSON.parse(src.poll_options || '[]'); } catch { opts.pollOptions = []; }
+      if (!body) body = src.body || '';
+    } else if (src.type === 'location') {
+      opts.type = 'location';
+      opts.locationLat = src.location_lat;
+      opts.locationLng = src.location_lng;
+      if (!body) body = src.body || '';
     }
   }
   if (!body && !opts.mediaPath) {
@@ -4098,8 +4217,14 @@ app.patch('/api/chats/:id/prefs', requireAuth, requireProfile, writeLimiter, (re
   if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
   if (body.archived !== undefined) updates.archived = body.archived ? 1 : 0;
   if (body.muted !== undefined) updates.muted = body.muted ? 1 : 0;
+  if (body.wallpaper !== undefined) {
+    if (!WALLPAPERS.includes(String(body.wallpaper))) {
+      return res.status(400).json({ ok: false, error: 'Choose a wallpaper from the list.' });
+    }
+    updates.wallpaper = String(body.wallpaper);
+  }
   if (!Object.keys(updates).length) {
-    return res.status(400).json({ ok: false, error: 'Send one of pinned, archived or muted.' });
+    return res.status(400).json({ ok: false, error: 'Send one of pinned, archived, muted or wallpaper.' });
   }
   const keys = Object.keys(updates);
   db.prepare(
@@ -4110,7 +4235,7 @@ app.patch('/api/chats/:id/prefs', requireAuth, requireProfile, writeLimiter, (re
   const summary = chatSummary(chat, req.user.id);
   res.json({
     ok: true, chat: summary,
-    prefs: { pinned: summary.pinned, archived: summary.archived, muted: summary.muted },
+    prefs: { pinned: summary.pinned, archived: summary.archived, muted: summary.muted, wallpaper: summary.wallpaper },
   });
 });
 app.get('/api/chats/:id/search', requireAuth, requireProfile, (req, res) => {
@@ -4130,6 +4255,331 @@ app.get('/api/chats/:id/search', requireAuth, requireProfile, (req, res) => {
   ).all(chatId, like, req.user.id);
   res.json({ ok: true, messages: rows.map((m) => messageView(m, req.user.id)) });
 });
+
+
+// ---------------------------------------------------------- naye chat feature (2026-12-22)
+// Poll, starred, scheduled, reminder, pinned message, wallpaper,
+// disappearing, location, Saved Messages, global search. Sab asal kaam
+// karte hain; koi bot/fake count nahi.
+const WALLPAPERS = ['default', 'blue', 'green', 'pink', 'sand', 'night', 'dots', 'waves'];
+const DISAPPEARING_CHOICES = [0, 86400, 604800, 7776000];
+
+app.post('/api/chats/saved', requireAuth, requireProfile, (req, res) => {
+  let chat = db.prepare(
+    `SELECT c.* FROM chats c JOIN chat_members cm ON cm.chat_id = c.id
+     WHERE c.type = 'saved' AND cm.user_id = ? LIMIT 1`).get(req.user.id);
+  if (!chat) {
+    const t = now();
+    const info = db.prepare("INSERT INTO chats (type, name, created_by, created_at) VALUES ('saved', 'Saved Messages', ?, ?)")
+      .run(req.user.id, t);
+    db.prepare('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)')
+      .run(info.lastInsertRowid, req.user.id, t);
+    chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(info.lastInsertRowid);
+  }
+  res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
+});
+
+app.post('/api/chats/:id/poll', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const question = String((req.body && req.body.question) || '').trim();
+  const rawOptions = Array.isArray(req.body && req.body.options) ? req.body.options : [];
+  const options = rawOptions.map((o) => String(o || '').trim()).filter(Boolean);
+  if (!question || question.length > 200) {
+    return res.status(400).json({ ok: false, error: 'Write a poll question (up to 200 characters).' });
+  }
+  if (options.length < 2 || options.length > 6 || options.some((o) => o.length > 80)) {
+    return res.status(400).json({ ok: false, error: 'Add 2 to 6 options, each up to 80 characters.' });
+  }
+  if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) {
+    return res.status(400).json({ ok: false, error: 'Poll options must be different from each other.' });
+  }
+  if (wordFilterHit(question) || options.some((o) => wordFilterHit(o))) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
+  }
+  const m = insertMessage(chatId, req.user.id, question, { type: 'poll', pollOptions: options });
+  broadcastMessage(m);
+  res.json({ ok: true, message: messageView(m, req.user.id) });
+});
+
+app.post('/api/messages/:id/poll-vote', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
+  if (!m || m.type !== 'poll' || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Poll not found.' });
+  }
+  let options = [];
+  try { options = JSON.parse(m.poll_options || '[]'); } catch { options = []; }
+  const idx = Number(req.body && req.body.optionIndex);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= options.length) {
+    return res.status(400).json({ ok: false, error: 'Choose one of the poll options.' });
+  }
+  const existing = db.prepare('SELECT option_index FROM poll_votes WHERE message_id = ? AND user_id = ?')
+    .get(m.id, req.user.id);
+  if (existing && existing.option_index === idx) {
+    db.prepare('DELETE FROM poll_votes WHERE message_id = ? AND user_id = ?').run(m.id, req.user.id);
+  } else {
+    db.prepare(
+      `INSERT INTO poll_votes (message_id, user_id, option_index, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(message_id, user_id) DO UPDATE SET option_index = excluded.option_index, created_at = excluded.created_at`
+    ).run(m.id, req.user.id, idx, now());
+  }
+  emitMessageUpdate(m, 'message:update');
+  res.json({ ok: true, message: messageView(m, req.user.id) });
+});
+
+app.post('/api/chats/:id/location', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const lat = Number(req.body && req.body.lat);
+  const lng = Number(req.body && req.body.lng);
+  const label = String((req.body && req.body.label) || '').trim().slice(0, 120);
+  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+    return res.status(400).json({ ok: false, error: 'This location is not valid. Turn on phone location and try again.' });
+  }
+  const m = insertMessage(chatId, req.user.id, label, { type: 'location', locationLat: lat, locationLng: lng });
+  broadcastMessage(m);
+  res.json({ ok: true, message: messageView(m, req.user.id) });
+});
+
+app.post('/api/messages/:id/star', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
+  if (!m || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Message not found.' });
+  }
+  const existing = db.prepare('SELECT 1 FROM starred_messages WHERE user_id = ? AND message_id = ?')
+    .get(req.user.id, m.id);
+  if (existing) {
+    db.prepare('DELETE FROM starred_messages WHERE user_id = ? AND message_id = ?').run(req.user.id, m.id);
+  } else {
+    db.prepare('INSERT OR IGNORE INTO starred_messages (user_id, message_id, created_at) VALUES (?, ?, ?)')
+      .run(req.user.id, m.id, now());
+  }
+  res.json({ ok: true, starred: !existing, message: messageView(m, req.user.id) });
+});
+
+app.get('/api/me/starred', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT m.*, c.type AS chat_type, c.name AS chat_name FROM starred_messages s
+     JOIN messages m ON m.id = s.message_id JOIN chats c ON c.id = m.chat_id
+     WHERE s.user_id = ? AND m.deleted_everyone = 0
+       AND EXISTS (SELECT 1 FROM chat_members cm WHERE cm.chat_id = m.chat_id AND cm.user_id = ?)
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d WHERE d.message_id = m.id AND d.user_id = ?)
+     ORDER BY s.created_at DESC LIMIT 100`
+  ).all(req.user.id, req.user.id, req.user.id);
+  res.json({
+    ok: true,
+    messages: rows.map((m) => ({
+      ...messageView(m, req.user.id),
+      chatTitle: m.chat_type === 'saved' ? 'Saved Messages' : (m.chat_name || null),
+    })),
+  });
+});
+
+app.post('/api/chats/:id/pin-message', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  if (!Number.isInteger(chatId) || !isMember(chatId, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Chat not found.' });
+  }
+  const raw = req.body ? req.body.messageId : null;
+  let messageId = null;
+  if (raw !== null && raw !== undefined && raw !== '') {
+    const m = db.prepare('SELECT id FROM messages WHERE id = ? AND chat_id = ? AND deleted_everyone = 0')
+      .get(Number(raw), chatId);
+    if (!m) return res.status(404).json({ ok: false, error: 'Message not found in this chat.' });
+    messageId = m.id;
+  }
+  db.prepare('UPDATE chats SET pinned_message_id = ? WHERE id = ?').run(messageId, chatId);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  for (const uid of chatMembers(chatId)) {
+    emitToUser(uid, 'chat:pin', { chatId, pinnedMessage: chatSummary(chat, uid).pinnedMessage });
+  }
+  res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
+});
+
+app.post('/api/chats/:id/disappearing', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const seconds = Number(req.body && req.body.seconds);
+  if (!DISAPPEARING_CHOICES.includes(seconds)) {
+    return res.status(400).json({ ok: false, error: 'Choose Off, 24 hours, 7 days or 90 days.' });
+  }
+  db.prepare('UPDATE chats SET disappearing_seconds = ? WHERE id = ?').run(seconds, chatId);
+  const label = seconds === 0 ? 'off' : seconds === 86400 ? '24 hours' : seconds === 604800 ? '7 days' : '90 days';
+  const m = insertMessage(chatId, req.user.id,
+    seconds === 0
+      ? 'Disappearing messages are off. New messages will stay.'
+      : `Disappearing messages are on: new messages will delete themselves after ${label}.`,
+    { type: 'system' });
+  broadcastMessage(m);
+  const chat = db.prepare('SELECT * FROM chats WHERE id = ?').get(chatId);
+  res.json({ ok: true, chat: chatSummary(chat, req.user.id) });
+});
+
+app.post('/api/chats/:id/schedule', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const body = validateBody(req.body && req.body.body);
+  const sendAt = Number(req.body && req.body.sendAt);
+  if (!body) return res.status(400).json({ ok: false, error: 'Write the message first.' });
+  if (!Number.isFinite(sendAt) || sendAt < now() + 30000) {
+    return res.status(400).json({ ok: false, error: 'Choose a time at least 1 minute from now.' });
+  }
+  if (sendAt > now() + 365 * 24 * 3600 * 1000) {
+    return res.status(400).json({ ok: false, error: 'Choose a time within the next 1 year.' });
+  }
+  if (wordFilterHit(body)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
+  }
+  const pending = db.prepare(
+    "SELECT COUNT(*) AS c FROM scheduled_messages WHERE user_id = ? AND status = 'pending'").get(req.user.id).c;
+  if (pending >= 50) {
+    return res.status(400).json({ ok: false, error: 'You already have 50 scheduled messages. Cancel one first.' });
+  }
+  const info = db.prepare(
+    'INSERT INTO scheduled_messages (user_id, chat_id, body, send_at, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(req.user.id, chatId, body, Math.round(sendAt), now());
+  res.json({
+    ok: true,
+    scheduled: { id: Number(info.lastInsertRowid), chatId, body, sendAt: Math.round(sendAt) },
+  });
+});
+
+app.get('/api/me/scheduled', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT s.*, c.type AS chat_type, c.name AS chat_name FROM scheduled_messages s
+     JOIN chats c ON c.id = s.chat_id
+     WHERE s.user_id = ? AND s.status = 'pending' ORDER BY s.send_at ASC LIMIT 100`
+  ).all(req.user.id);
+  res.json({
+    ok: true,
+    scheduled: rows.map((r) => ({
+      id: r.id, chatId: r.chat_id, body: r.body, sendAt: r.send_at,
+      chatTitle: r.chat_type === 'saved' ? 'Saved Messages' : (r.chat_name || null),
+    })),
+  });
+});
+
+app.delete('/api/scheduled/:id', requireAuth, requireProfile, (req, res) => {
+  const info = db.prepare(
+    "UPDATE scheduled_messages SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'")
+    .run(Number(req.params.id), req.user.id);
+  if (!info.changes) return res.status(404).json({ ok: false, error: 'Scheduled message not found.' });
+  res.json({ ok: true });
+});
+
+app.post('/api/messages/:id/remind', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
+  if (!m || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Message not found.' });
+  }
+  const remindAt = Number(req.body && req.body.remindAt);
+  if (!Number.isFinite(remindAt) || remindAt < now() + 30000) {
+    return res.status(400).json({ ok: false, error: 'Choose a reminder time at least 1 minute from now.' });
+  }
+  if (remindAt > now() + 365 * 24 * 3600 * 1000) {
+    return res.status(400).json({ ok: false, error: 'Choose a reminder time within the next 1 year.' });
+  }
+  const note = String((req.body && req.body.note) || '').trim().slice(0, 200)
+    || messagePreviewBody(m, req.user.id).slice(0, 200);
+  const info = db.prepare(
+    'INSERT INTO message_reminders (user_id, message_id, chat_id, note, remind_at, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(req.user.id, m.id, m.chat_id, note, Math.round(remindAt), now());
+  res.json({ ok: true, reminder: { id: Number(info.lastInsertRowid), remindAt: Math.round(remindAt), note } });
+});
+
+app.get('/api/me/reminders', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT * FROM message_reminders WHERE user_id = ? AND status = 'pending'
+     ORDER BY remind_at ASC LIMIT 100`).all(req.user.id);
+  res.json({
+    ok: true,
+    reminders: rows.map((r) => ({
+      id: r.id, messageId: r.message_id, chatId: r.chat_id, note: r.note, remindAt: r.remind_at,
+    })),
+  });
+});
+
+app.delete('/api/reminders/:id', requireAuth, requireProfile, (req, res) => {
+  const info = db.prepare(
+    "UPDATE message_reminders SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'")
+    .run(Number(req.params.id), req.user.id);
+  if (!info.changes) return res.status(404).json({ ok: false, error: 'Reminder not found.' });
+  res.json({ ok: true });
+});
+
+app.get('/api/search/messages', requireAuth, requireProfile, (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json({ ok: true, messages: [] });
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = db.prepare(
+    `SELECT m.*, c.type AS chat_type, c.name AS chat_name FROM messages m
+     JOIN chats c ON c.id = m.chat_id
+     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
+     WHERE m.deleted_everyone = 0 AND lower(m.body) LIKE lower(?) ESCAPE '\\'
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d
+                       WHERE d.message_id = m.id AND d.user_id = ?)
+     ORDER BY m.id DESC LIMIT 50`
+  ).all(req.user.id, like, req.user.id);
+  res.json({
+    ok: true,
+    messages: rows.map((m) => ({
+      ...messageView(m, req.user.id),
+      chatTitle: m.chat_type === 'saved' ? 'Saved Messages' : (m.chat_name || null),
+    })),
+  });
+});
+
+// Samay par scheduled message bhejo, reminder do, gayab hone wale
+// message saaf karo. Server band ho to agle boot par due wala chalega.
+function processDueChatJobs() {
+  try {
+    const t = now();
+    const due = db.prepare(
+      "SELECT * FROM scheduled_messages WHERE status = 'pending' AND send_at <= ? ORDER BY send_at ASC LIMIT 50"
+    ).all(t);
+    for (const job of due) {
+      db.prepare("UPDATE scheduled_messages SET status = 'sent' WHERE id = ? AND status = 'pending'").run(job.id);
+      const check = canSend(job.chat_id, job.user_id);
+      if (!check.ok) continue;
+      const m = insertMessage(job.chat_id, job.user_id, job.body, {});
+      broadcastMessage(m);
+    }
+    const reminders = db.prepare(
+      "SELECT * FROM message_reminders WHERE status = 'pending' AND remind_at <= ? ORDER BY remind_at ASC LIMIT 50"
+    ).all(t);
+    for (const r of reminders) {
+      db.prepare("UPDATE message_reminders SET status = 'done' WHERE id = ? AND status = 'pending'").run(r.id);
+      try {
+        const info = db.prepare(
+          `INSERT INTO notifications (user_id, actor_id, type, body, created_at)
+           VALUES (?, NULL, 'reminder', ?, ?)`).run(r.user_id, `Reminder: ${r.note}`.slice(0, 300), t);
+        const row = getNotificationRow(Number(info.lastInsertRowid));
+        if (row) emitToUser(r.user_id, 'notification:new', { notification: notificationView(row) });
+      } catch (e) { console.error('reminder notify fail', e); }
+      emitToUser(r.user_id, 'reminder:due', {
+        reminderId: r.id, messageId: r.message_id, chatId: r.chat_id, note: r.note,
+      });
+    }
+    const expired = db.prepare(
+      'SELECT id, chat_id, media_path FROM messages WHERE expires_at IS NOT NULL AND expires_at <= ? LIMIT 200'
+    ).all(t);
+    for (const m of expired) {
+      if (m.media_path) {
+        try { fs.unlinkSync(path.join(CHAT_MEDIA_DIR, path.basename(m.media_path))); } catch { /* gayab hai */ }
+      }
+      db.prepare('DELETE FROM messages WHERE id = ?').run(m.id);
+      for (const uid of chatMembers(m.chat_id)) {
+        emitToUser(uid, 'message:update', { chatId: m.chat_id, messageId: m.id, deletedForMe: true });
+      }
+    }
+  } catch (e) { console.error('chat jobs fail', e); }
+}
+setInterval(processDueChatJobs, 15000).unref?.();
+setTimeout(processDueChatJobs, 3000).unref?.();
 
 // ---------------------------------------------------------- broadcast channels
 // Communities ke liye bhi yahi API hai. Sirf admin ya blue-tick (verified)
@@ -11081,4 +11531,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, server, db, testMail, seedInstagramReels, applyReelAutoPauseMigration, purgeAllBots };
+module.exports = { app, server, db, testMail, seedInstagramReels, applyReelAutoPauseMigration, purgeAllBots, processDueChatJobs };
