@@ -14,7 +14,7 @@ test('simple UI: search sirf Chats aur Discover me, faltu dohra search nahi', ()
     'global search Chats pane ke andar hai');
   assert.ok(!html.includes('explore-search'), 'feed ka dohra search hata');
   assert.ok(html.includes('id="discover-q"'), 'discover search bacha hai');
-  assert.ok(html.includes('id="shorts-search-input"'), 'video search bacha hai');
+  assert.ok(!html.includes('id="shorts-search-input"'), 'video search gaya');
 });
 
 test('simple UI: dohre button hate, feature menu/section me bache', () => {
@@ -49,6 +49,6 @@ test('simple UI: My messages button asal me jude hain', () => {
 });
 
 test('simple UI: cache-bust badha', () => {
-  assert.match(html, /app\.js\?v=20261222z23/);
-  assert.match(html, /style\.css\?v=20261222z23/);
+  assert.match(html, /app\.js\?v=20261222z24/);
+  assert.match(html, /style\.css\?v=20261222z24/);
 });

@@ -6,14 +6,14 @@ const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), '
 const appJs = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 
-test('tabs: Talks/Chat/Moments/Voice-Live/Me, reels menu se milta hai', () => {
+test('tabs: Talks/Chat/Moments/Voice-Live/Me, video feature nahi hai', () => {
   for (const label of ['>Talks</button>', '>Chat</button>', '>Moments</button>', '>Voice/Live</button>', '>Me</button>']) {
     assert.ok(html.includes(label), label);
   }
   assert.ok(!html.includes('data-tab="reels"'), 'reels tab hata');
-  assert.ok(html.includes('id="menu-reels"') && appJs.includes("$('menu-reels')"), 'menu se videos khulta hai');
-  assert.ok(html.includes('id="btn-moments-videos"') && appJs.includes("$('btn-moments-videos')"), 'moments se videos');
-  assert.ok(html.includes('id="pane-voice"') && html.includes('id="pane-reels"'), 'voice aur reels pane dono hain');
+  assert.ok(!html.includes('id="menu-reels"') && !html.includes('id="btn-moments-videos"'), 'video menu/button gaya');
+  assert.ok(html.includes('id="pane-voice"') && html.includes('id="pane-updates"'), 'voice aur Moments pane hain');
+  assert.ok(!html.includes('id="pane-reels"'), 'reels pane gaya');
   assert.ok(appJs.includes("name === 'voice') loadRooms()"), 'voice tab rooms load karta hai');
   assert.ok(html.includes('id="talks-badge"') && appJs.includes('unreadTotal'), 'unread badge asal count se');
 });
@@ -71,5 +71,5 @@ test('Me screen: stats, tools grid, settings list sab asal', () => {
   assert.ok(html.includes('id="you-stats-cards"') && html.includes('id="learning-points-card"'), 'streak/points card');
   assert.ok(appJs.includes('/api/me/learning'), 'points asal data se');
   assert.ok(!html.includes('VIP'), 'koi nakli VIP nahi');
-  assert.match(html, /app\.js\?v=20261222z23/);
+  assert.match(html, /app\.js\?v=20261222z24/);
 });

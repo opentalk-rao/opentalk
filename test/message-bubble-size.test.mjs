@@ -21,5 +21,5 @@ test('gift bubble me usi gift ka AI neon icon (Palace -> palace.webp)', () => {
   assert.ok(fs.existsSync(new URL('../public/gifts/palace.webp', import.meta.url)), 'palace icon maujood');
   assert.match(css, /\.gift-icon\.has-gift-img \.icon\{display:none\}/, 'purana nishan image ke peeche nahi');
   assert.match(css, /\.gift-message-card \.gift-icon-large\{width:54px;height:54px;/, 'gift icon saaf size');
-  assert.match(html, /app\.js\?v=20261222z23/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222z24/, 'cache-bust badha');
 });

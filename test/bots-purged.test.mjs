@@ -41,7 +41,7 @@ async function login(email, name, username) {
 }
 const count = (sql, ...args) => db.prepare(sql).get(...args).c;
 
-test('purge: saare bot + unka content delete, asli user/admin/reel salamat, dobara bhi 0', async () => {
+test('purge: saare bot + unka content delete, asli user/admin salamat, dobara bhi 0', async () => {
   const t = Date.now();
   // Asli admin + asli user + unka data.
   await login('admin@example.com', 'Owner', 'owner_admin');
@@ -105,8 +105,17 @@ test('purge: saare bot + unka content delete, asli user/admin/reel salamat, doba
     (target_type, target_id, status, run_at, created_at)
     VALUES ('post', ?, 'queued', ?, ?)`).run(realPost, t, t);
 
-  // Instagram: 100 link bot jaise record, bot queue, bot-lagayi feed reel,
-  // seed queue aur seed feed reel.
+  // Purani DB jaisi haalat: Instagram feature gaya, par purani table/data
+  // dormant pad sakta hai — purge bot record saaf kare, crash na ho.
+  db.exec(`CREATE TABLE IF NOT EXISTS instagram_link_bots (
+    id INTEGER PRIMARY KEY, name TEXT, category TEXT, query TEXT,
+    enabled INTEGER DEFAULT 1, created_at INTEGER)`);
+  for (const [table, col] of [['instagram_link_queue', 'bot_id'], ['instagram_link_queue', 'seen_count'],
+    ['instagram_embeds', 'added_by'], ['instagram_embeds', 'source'],
+    ['instagram_embeds', 'category'], ['instagram_embeds', 'bot_id']]) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${col === 'bot_id' || col === 'seen_count' ? 'INTEGER DEFAULT 0' : "TEXT DEFAULT ''"}`);
+  }
   for (let i = 1; i <= 100; i++) {
     db.prepare(`INSERT INTO instagram_link_bots (id, name, category, query, enabled, created_at)
       VALUES (?, ?, 'comedy', 'q', 1, ?)`).run(i, `Link Bot ${i}`, t);
@@ -132,7 +141,7 @@ test('purge: saare bot + unka content delete, asli user/admin/reel salamat, doba
   assert.equal(result.botsDeleted, 3, 'teen bot account delete');
   assert.equal(result.instagramBotsDeleted, 100, '100 link bot delete');
   assert.equal(result.queueDeleted, 1, 'bot queue delete');
-  assert.equal(result.reelsKept, 2, 'feed reel salamat');
+  assert.equal(result.reelsKept, 0, 'video feature gaya');
 
   // Bot kahin nahi bacha.
   assert.equal(count('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1'), 0);
@@ -163,21 +172,19 @@ test('purge: saare bot + unka content delete, asli user/admin/reel salamat, doba
     "SELECT COUNT(*) AS c FROM channel_posts WHERE body='asli channel post'"), 1);
   assert.equal(count(
     "SELECT COUNT(*) AS c FROM channel_posts WHERE body LIKE 'bot ki post%'"), 0);
-  const guest = await (await fetch(`${base}/api/instagram-embeds`)).json();
-  assert.deepEqual(guest.embeds.map((x) => x.shortcode).sort(),
-    ['BotFeedKeep001', 'SeedFeedKeep01'], 'feed reel dono salamat');
+  const guest = await fetch(`${base}/api/instagram-embeds`);
+  assert.equal(guest.status, 404, 'instagram feed band');
   assert.equal(count(
     "SELECT COUNT(*) AS c FROM instagram_link_queue WHERE shortcode='SeedQueueKeep1'"), 1,
     'seed queue admin ke paas rahi');
-  assert.equal(count('SELECT COUNT(*) AS c FROM instagram_embeds WHERE bot_id > 0'), 0,
-    'reel par bot hisaab nahi');
+  assert.equal(count('SELECT COUNT(*) AS c FROM instagram_embeds'), 2,
+    'purana data dormant, dikhta nahi');
 
   // Admin me ginati 0, banana/resume band.
   const bots = await call('/api/admin/bots');
   assert.equal(bots.data.bots.length, 0, 'admin bot ginati 0');
   const ig = await call('/api/admin/instagram-embeds');
-  assert.equal(ig.data.bot.totalBots, 0, 'admin link bot ginati 0');
-  assert.equal(ig.data.bot.deleted, true);
+  assert.equal(ig.status, 404, 'admin instagram section gaya');
   const create = await call('/api/admin/bots', {
     method: 'POST', body: { name: 'Naya Bot', username: 'nayabot', category: 'comedy' },
   });
@@ -193,8 +200,7 @@ test('purge: saare bot + unka content delete, asli user/admin/reel salamat, doba
   const resume = await call('/api/admin/instagram-link-bot', {
     method: 'POST', body: { enabled: true, allBotsEnabled: true, discoverNow: true },
   });
-  assert.equal(resume.data.bot.totalBots, 0, 'resume/discovery se bot wapas nahi');
-  assert.equal(resume.data.discovery.deleted, true);
+  assert.equal(resume.status, 404, 'resume/discovery ka rasta gaya');
 
   // Dobara purge (restart jaisa): phir bhi 0, asli data phir salamat.
   const again = purgeAllBots();
@@ -202,5 +208,5 @@ test('purge: saare bot + unka content delete, asli user/admin/reel salamat, doba
   assert.equal(again.instagramBotsDeleted, 0);
   assert.equal(count('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1'), 0);
   assert.ok(db.prepare('SELECT id FROM users WHERE id = ?').get(adminId));
-  assert.equal(count('SELECT COUNT(*) AS c FROM instagram_embeds'), 2, 'reel phir salamat');
+  assert.equal(count('SELECT COUNT(*) AS c FROM instagram_embeds'), 2, 'purana data dormant raha');
 });

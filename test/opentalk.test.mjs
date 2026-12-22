@@ -1468,114 +1468,17 @@ const MP4_DATA = `data:video/mp4;base64,${Buffer.concat([
   Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(200, 5),
 ]).toString('base64')}`;
 
-function seedLegacyReel(username, caption, durationSeconds = 15) {
-  const author = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
-  assert.ok(author, `legacy reel author ${username}`);
-  const bytes = Buffer.from(MP4_DATA.split(',')[1], 'base64');
-  const dir = path.join(path.dirname(tmpDb), 'reels-media');
-  fs.mkdirSync(dir, { recursive: true });
-  const fileName = `legacy-${username}-${Date.now()}-${Math.random().toString(16).slice(2)}.mp4`;
-  fs.writeFileSync(path.join(dir, fileName), bytes);
-  const info = db.prepare(
-    `INSERT INTO reels (user_id, caption, media_mime, media_path, media_size, duration_seconds, created_at)
-     VALUES (?, ?, 'video/mp4', ?, ?, ?, ?)`
-  ).run(author.id, caption, fileName, bytes.length, durationSeconds, Date.now());
-  const id = Number(info.lastInsertRowid);
-  for (const match of String(caption).matchAll(/@([a-z0-9_]{3,20})/gi)) {
-    const target = db.prepare('SELECT id FROM users WHERE username = ?').get(match[1].toLowerCase());
-    if (target && target.id !== author.id) {
-      db.prepare(
-        `INSERT INTO notifications (user_id, actor_id, type, body, reel_id, created_at)
-         VALUES (?, ?, 'mention', 'ne tumhe reel caption me mention kiya', ?, ?)`
-      ).run(target.id, author.id, id, Date.now());
-    }
-  }
-  return { status: 200, data: { reel: { id, durationSeconds, featured: false,
-    mediaUrl: `/api/reels/${id}/media` } } };
-}
-
-test('purani reels flow aur naya upload band: post, feed, like/save/comment/share/report, range, profile, block privacy', async () => {
+test('reels feature gaya: saare reel raste band, Moments post chalta hai', async () => {
   const a = await loginUser('reela@example.com', 'Reel A', 'reel_a');
-  const b = await loginUser('reelb@example.com', 'Reel B', 'reel_b');
-  const stranger = await loginUser('reels@example.com', 'Reel S', 'reel_s');
-
-  const created = seedLegacyReel('reel_a', 'Meri reel @reel_b #ReelTag', 45);
-  assert.equal(created.status, 200, JSON.stringify(created.data));
-  const reelId = created.data.reel.id;
-  assert.equal(created.data.reel.durationSeconds, 45);
-  assert.equal(created.data.reel.featured, false);
-  assert.match(created.data.reel.mediaUrl, /\/api\/reels\/\d+\/media/);
-
-  const uploadBand = await a.call('/api/reels', {
-    method: 'POST', body: { media: MP4_DATA, caption: 'nayi reel', durationSeconds: 20 },
-  });
-  assert.equal(uploadBand.status, 410);
-  assert.equal(uploadBand.data.code, 'reel_upload_disabled');
-  assert.match(uploadBand.data.error, /upload is turned off/);
-
-  // Mention notification + feed + explore hashtag reels
-  const notifsB = await b.call('/api/notifications');
-  assert.ok(notifsB.data.notifications.some((n) => n.type === 'mention' && n.reelId === reelId));
-  const feed = await b.call('/api/reels?limit=20&offset=0');
-  assert.ok(feed.data.reels.some((r) => r.id === reelId));
-  const explore = await stranger.call(`/api/explore?q=${encodeURIComponent('#reeltag')}`);
-  assert.ok(explore.data.reels.some((r) => r.id === reelId), 'explore hashtag me reel');
-
-  // Media range (seek)
-  const rangeResp = await fetch(`${base}/api/reels/${reelId}/media`, {
-    headers: { Cookie: b.cookie(), Range: 'bytes=0-9' },
-  });
-  assert.equal(rangeResp.status, 206);
-  assert.equal((await rangeResp.arrayBuffer()).byteLength, 10);
-  const anonMedia = await fetch(`${base}/api/reels/${reelId}/media`);
-  assert.equal(anonMedia.status, 401);
-
-  // Like/save/comment/share/report
-  const like = await b.call(`/api/reels/${reelId}/like`, { method: 'POST' });
-  assert.deepEqual([like.data.liked, like.data.likeCount], [true, 1]);
-  const save = await b.call(`/api/reels/${reelId}/save`, { method: 'POST' });
-  assert.equal(save.data.saved, true);
-  const savedReels = await b.call('/api/me/saved-reels');
-  assert.ok(savedReels.data.reels.some((r) => r.id === reelId));
-  const comment = await b.call(`/api/reels/${reelId}/comments`, {
-    method: 'POST', body: { body: 'Badhiya reel @reel_s' },
-  });
-  assert.equal(comment.status, 200, JSON.stringify(comment.data));
-  const comments = await stranger.call(`/api/reels/${reelId}/comments`);
-  assert.equal(comments.data.comments.length, 1);
-  const notifsS = await stranger.call('/api/notifications');
-  assert.ok(notifsS.data.notifications.some((n) => n.type === 'mention' && n.reelId === reelId));
-  const share = await b.call(`/api/reels/${reelId}/share`, {
-    method: 'POST', body: { username: 'reel_s' },
-  });
-  assert.equal(share.status, 200, JSON.stringify(share.data));
-  const shareHist = await stranger.call(`/api/chats/${share.data.chatId}/messages`);
-  assert.ok(shareHist.data.messages.some((m) => m.body.includes(`?r=${reelId}`)));
-  assert.equal((await stranger.call(`/api/reels/${reelId}/report`, {
-    method: 'POST', body: { reason: 'Spam reel' },
-  })).status, 200);
-
-  // Profile reels
-  const profile = await b.call('/api/users/reel_a/profile');
-  assert.equal(profile.data.reelsCount, 1);
-  assert.ok(profile.data.reels.some((r) => r.id === reelId));
-  assert.equal(profile.data.profile.reelsCount, 1);
-
-  // Block privacy: feed/media/detail band
-  await b.call('/api/users/reel_a/block', { method: 'POST' });
-  const feedBlocked = await b.call('/api/reels');
-  assert.equal(feedBlocked.data.reels.some((r) => r.id === reelId), false);
-  assert.equal((await b.call(`/api/reels/${reelId}`)).status, 404);
-  const blockedMedia = await fetch(`${base}/api/reels/${reelId}/media`, {
-    headers: { Cookie: b.cookie() },
-  });
-  assert.equal(blockedMedia.status, 404);
-  await b.call('/api/users/reel_a/block', { method: 'DELETE' });
-
-  // Delete sirf owner
-  assert.equal((await stranger.call(`/api/reels/${reelId}`, { method: 'DELETE' })).status, 404);
-  assert.equal((await a.call(`/api/reels/${reelId}`, { method: 'DELETE' })).status, 200);
-  assert.equal((await b.call(`/api/reels/${reelId}`)).status, 404);
+  for (const pathName of ['/api/reels', '/api/me/saved-reels', '/api/reels/1', '/api/reels/1/comments']) {
+    assert.equal((await a.call(pathName)).status, 404, pathName);
+  }
+  assert.equal((await a.call('/api/reels', { method: 'POST', body: { caption: 'nayi reel' } })).status, 404);
+  const post = await a.call('/api/posts', { method: 'POST', body: { caption: 'Asal Moments post' } });
+  assert.equal(post.status, 200, JSON.stringify(post.data));
+  const profile = await a.call('/api/users/reel_a/profile');
+  assert.equal(profile.data.reels, undefined);
+  assert.ok(profile.data.posts.some((x) => x.id === post.data.post.id));
 });
 
 test('admin controls: analytics, content, featured, settings, maintenance, registration, word filter', async () => {
@@ -1605,7 +1508,7 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
   assert.equal(analytics30.data.series.length, 30);
   assert.equal((await admin.call('/api/admin/analytics?days=14')).status, 400);
 
-  // Featured post explore/feed me upar, featured reel reels/explore me upar
+  // Featured post explore/feed me upar
   const oldPost = await user.call('/api/posts', { method: 'POST', body: { caption: 'purani featured post' } });
   const newPost = await other.call('/api/posts', { method: 'POST', body: { caption: 'nayi aam post' } });
   assert.equal(oldPost.status, 200);
@@ -1620,28 +1523,12 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
   const feed = await other.call('/api/feed');
   assert.equal(feed.data.posts[0].id, oldPost.data.post.id, 'featured post feed me pehle');
 
-  const oldReel = seedLegacyReel('ctrl_user', 'purani featured reel', 20);
-  const newReel = seedLegacyReel('ctrl_other', 'nayi aam reel', 20);
-  await admin.call('/api/admin/featured', {
-    method: 'POST', body: { type: 'reel', id: oldReel.data.reel.id, featured: true },
-  });
-  const reelsFeed = await other.call('/api/reels');
-  assert.equal(reelsFeed.data.reels[0].id, oldReel.data.reel.id, 'featured reel pehle');
-  const explore2 = await other.call('/api/explore');
-  assert.equal(explore2.data.reels[0].id, oldReel.data.reel.id, 'featured reel explore me pehle');
-  await admin.call('/api/admin/featured', {
-    method: 'POST', body: { type: 'post', id: oldPost.data.post.id, featured: false },
-  });
-  await admin.call('/api/admin/featured', {
-    method: 'POST', body: { type: 'reel', id: oldReel.data.reel.id, featured: false },
-  });
-
-  // Admin content list + delete (status/comment/reel)
+  // Admin content list + delete (status/comment)
   const status = await user.call('/api/status', { method: 'POST', body: { body: 'admin delete wala status' } });
   const postComment = await other.call(`/api/posts/${newPost.data.post.id}/comments`, {
     method: 'POST', body: { body: 'admin delete wala comment' },
   });
-  for (const type of ['posts', 'reels', 'statuses', 'comments']) {
+  for (const type of ['posts', 'statuses', 'comments']) {
     const content = await admin.call(`/api/admin/content?type=${type}`);
     assert.equal(content.status, 200, type);
     assert.ok(Array.isArray(content.data.items), type);
@@ -1654,12 +1541,8 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
   assert.equal((await admin.call(
     `/api/admin/content/comments/${postComment.data.comment.id}?kind=post`, { method: 'DELETE' },
   )).status, 200);
-  assert.equal((await admin.call(`/api/admin/reels/${newReel.data.reel.id}`, {
-    method: 'DELETE',
-  })).status, 200);
-  assert.equal((await other.call(`/api/reels/${newReel.data.reel.id}`)).status, 404);
 
-  // Word filter: post/comment/status/message/reel caption sab roke
+  // Word filter: post/comment/status/message sab roke
   const setFilter = await admin.call('/api/admin/settings', {
     method: 'PATCH', body: { wordFilter: ['bandshabd'] },
   });
@@ -1682,7 +1565,7 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
   })).status, 400);
   assert.equal((await user.call('/api/reels', {
     method: 'POST', body: { media: MP4_DATA, caption: 'bandshabd reel', durationSeconds: 10 },
-  })).status, 410, 'reel upload band, word filter se pehle bhi');
+  })).status, 404, 'reel feature gaya');
   // Shabd ke beech me chipka hua nahi roke (whole word)
   assert.equal((await user.call('/api/posts', {
     method: 'POST', body: { caption: 'bandshabdxyz theek hai' },
@@ -1747,8 +1630,8 @@ test('admin controls: analytics, content, featured, settings, maintenance, regis
     [false, true, []]);
   const audit = await admin.call('/api/admin/audit');
   const actions = audit.data.audit.map((a) => a.action);
-  for (const expected of ['settings.update', 'post.feature', 'reel.feature',
-    'content.status.delete', 'content.comment.delete', 'reel.delete']) {
+  for (const expected of ['settings.update', 'post.feature',
+    'content.status.delete', 'content.comment.delete']) {
     assert.ok(actions.includes(expected), `audit me ${expected}`);
   }
 });
@@ -1798,7 +1681,7 @@ test('badge system: owner auto, admin assign, public data har view me, verified 
     [userMe2.data.user.badge, userMe2.data.user.title, userMe2.data.user.verified],
     ['golden', 'Star Creator', true]);
 
-  // Public data: search/profile/post/status/reel/comment/message sender
+  // Public data: search/profile/post/status/comment/message sender
   const search = await viewer.call('/api/users/search?q=badge_user');
   assert.equal(search.data.users[0].badge, 'golden');
   assert.equal(search.data.users[0].title, 'Star Creator');
@@ -1816,13 +1699,6 @@ test('badge system: owner auto, admin assign, public data har view me, verified 
   const status = await user.call('/api/status', { method: 'POST', body: { body: 'badge status' } });
   assert.equal(status.data.status.badge, 'golden');
   assert.equal(status.data.status.title, 'Star Creator');
-  const seededBadgeReel = seedLegacyReel('badge_user', 'badge reel', 15);
-  const reel = await user.call(`/api/reels/${seededBadgeReel.data.reel.id}`);
-  assert.equal(reel.data.reel.author.badge, 'golden');
-  const reelComment = await user.call(`/api/reels/${reel.data.reel.id}/comments`, {
-    method: 'POST', body: { body: 'badge reel comment' },
-  });
-  assert.equal(reelComment.data.comment.author.badge, 'golden');
   const dm = await user.call('/api/chats/dm', { method: 'POST', body: { username: 'badge_view' } });
   const msg = await user.call(`/api/chats/${dm.data.chat.id}/messages`, {
     method: 'POST', body: { body: 'badge message' },
@@ -1966,13 +1842,6 @@ test('special effects: templates, owner assign/grant, user chunna, na-diya rok, 
   assert.deepEqual(comment.data.comment.author.effects, expectedFx);
   const status = await user.call('/api/status', { method: 'POST', body: { body: 'fx status' } });
   assert.deepEqual(status.data.status.effects, expectedFx);
-  const seededFxReel = seedLegacyReel('fx_user', 'fx reel', 15);
-  const reel = await user.call(`/api/reels/${seededFxReel.data.reel.id}`);
-  assert.deepEqual(reel.data.reel.author.effects, expectedFx);
-  const reelComment = await user.call(`/api/reels/${reel.data.reel.id}/comments`, {
-    method: 'POST', body: { body: 'fx reel comment' },
-  });
-  assert.deepEqual(reelComment.data.comment.author.effects, expectedFx);
   const dm = await user.call('/api/chats/dm', { method: 'POST', body: { username: 'fx_view' } });
   const msg = await user.call(`/api/chats/${dm.data.chat.id}/messages`, {
     method: 'POST', body: { body: 'fx message' },
@@ -2204,557 +2073,17 @@ test('bot hide ki zaroorat nahi: bot hi nahi, bulk par saaf 0', async () => {
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_bot = 1').get().c, 0);
 });
 
-test('YouTube Shorts + Instagram embed: seed, admin add/list/order/delete, galat link, CSP', async () => {
-  // Asal network par nirbhar nahi: RSS khaali stub (baad me khaas stub lagega)
-  globalThis.__opentalkTrendFetch = async () => ({
-    ok: true, status: 200, text: async () => '<?xml version="1.0"?><feed></feed>',
-  });
+test('YouTube/Instagram feature gaya: guest aur admin raste band, CSP saaf', async () => {
   const admin = await loginUser('admin@example.com', 'Owner', 'owner_admin');
-  const user = await loginUser('ytviewer@example.com', 'Viewer', 'ytviewer');
-
-  // Seed: Rao ke 3 gyat Short, official embed URL ke saath
-  const seeded = await user.call('/api/youtube-shorts');
-  assert.equal(seeded.status, 200);
-  const seedIds = seeded.data.shorts.map((x) => x.videoId);
-  for (const id of ['q6P3XK6z1q0', 'qhytsqcyp64', '_5zuQ78NasQ']) {
-    assert.ok(seedIds.includes(id), `seed me ${id}`);
-  }
-  // Guest (bina login): public Shorts/Instagram list mile, baki API login maange
   const guest = client();
-  const guestShorts = await guest.call('/api/youtube-shorts');
-  assert.equal(guestShorts.status, 200, 'guest ko Shorts mile');
-  assert.equal(guestShorts.data.guest, true);
-  assert.ok(guestShorts.data.shorts.length >= 3);
-  const guestIg = await guest.call('/api/instagram-embeds');
-  assert.equal(guestIg.status, 200, 'guest ko Instagram list mile');
-  assert.equal(guestIg.data.guest, true);
-  for (const pathName of ['/api/me', '/api/chats', '/api/feed', '/api/admin/youtube-shorts']) {
-    const denied = await guest.call(pathName);
-    assert.ok([401, 403].includes(denied.status), `guest ko ${pathName} par login lage`);
+  for (const pathName of ['/api/youtube-shorts', '/api/youtube-home', '/api/instagram-embeds',
+    '/api/admin/youtube-shorts', '/api/admin/instagram-embeds']) {
+    assert.equal((await guest.call(pathName)).status, 404, `guest ${pathName}`);
+    assert.equal((await admin.call(pathName)).status, 404, `admin ${pathName}`);
   }
-  assert.equal((await guest.call('/api/posts/1/like', { method: 'POST' })).status, 401,
-    'guest like par login maange');
-  assert.equal((await guest.call('/api/posts/1/comments',
-    { method: 'POST', body: { body: 'hi' } })).status, 401,
-    'guest comment par login maange');
-
-  const first = seeded.data.shorts.find((x) => x.videoId === 'q6P3XK6z1q0');
-  assert.equal(first.embedUrl, 'https://www.youtube-nocookie.com/embed/q6P3XK6z1q0');
-  assert.equal(first.watchUrl, 'https://youtube.com/shorts/q6P3XK6z1q0');
-  assert.equal(first.channelHandle, '@MuseCreat');
-  assert.equal(first.channelUrl, 'https://www.youtube.com/@MuseCreat', 'creator ID se channel link');
-  assert.equal(first.creatorSize, 'medium', 'Rao ka channel medium creator');
-  assert.equal(first.videoKind, 'short', 'seed Short hai');
-
-  // Non-admin admin list/add nahi kar sakta
-  assert.equal((await user.call('/api/admin/youtube-shorts')).status, 403);
-  assert.equal((await user.call('/api/admin/youtube-shorts',
-    { method: 'POST', body: { url: 'https://youtube.com/shorts/abcdefghijk' } })).status, 403);
-  assert.equal((await user.call('/api/admin/instagram-embeds')).status, 403);
-
-  // Admin link se jode (watch link se ID nikle), duplicate 409, galat 400
-  const added = await admin.call('/api/admin/youtube-shorts', {
-    method: 'POST',
-    body: {
-      url: 'https://www.youtube.com/watch?v=abcdefghijk&t=3',
-      title: 'Test Short', channelName: 'Test Channel', channelHandle: '@test',
-    },
-  });
-  assert.equal(added.status, 201, JSON.stringify(added.data));
-  assert.equal(added.data.short.videoId, 'abcdefghijk');
-  assert.equal(added.data.short.creatorSize, 'medium', 'naya Short default medium');
-  assert.equal(added.data.short.videoKind, 'long', 'watch link bina #shorts ke lambi video');
-  const kinded = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
-    { method: 'PATCH', body: { videoKind: 'short' } });
-  assert.equal(kinded.data.short.videoKind, 'short', 'admin video prakar badal sake');
-  const sized = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
-    { method: 'PATCH', body: { creatorSize: 'bada' } });
-  assert.equal(sized.data.short.creatorSize, 'bada', 'admin Short ka size badal sake');
-  assert.equal((await admin.call('/api/admin/youtube-shorts',
-    { method: 'POST', body: { url: 'https://youtu.be/abcdefghijk' } })).status, 409);
-  assert.equal((await admin.call('/api/admin/youtube-shorts',
-    { method: 'POST', body: { url: 'https://example.com/shorts/abcdefghijk' } })).status, 400);
-  assert.equal((await admin.call('/api/admin/youtube-shorts',
-    { method: 'POST', body: { url: 'chhota' } })).status, 400);
-
-  // Order: naya Short upar le jao, list me pehle ke paas aaye
-  const before = (await admin.call('/api/admin/youtube-shorts')).data.shorts;
-  assert.equal(before[before.length - 1].videoId, 'abcdefghijk');
-  const moved = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
-    { method: 'PATCH', body: { direction: 'up' } });
-  assert.equal(moved.status, 200);
-  assert.equal(moved.data.shorts[moved.data.shorts.length - 2].videoId, 'abcdefghijk');
-
-  // Delete
-  const removed = await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
-    { method: 'DELETE' });
-  assert.equal(removed.status, 200);
-  assert.ok(!removed.data.shorts.some((x) => x.videoId === 'abcdefghijk'));
-  assert.equal((await admin.call(`/api/admin/youtube-shorts/${added.data.short.id}`,
-    { method: 'DELETE' })).status, 404);
-
-  // Instagram: reel link jodo, permalink saaf bane, duplicate/galat rok
-  const ig = await admin.call('/api/admin/instagram-embeds', {
-    method: 'POST',
-    body: {
-      url: 'https://www.instagram.com/someuser/reel/Cabc123XYZ_/?igsh=xyz',
-      title: 'Comedy reel', accountName: 'Some User',
-    },
-  });
-  assert.equal(ig.status, 201, JSON.stringify(ig.data));
-  assert.equal(ig.data.embed.permalink, 'https://www.instagram.com/reel/Cabc123XYZ_/');
-  assert.equal(ig.data.embed.kind, 'reel');
-  assert.equal(ig.data.embed.accountHandle, '@someuser', 'handle link se nikla');
-  assert.equal(ig.data.embed.profileUrl, 'https://www.instagram.com/someuser/', 'creator ID se profile link');
-  const igList = await user.call('/api/instagram-embeds');
-  assert.equal(igList.status, 200);
-  assert.ok(igList.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
-  assert.equal((await admin.call('/api/admin/instagram-embeds',
-    { method: 'POST', body: { url: 'https://www.instagram.com/p/Cabc123XYZ_/' } })).status, 409);
-  assert.equal((await admin.call('/api/admin/instagram-embeds',
-    { method: 'POST', body: { url: 'https://example.com/reel/Cabc123XYZ_/' } })).status, 400);
-  const igRemoved = await admin.call(`/api/admin/instagram-embeds/${ig.data.embed.id}`,
-    { method: 'DELETE' });
-  assert.equal(igRemoved.status, 200);
-  assert.ok(!igRemoved.data.embeds.some((x) => x.shortcode === 'Cabc123XYZ_'));
-
-  // Instagram Link Bot delete ho gaye: ginati 0, discovery band, queue
-  // admin ke haath me (haath se lagana chalu, apne aap kuch nahi).
-  const botState0 = (await admin.call('/api/admin/instagram-embeds')).data.bot;
-  assert.equal(botState0.enabled, false, 'bot band/delete');
-  assert.equal(botState0.deleted, true);
-  assert.equal(botState0.status, 'deleted');
-  assert.equal(botState0.totalBots, 0, 'link bot ginati 0');
-  assert.equal(botState0.bots.length, 0);
-  assert.equal(botState0.enabledBots, 0);
-  assert.equal((await user.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { postNow: true } })).status, 403, 'admin ke alawa control nahi');
-  assert.equal((await admin.call('/api/admin/instagram-link-bot/bots/1')).status, 404,
-    'bot hisaab wala page nahi, bot hi nahi');
-  // Ek saath kai link: queue me jayen, seedha feed me nahi; duplicate/galat saaf
-  const bulkUrls = [];
-  for (let i = 1; i <= 12; i++) bulkUrls.push(`https://www.instagram.com/reel/BotQueue${String(i).padStart(2, '0')}x/`);
-  bulkUrls.push(bulkUrls[0], 'https://example.com/reel/NotInstagram1/');
-  const bulk = await admin.call('/api/admin/instagram-embeds',
-    { method: 'POST', body: { urls: bulkUrls } });
-  assert.equal(bulk.status, 201, JSON.stringify(bulk.data));
-  assert.equal(bulk.data.queued, 12);
-  assert.equal(bulk.data.duplicates, 1, 'duplicate queue me nahi');
-  assert.equal(bulk.data.invalid, 1, 'galat link saaf');
-  let igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
-  assert.ok(!igPublic.some((x) => x.shortcode.startsWith('BotQueue')),
-    'queue wale link apne aap feed me nahi');
-  // Auto run: bot nahi, kuch nahi lagega
-  const autoRun = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { runNow: true } });
-  assert.equal(autoRun.data.run.activated, 0, 'auto se kuch nahi');
-  assert.equal(autoRun.data.run.deleted, true);
-  // Resume ki koshish: bot wapas nahi aayega
-  const resumeTry = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { enabled: true, allBotsEnabled: true } });
-  assert.equal(resumeTry.data.bot.totalBots, 0, 'resume se bot nahi bane');
-  assert.equal(resumeTry.data.bot.enabled, false);
-  // Discovery: band, koi bahari fetch nahi
-  let discoveryFetches = 0;
-  globalThis.__opentalkTrendFetch = async () => {
-    discoveryFetches += 1;
-    return { ok: true, status: 200, text: async () => 'https://www.instagram.com/reel/FoundReel01/' };
-  };
-  const discover = await admin.call('/api/admin/instagram-link-bot',
-    { method: 'POST', body: { discoverNow: true } });
-  assert.equal(discover.data.discovery.found, 0);
-  assert.equal(discover.data.discovery.deleted, true);
-  assert.equal(discoveryFetches, 0, 'discovery me fetch nahi hua');
-  globalThis.__opentalkTrendFetch = async () => ({
-    ok: true, status: 200, text: async () => '<?xml version="1.0"?><feed></feed>',
-  });
-  // Admin haath se queue se lagaye: ek-ek karke
-  for (let i = 0; i < 10; i++) {
-    const r = await admin.call('/api/admin/instagram-link-bot',
-      { method: 'POST', body: { postNow: true } });
-    assert.equal(r.data.run.activated, 1, 'admin ne queue se ek lagaya');
-  }
-  const afterManual = (await admin.call('/api/admin/instagram-embeds')).data.bot;
-  assert.equal(afterManual.queuedCount, 2, 'baaki queue me');
-  assert.equal(afterManual.totalBots, 0);
-  igPublic = (await user.call('/api/instagram-embeds')).data.embeds;
-  const manualAdded = igPublic.filter((x) => x.shortcode.startsWith('BotQueue'));
-  assert.equal(manualAdded.length, 10, 'haath se lagayi reel feed me');
-  assert.ok(manualAdded.every((x) => !('addedBy' in x) && !('botLabel' in x) && !('botId' in x)),
-    'aam user ko bot hisaab nahi dikhta, sirf reel');
-  assert.ok(!JSON.stringify(igPublic).includes('Link Bot'), 'feed me bot ka naam nahi');
-  // Feed har baar random kram me
-  const orders = new Set();
-  for (let i = 0; i < 6; i++) {
-    const list = (await user.call('/api/instagram-embeds')).data.embeds;
-    orders.add(list.map((x) => x.shortcode).join(','));
-  }
-  assert.ok(orders.size >= 2, 'feed har baar random kram me aaye');
-
-  // CSP me official embed ki ijazat, app page me sirf do hisse
   const home = await fetch(`${base}/`);
   const csp = home.headers.get('content-security-policy') || '';
-  assert.match(csp, /frame-src[^;]*youtube-nocookie\.com/);
-  assert.match(csp, /frame-src[^;]*instagram\.com/);
-  assert.match(csp, /script-src[^;]*instagram\.com/);
-  const html = await home.text();
-  for (const marker of ['reels-mode-youtube', 'reels-mode-instagram',
-    'yt-shorts-feed', 'ig-feed']) {
-    assert.ok(html.includes(marker), `page me ${marker}`);
-  }
-  assert.ok(!html.includes('reels-mode-opentalk'), 'OpenTalk reels hissa nahi');
-  assert.ok(!html.includes('btn-upload-reel'), 'reel upload button nahi');
-  assert.ok(!html.includes('Google se login karo'), 'Google banner hata');
-  assert.ok(!html.includes('google-login-banner'), 'banner div nahi');
-  assert.ok(html.includes('Watch Shorts without logging in'), 'guest button login page par');
-  assert.ok(html.includes('btn-guest-login'), 'guest login button reels par');
-  assert.ok(html.includes('btn-guest-login'), 'chhota login button upar hai');
-  assert.match(html, /app\.js\?v=20261222z23/, 'cache-bust badha');
-  assert.ok(html.includes('btn-shorts-search'), 'Shorts search button');
-  assert.ok(html.includes('shorts-search-input'), 'Shorts search bar');
-  assert.ok(!html.includes('btn-shorts-search-picker'), 'category screen wala search button nahi');
-  const appJs = await (await fetch(`${base}/app.js`)).text();
-  assert.ok(appJs.includes('youtube-nocookie') || appJs.includes('ytEmbedSrc'), 'embed player code');
-  assert.ok(appJs.includes('https://www.instagram.com/embed.js'), 'instagram embed script');
-  assert.ok(!appJs.includes('openUploadReel'), 'reel upload form nahi');
-  assert.ok(!appJs.includes('YouTube par dekho'), 'YouTube bahari button nahi');
-  assert.ok(!appJs.includes('Instagram par dekho'), 'Instagram bahari button nahi');
-  assert.ok(!appJs.includes('google-login-banner'), 'Google banner code nahi');
-  assert.ok(appJs.includes('embedCreatorBar({'), 'creator DP/id/title wala neeche ka hissa');
-  assert.ok(appJs.includes("actionLabel: 'Subscribe'"), 'YouTube par safed Subscribe button');
-  // YouTube Shorts ka koi tap bahar nahi bhejta (official embed src chhodkar):
-  // channel tap andar search, share OpenTalk ka apna link, Subscribe andar.
-  assert.ok(!appJs.includes('short.watchUrl'), 'share me YouTube watch link nahi');
-  assert.ok(!appJs.includes('sub_confirmation'), 'Subscribe YouTube par nahi bhejta');
-  assert.ok(!appJs.includes('url: short.channelUrl'), 'channel tap bahari link nahi');
-  assert.ok(appJs.includes('?shorts=${encodeURIComponent(short.videoId)}'),
-    'share par OpenTalk ka apna link');
-  assert.ok(appJs.includes('ot-pending-short'), 'share link khulne par wahi Short andar');
-  assert.ok(appJs.includes('openYtChannel(short)'),
-    'channel tap andar channel page khole');
-  assert.ok(appJs.includes("actionLabel: 'Follow'"), 'Instagram par safed Follow button');
-  assert.ok(appJs.includes('embed-creator-avatar'), 'creator ki gol DP');
-  assert.ok(appJs.includes('embed-creator-title'), 'ek line title');
-  assert.ok(appJs.includes('embed-progress-fill'), 'neeche patli progress line');
-  assert.ok(html.includes('data-icon="search"'), 'upar dayein search icon');
-  assert.ok(!html.includes('btn-shorts-category'), 'upar category button nahi');
-  const styleCss = await (await fetch(`${base}/style.css`)).text();
-  assert.ok(styleCss.includes('body.reels-active .tab-bar'), 'Reels par kaala bottom navigation');
-  assert.ok(styleCss.includes('inset: 0 0 98px 0'),
-    'asal YouTube player upar saaf, hamari parat neeche alag hisse me');
-  assert.ok(appJs.includes("controls: '1'"), 'player ke apne controls chalu');
-  assert.ok(styleCss.includes('.yt-short-action-btn, .reel-action-btn'), 'patle safed rail icon');
-  assert.ok(!styleCss.includes('.creator-id-chip'), 'purani creator pill nahi');
-  assert.ok(appJs.includes('function enterGuest()'), 'guest mode code');
-  assert.ok(appJs.includes('Log in to like'), 'like par sign-up sheet');
-  assert.ok(appJs.includes('Log in to comment'), 'comment par sign-up sheet');
-  assert.ok(appJs.includes('restoreGuestReturn'), 'login ke baad wahi video par wapas');
-  assert.ok(appJs.includes('embedActionRail'), 'Shorts par like/comment/share/save button');
-  assert.ok(!html.includes('shorts-category-picker'), 'filter/category screen nahi, seedha Shorts');
-  assert.ok(!appJs.includes('showShortsCategoryPicker'), 'category picker code nahi');
-  assert.ok(!html.includes('Kaisi Shorts'), 'category sawal nahi');
-  assert.ok(appJs.includes("state.ytCategory = 'mix'"), 'seedha mix feed, comedy 40% andar ka niyam');
-  assert.ok(appJs.includes('runShortsSearch'), 'Shorts search code');
-  assert.ok(appJs.includes('No Shorts found'), 'na mile to saaf message');
-  assert.ok(!appJs.includes('yt-short-bottom'), 'title/channel overlay nahi');
-  assert.ok(!appJs.includes('yt-short-channel'), 'channel naam overlay nahi');
-  assert.ok(!appJs.includes('yt-short-badge'), 'upar badge nahi');
-  const adminHtml = await (await fetch(`${base}/admin`)).text();
-  assert.ok(adminHtml.includes("anyone else's"), 'admin me kisi ke bhi Shorts saaf');
-  assert.ok(adminHtml.includes('one on each line'), 'admin me kai link ek saath');
-  const adminJs = await (await fetch(`${base}/admin.js`)).text();
-  assert.ok(adminJs.includes('addEmbedLinks'), 'admin bulk link jodna');
-  assert.ok(adminHtml.includes('Automatic feed'), 'admin me auto feed');
-  assert.ok(adminHtml.includes('yt-channel-size') && adminHtml.includes('yt-size'),
-    'admin me creator size chunav');
-  assert.ok(adminHtml.includes('yt-kind') && adminHtml.includes('long videos only ~4%'),
-    'admin me video prakar + lambi 4% niyam saaf');
-  assert.ok(adminJs.includes('ytKindSelect'), 'admin har Short ka prakar badal sake');
-  assert.ok(adminHtml.includes('big creators only ~5%'), 'admin me feed niyam saaf');
-  assert.ok(adminHtml.includes('ig-bot-card'), 'admin me Instagram Link Bot hissa');
-  assert.ok(adminHtml.includes('ig-bot-speed'), 'admin me bot raftaar setting');
-  assert.ok(adminJs.includes('renderIgLinkBot'), 'admin bot haalat dikhaye');
-
-  // Automatic feed: RSS stub se taaza video khud aaye, duplicate na bane
-  const rssNow = new Date().toISOString();
-  const rss = `<?xml version="1.0"?><feed xmlns:yt="http://www.youtube.com/xml/schemas/2015">
-    <entry><yt:videoId>autoVideo01</yt:videoId><title>Auto Short Ek #shorts</title>
-    <link rel="alternate" href="https://www.youtube.com/shorts/autoVideo01"/>
-    <published>${rssNow}</published><author><name>Test Channel</name></author></entry>
-    <entry><yt:videoId>autoVideo02</yt:videoId><title>Auto Lambi Video Do</title>
-    <link rel="alternate" href="https://www.youtube.com/watch?v=autoVideo02"/>
-    <published>${rssNow}</published><author><name>Test Channel</name></author></entry>
-    <entry><yt:videoId>q6P3XK6z1q0</yt:videoId><title>Duplicate</title>
-    <published>${rssNow}</published><author><name>Muse</name></author></entry>
-  </feed>`;
-  globalThis.__opentalkTrendFetch = async (url) => {
-    assert.match(String(url), /youtube\.com\/feeds\/videos\.xml\?channel_id=UC/);
-    // Sirf Rao ke channel se video aaye, baaki khaali — warna ek hi video
-    // kis channel ke naam judegi ye race par nirbhar ho jayega.
-    const body = String(url).includes('UCCtY0k5L4auUOsUfFua029g') ? rss
-      : '<?xml version="1.0"?><feed></feed>';
-    return { ok: true, status: 200, text: async () => body };
-  };
-  try {
-    const adminList = await admin.call('/api/admin/youtube-shorts');
-    assert.equal(adminList.data.autoEnabled, true);
-    assert.ok(adminList.data.channels.length >= 55,
-      `seed channel pool bada (mile ${adminList.data.channels.length})`);
-    assert.ok(adminList.data.channels.filter((c) => c.category === 'comedy').length >= 14,
-      'comedy creator sabse zyada');
-    assert.ok(adminList.data.channels.filter((c) => c.creatorSize === 'bada').length <= 6,
-      'bada creator kam, bada ~5% niyam salamat');
-    assert.ok(adminList.data.channels.some((c) => c.channelId === 'UCCtY0k5L4auUOsUfFua029g'));
-    assert.equal(adminList.data.channels.find((c) => c.name === 'CarryMinati').category, 'comedy');
-    assert.equal(adminList.data.channels.find((c) => c.name === 'Aaj Tak').category, 'news');
-    assert.equal(adminList.data.channels.find((c) => c.name === 'Technical Guruji').category, 'tech');
-    assert.equal(adminList.data.channels.find((c) => c.name === 'CarryMinati').creatorSize, 'bada');
-    assert.equal(adminList.data.channels.find((c) => c.name === 'Aaj Tak').creatorSize, 'bada');
-    assert.equal(adminList.data.channels.find((c) => c.name === 'Technical Guruji').creatorSize, 'bada');
-    assert.equal(adminList.data.channels.find((c) => c.name === 'Muse Shorts Creat').creatorSize, 'medium');
-    const refreshed = await admin.call('/api/admin/youtube-auto',
-      { method: 'POST', body: { refresh: true } });
-    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.data));
-    assert.ok(refreshed.data.refresh.added >= 2, 'auto video judi');
-    // Dobara refresh: duplicate nahi
-    const again = await admin.call('/api/admin/youtube-auto',
-      { method: 'POST', body: { refresh: true } });
-    assert.equal(again.data.refresh.added, 0, 'duplicate auto video nahi');
-    // User feed: auto video hai, har video ek hi baar
-    const feed = await user.call('/api/youtube-shorts');
-    const ids = feed.data.shorts.map((x) => x.videoId);
-    assert.ok(ids.includes('autoVideo01') && ids.includes('autoVideo02'));
-    assert.equal(new Set(ids).size, ids.length, 'feed me dohrao nahi');
-    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').source, 'auto');
-    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').videoKind, 'short',
-      'RSS shorts link/#shorts se Short pehchana');
-    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo02').videoKind, 'long',
-      'RSS watch link bina nishan ke lambi video');
-    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').isFresh, true,
-      'RSS upload tareekh se nayi pehchani');
-    assert.equal(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').category, 'facts',
-      'nayi auto row ki category sahi bhari (khiski nahi)');
-    assert.ok(Number(feed.data.shorts.find((x) => x.videoId === 'autoVideo01').publishedAt) > 0,
-      'nayi auto row ki published tareekh number hai, category shabd nahi');
-    // Category filter + mix me comedy 40%
-    for (let i = 1; i <= 6; i++) {
-      const c = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
-        body: { url: `https://youtube.com/shorts/comedy0000${i}`, category: 'comedy' } });
-      assert.equal(c.status, 201, JSON.stringify(c.data));
-      assert.equal(c.data.short.category, 'comedy');
-      const n = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
-        body: { url: `https://youtube.com/shorts/news000000${i}`, category: 'news' } });
-      assert.equal(n.status, 201, JSON.stringify(n.data));
-    }
-    const comedyFeed = await user.call('/api/youtube-shorts?category=comedy');
-    assert.equal(comedyFeed.data.category, 'comedy');
-    assert.ok(comedyFeed.data.shorts.length >= 6);
-    assert.ok(comedyFeed.data.shorts.every((x) => x.category === 'comedy'), 'sirf comedy');
-    const newsFeed = await user.call('/api/youtube-shorts?category=news');
-    assert.ok(newsFeed.data.shorts.every((x) => x.category === 'news'), 'sirf news');
-    const mixFeed = await user.call('/api/youtube-shorts?category=mix');
-    const first10 = mixFeed.data.shorts.slice(0, 10);
-    assert.equal(first10.filter((x) => x.category === 'comedy').length, 4,
-      'mix me comedy 40% (har 10 me 4)');
-    // Search: title, channel, category aur Hindi shabd se; guest bhi khoje
-    const byTitle = await guest.call('/api/youtube-shorts?q=kutte%20jung');
-    assert.equal(byTitle.status, 200, 'guest search');
-    assert.equal(byTitle.data.guest, true);
-    assert.ok(byTitle.data.shorts.some((x) => x.videoId === 'q6P3XK6z1q0'), 'title se mili');
-    const byChannel = await user.call('/api/youtube-shorts?q=CodeshortAi');
-    assert.ok(byChannel.data.shorts.length >= 2
-      && byChannel.data.shorts.every((x) => x.channelHandle === '@CodeshortAi'),
-      'channel handle se mili');
-    const byCategory = await user.call('/api/youtube-shorts?q=hansi');
-    assert.ok(byCategory.data.shorts.length >= 6
-      && byCategory.data.shorts.every((x) => x.category === 'comedy'),
-      'Hindi shabd hansi se comedy');
-    const noResult = await guest.call('/api/youtube-shorts?q=zzzzqqqq');
-    assert.equal(noResult.data.shorts.length, 0, 'na mile to khaali');
-    assert.ok(noResult.data.suggestions.some((s) => s.id === 'comedy' && s.count >= 6),
-      'na mile to category sujhav');
-    // Creator size niyam: bada ~5%, medium sabse zyada, chhota beech me.
-    const addSized = async (prefix, i, category, creatorSize, handle) => {
-      const videoId = `${prefix}${String(i).padStart(11 - prefix.length, '0')}`;
-      const r = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
-        body: { url: `https://youtube.com/shorts/${videoId}`, category, creatorSize,
-          channelName: handle, channelHandle: handle } });
-      assert.equal(r.status, 201, JSON.stringify(r.data));
-      assert.equal(r.data.short.creatorSize, creatorSize);
-    };
-    for (let i = 1; i <= 20; i++) await addSized('medcom', i, 'comedy', 'medium', `@medcomedy${i}`);
-    for (let i = 1; i <= 20; i++) await addSized('mednews', i, 'news', 'medium', `@mednews${i}`);
-    for (let i = 1; i <= 10; i++) await addSized('smallfact', i, 'facts', 'chhota', `@smallfact${i}`);
-    for (let i = 1; i <= 10; i++) await addSized('smalltech', i, 'tech', 'chhota', `@smalltech${i}`);
-    for (let i = 1; i <= 4; i++) await addSized('bigcom', i, 'comedy', 'bada', `@bigcomedy${i}`);
-    // Anupaat pehli 60 Shorts par hai, jo user asal me scroll karke dekhta hai.
-    const sizedFeed = (await user.call('/api/youtube-shorts?category=mix')).data.shorts.slice(0, 60);
-    const sizeCount = (size) => sizedFeed.filter((x) => x.creatorSize === size).length;
-    assert.ok(sizeCount('bada') / sizedFeed.length <= 0.08,
-      `bade creator ~5% (mile ${sizeCount('bada')}/${sizedFeed.length})`);
-    assert.ok(sizeCount('medium') > sizeCount('chhota')
-      && sizeCount('chhota') > sizeCount('bada'),
-      `medium sabse zyada, phir chhota, phir bada (${sizeCount('medium')}/${sizeCount('chhota')}/${sizeCount('bada')})`);
-    assert.ok(sizeCount('medium') / sizedFeed.length >= 0.55, 'medium aadhe se zyada');
-    assert.equal(sizedFeed.slice(0, 10).filter((x) => x.category === 'comedy').length, 4,
-      'size niyam ke saath bhi mix me comedy 40%');
-    // Repeat penalty: ek creator ki 20 video + 20 alag creator ki 1-1.
-    // Dobara aane ka chance 70% kam hai, isliye pehli 10 me wahi creator
-    // ausatan bahut kam aana chahiye (bina penalty ~5 aata).
-    for (let i = 1; i <= 20; i++) await addSized('samecreat', i, 'study', 'medium', '@samecreator');
-    for (let i = 1; i <= 20; i++) await addSized('diffcreat', i, 'study', 'medium', `@diffcreator${i}`);
-    let sameInFirst10 = 0;
-    const repeatRuns = 30;
-    for (let run = 0; run < repeatRuns; run++) {
-      const studyFeed = (await user.call('/api/youtube-shorts?category=study')).data.shorts;
-      assert.equal(studyFeed.length, 40);
-      sameInFirst10 += studyFeed.slice(0, 10)
-        .filter((x) => x.channelHandle === '@samecreator').length;
-    }
-    assert.ok(sameInFirst10 / repeatRuns <= 3.6,
-      `repeat creator pehli 10 me ausatan kam (mila ${sameInFirst10 / repeatRuns})`);
-    // Diversity hard niyam: 15 creator x 4 video — pehli 30 me koi creator
-    // 10 slot ke andar dobara na aaye, ek creator ka share hadd se zyada na ho.
-    for (let c = 1; c <= 15; c++) {
-      for (let i = 1; i <= 4; i++) {
-        await addSized(`spd${c}x${i}`, 1, 'sports', 'medium', `@sportcreator${c}`);
-      }
-    }
-    for (let run = 0; run < 10; run++) {
-      const sportsFeed = (await user.call('/api/youtube-shorts?category=sports')).data.shorts;
-      assert.equal(sportsFeed.length, 60);
-      const first30 = sportsFeed.slice(0, 30);
-      const lastSeen = new Map();
-      const counts = new Map();
-      first30.forEach((x, idx) => {
-        const key = x.channelHandle;
-        if (lastSeen.has(key)) {
-          assert.ok(idx - lastSeen.get(key) > 10,
-            `creator ${key} 10 slot ke andar dobara aaya (${lastSeen.get(key)} -> ${idx})`);
-        }
-        lastSeen.set(key, idx);
-        counts.set(key, (counts.get(key) || 0) + 1);
-      });
-      assert.ok(Math.max(...counts.values()) <= 3,
-        `ek creator pehli 30 me zyada se zyada 3 (mila ${Math.max(...counts.values())})`);
-      assert.ok(counts.size >= 12, `pehli 30 me alag creator bahut (mile ${counts.size})`);
-    }
-    // Lambi video ~4% + nayi (1 mahine ke andar) ~60%: pool me lambi
-    // 20% aur nayi 60% hai, feed pehli 60 me lambi ghata kar ~4% aur
-    // nayi ~60% rakhni chahiye.
-    const dayMs = 24 * 60 * 60 * 1000;
-    for (let i = 1; i <= 75; i++) {
-      const videoId = `freshlong${String(i).padStart(2, '0')}`;
-      const isLong = i % 5 === 0;
-      const r = await admin.call('/api/admin/youtube-shorts', { method: 'POST',
-        body: {
-          url: isLong ? `https://youtube.com/watch?v=${videoId}`
-            : `https://youtube.com/shorts/${videoId}`,
-          category: 'motivation', creatorSize: 'medium',
-          channelName: `@freshcreator${i}`, channelHandle: `@freshcreator${i}`,
-          publishedAt: Date.now() - (i <= 45 ? 2 : 90) * dayMs,
-        } });
-      assert.equal(r.status, 201, JSON.stringify(r.data));
-      assert.equal(r.data.short.videoKind, isLong ? 'long' : 'short');
-      assert.equal(r.data.short.isFresh, i <= 45);
-    }
-    const freshFeed = (await user.call('/api/youtube-shorts?category=motivation'))
-      .data.shorts.slice(0, 60);
-    assert.equal(freshFeed.length, 60);
-    const longInFeed = freshFeed.filter((x) => x.videoKind === 'long').length;
-    assert.ok(longInFeed >= 1 && longInFeed / freshFeed.length <= 0.05,
-      `lambi video ~4% (mili ${longInFeed}/${freshFeed.length})`);
-    const freshInFeed = freshFeed.filter((x) => x.isFresh).length;
-    assert.ok(freshInFeed / freshFeed.length >= 0.55
-      && freshInFeed / freshFeed.length <= 0.65,
-      `nayi Shorts ~60% (mili ${freshInFeed}/${freshFeed.length})`);
-    // Channel jodo/hatao
-    const chAdded = await admin.call('/api/admin/youtube-auto/channels', {
-      method: 'POST',
-      body: { url: 'https://youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa', name: 'Naya Channel', category: 'sports', creatorSize: 'chhota' },
-    });
-    assert.equal(chAdded.status, 201, JSON.stringify(chAdded.data));
-    assert.equal((await admin.call('/api/admin/youtube-auto/channels', {
-      method: 'POST', body: { url: 'https://youtube.com/@handle' },
-    })).status, 400, 'handle link se ID nahi');
-    assert.equal(chAdded.data.channels.find((c) => c.name === 'Naya Channel').category, 'sports');
-    assert.equal(chAdded.data.channels.find((c) => c.name === 'Naya Channel').creatorSize, 'chhota');
-    const chId = chAdded.data.channels.find((c) => c.name === 'Naya Channel').id;
-    const chSized = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
-      { method: 'PATCH', body: { creatorSize: 'bada' } });
-    assert.equal(chSized.status, 200, JSON.stringify(chSized.data));
-    assert.equal(chSized.data.channels.find((c) => c.id === chId).creatorSize, 'bada',
-      'admin channel ka size badal sake');
-    assert.equal((await user.call(`/api/admin/youtube-auto/channels/${chId}`,
-      { method: 'PATCH', body: { creatorSize: 'medium' } })).status, 403);
-    const chRemoved = await admin.call(`/api/admin/youtube-auto/channels/${chId}`,
-      { method: 'DELETE' });
-    assert.equal(chRemoved.status, 200);
-    // Khiski hui purani auto row ki marammat: source me channel_id,
-    // channel_id me published timestamp, published_at me category shabd,
-    // category me creator_size, creator_size me video_kind, video_kind
-    // me created_at — aisi row feed padhte hi seedhi ho jaye, manual
-    // row ko haath na lage, aur dobara chalane par nuksan na ho.
-    const shiftedPub = Date.now() - 2 * dayMs;
-    const shiftedCreated = Date.now() - dayMs;
-    db.prepare(
-      `INSERT INTO youtube_shorts
-         (video_id, title, channel_name, channel_handle, sort_order, source,
-          channel_id, published_at, category, creator_size, video_kind, created_at)
-       VALUES ('shifted0001', 'Khiski Hui Short #shorts', 'CarryMinati',
-         '@CarryMinati', 9999, 'UCj22tfcQrWG7EMEKS0qLeEg', ?, 'comedy',
-         'bada', 'short', ?, 0)`
-    ).run(shiftedPub, shiftedCreated);
-    db.prepare(
-      `INSERT INTO youtube_shorts
-         (video_id, title, channel_name, channel_handle, sort_order, source,
-          channel_id, published_at, category, creator_size, video_kind, created_at)
-       VALUES ('manualkeep1', 'Manual Short', 'Manual Channel', '@manualkeep',
-         9998, 'manual', '', ?, 'facts', 'chhota', 'short', ?)`
-    ).run(shiftedPub, shiftedCreated);
-    const repairedFeed = (await user.call('/api/youtube-shorts')).data.shorts;
-    const repaired = repairedFeed.find((x) => x.videoId === 'shifted0001');
-    assert.ok(repaired, 'marammat ke baad row feed me');
-    assert.equal(repaired.source, 'auto', 'source seedha hua');
-    assert.equal(repaired.category, 'comedy', 'category published_at wale shabd se wapas');
-    assert.equal(repaired.creatorSize, 'bada', 'creator size channel se wapas');
-    assert.equal(repaired.videoKind, 'short');
-    assert.equal(repaired.publishedAt, shiftedPub, 'published tareekh channel_id wale timestamp se wapas');
-    assert.equal(repaired.isFresh, true, 'nayi pehchan wapas');
-    const repairedRow = db.prepare(
-      "SELECT * FROM youtube_shorts WHERE video_id='shifted0001'").get();
-    assert.equal(repairedRow.channel_id, 'UCj22tfcQrWG7EMEKS0qLeEg',
-      'channel_id source se wapas (creator gap ki chaabi sahi)');
-    assert.equal(repairedRow.created_at, shiftedCreated,
-      'created_at video_kind wale timestamp se wapas');
-    const manualRow = db.prepare(
-      "SELECT * FROM youtube_shorts WHERE video_id='manualkeep1'").get();
-    assert.equal(manualRow.source, 'manual', 'manual row ko haath nahi laga');
-    assert.equal(manualRow.category, 'facts');
-    assert.equal(manualRow.creator_size, 'chhota');
-    // Dobara feed padho: marammat idempotent, row waise hi rahe
-    await user.call('/api/youtube-shorts');
-    const repairedAgain = db.prepare(
-      "SELECT * FROM youtube_shorts WHERE video_id='shifted0001'").get();
-    assert.deepEqual(
-      [repairedAgain.source, repairedAgain.channel_id, repairedAgain.published_at,
-        repairedAgain.category, repairedAgain.creator_size, repairedAgain.video_kind,
-        repairedAgain.created_at],
-      ['auto', 'UCj22tfcQrWG7EMEKS0qLeEg', shiftedPub, 'comedy', 'bada', 'short',
-        shiftedCreated],
-      'marammat dobara chale to nuksan nahi');
-    // Auto band/chalu
-    const off = await admin.call('/api/admin/youtube-auto',
-      { method: 'POST', body: { enabled: false } });
-    assert.equal(off.data.autoEnabled, false);
-    const on = await admin.call('/api/admin/youtube-auto',
-      { method: 'POST', body: { enabled: true } });
-    assert.equal(on.data.autoEnabled, true);
-    assert.equal((await user.call('/api/admin/youtube-auto',
-      { method: 'POST', body: { refresh: true } })).status, 403);
-  } finally {
-    delete globalThis.__opentalkTrendFetch;
-  }
+  assert.doesNotMatch(csp, /youtube|instagram|ytimg|fbcdn/i, 'CSP me embed domain nahi');
 });
 
 test('Continue with Google: setup message, OAuth mock login, state CSRF, unverified rok', async () => {
@@ -2912,13 +2241,12 @@ test('Continue with Google: setup message, OAuth mock login, state CSRF, unverif
     assert.ok(!JSON.stringify(settings.data).includes('test-google-secret'),
       'secret response me kabhi nahi');
 
-    // UI: login page + guest sheet button, setup message, admin kadam
+    // UI: login page button, setup message, admin kadam
     const html = await (await fetch(`${base}/`)).text();
     assert.ok(html.includes('btn-google-login'), 'login page Google button');
     assert.ok(html.includes('Continue with Google'), 'button ka naam');
     const appJs = await (await fetch(`${base}/app.js`)).text();
     assert.ok(appJs.includes('Google login setup is not done yet'), 'setup baaki message');
-    assert.ok(appJs.includes('googleButton(googleError)'), 'guest sheet Google button');
     const adminHtml = await (await fetch(`${base}/admin`)).text();
     assert.ok(adminHtml.includes(
       'https://opentalk-production.up.railway.app/auth/google/callback'),

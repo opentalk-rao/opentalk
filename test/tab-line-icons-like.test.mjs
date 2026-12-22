@@ -22,17 +22,15 @@ test('active tab par violet gola glow aur neeche batti', () => {
   assert.match(css, /#7c3aed/);
   assert.match(css, /\.tab-bar \.tab\.active::after/);
   assert.match(css, /\.tab-badge\{[^}]*background:#ff2e4d/);
-  assert.match(index, /20261222z23/);
+  assert.match(index, /20261222z24/);
 });
 
-test('Instagram jaisa like: khaali dil, bhara laal, double-tap safed dil', () => {
+test('Moments like: khaali dil, bhara laal, double-tap safed dil', () => {
   assert.match(app, /lineIconNode\('heart'\)/);
   assert.match(app, /burstHeart\(\)/);
   assert.match(css, /\.post-action\.liked \.line-icon svg[^}]*fill:#ff3040/);
-  assert.match(css, /\.reel-action-btn\.liked \.line-icon svg\{fill:#ff3040/);
   assert.match(css, /@keyframes ig-heart-burst/);
   assert.match(css, /\.double-tap-heart svg\{[^}]*fill:#fff/);
   // count asal server se, fake nahi
   assert.match(app, /post\.likeCount = data\.likeCount/);
-  assert.match(app, /reel\.likeCount = data\.likeCount/);
 });

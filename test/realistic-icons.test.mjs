@@ -13,5 +13,5 @@ test('realistic AI icon hate: saaf patli line wale icon', () => {
   assert.ok(!css.includes('Realistic 3D icons'), 'realistic CSS layer gayi');
   assert.ok(!css.includes('.ai-icon'), 'kaala dabba wala icon CSS gaya');
   assert.ok(css.includes('Patli line wale professional icon'), 'line icon layer hai');
-  assert.match(html, /app\.js\?v=20261222z23/);
+  assert.match(html, /app\.js\?v=20261222z24/);
 });

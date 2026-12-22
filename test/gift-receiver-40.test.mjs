@@ -103,7 +103,7 @@ test('gift ka 40% receiver ke coin me judta hai, history saaf, dohra nahi', asyn
 test('UI: gift sheet me 40% likha, cache-bust z21', async () => {
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z23/);
+  assert.match(html, /app\.js\?v=20261222z24/);
   assert.match(js, /they get \$\{Math\.floor\(gift\.cost \* 40 \/ 100\)\}/);
   assert.match(js, /40% of its coins are added to their balance/);
 });

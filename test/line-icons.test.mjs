@@ -19,7 +19,7 @@ test('AI icon hate: har jagah patli line wale professional icon', () => {
   assert.ok(appJs.includes('stroke-width="1.8"'), 'patli line tab jaisi');
   assert.ok(css.includes('Patli line wale professional icon'), 'saaf size layer hai');
   assert.ok(css.includes('.icon svg{width:22px;height:22px'), 'ek saaf size');
-  assert.match(html, /app\.js\?v=20261222z23/);
+  assert.match(html, /app\.js\?v=20261222z24/);
 });
 
 test('gift icon pehchan ke liye waise hi rahe', () => {

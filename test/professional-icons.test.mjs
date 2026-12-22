@@ -30,12 +30,11 @@ test('professional icon: emoji UI icon nahi, line icon lage', () => {
   for (const bad of ['👍 Like', '💬 Comment', '🔖 Save', '📱 Shorts', '🎬 Long videos', '▶ YouTube']) {
     assert.ok(!appJs.includes(bad), `emoji icon gaya: ${bad}`);
   }
-  assert.ok(appJs.includes("'thumbs-up', 'Like'"), 'like par line icon');
-  assert.ok(appJs.includes("iconNode('video')"), 'shorts/long par video icon');
+  assert.ok(appJs.includes("iconNode('heart')") || appJs.includes("lineIconNode('heart')"), 'like par line icon');
   assert.ok(appJs.includes("iconNode('flame')"), 'streak par flame icon');
   assert.ok(html.includes('data-icon="close"'), 'clear search par close icon');
   assert.ok(!html.includes('>✕</button>'), '✕ glyph gaya');
-  assert.match(html, /app\.js\?v=20261222z23/);
+  assert.match(html, /app\.js\?v=20261222z24/);
 });
 
 test('professional icon: har use hua icon naam maujood hai', () => {
