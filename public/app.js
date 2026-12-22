@@ -9371,8 +9371,10 @@ function giftIconNode(gift, className = 'gift-icon') {
   const wrap = el('span', className);
   wrap.style.background = (gift && gift.color) || '#7a5af8';
   wrap.appendChild(iconNode((gift && gift.icon) || 'gift'));
-  const imageId = gift && (gift.id || (gift.icon === 'bike' ? 'bicycle' : gift.icon));
-  if (imageId && GIFT_IMAGE_IDS.has(imageId)) {
+  // gift.id event ki id ho sakti hai; asal gift pehchan giftId/icon hai (Palace -> palace.webp).
+  const rawImageId = gift && (gift.giftId || (gift.icon === 'bike' ? 'bicycle' : gift.icon) || gift.id);
+  const imageId = GIFT_IMAGE_IDS.has(rawImageId) ? rawImageId : null;
+  if (imageId) {
     const img = document.createElement('img');
     img.className = 'gift-icon-img';
     img.src = `/gifts/${imageId}.webp?v=1`;
