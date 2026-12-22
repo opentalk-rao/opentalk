@@ -3626,6 +3626,13 @@ function renderProfile(profile, posts) {
       onSent: () => loadProfile(profile.username),
     }));
     actions.appendChild(giftBtn);
+    if (state.me && state.me.isAdmin) {
+      const giveBtn = el('button', 'btn ghost small-btn icon-label');
+      giveBtn.type = 'button';
+      giveBtn.append(iconNode('coin'), el('span', '', 'Give coins'));
+      giveBtn.addEventListener('click', () => openGiveCoinsSheet(profile));
+      actions.appendChild(giveBtn);
+    }
   } else {
     const edit = el('button', 'btn ghost small-btn edit-profile-btn', 'Edit Profile');
     edit.type = 'button';
@@ -9320,6 +9327,44 @@ document.querySelectorAll('[data-settings]').forEach((row) => {
 });
 
 
+// Owner kisi ko bhi coin de sakta hai (profile se). Sirf owner ko dikhta hai.
+function openGiveCoinsSheet(profile) {
+  openGenericSheet(`Give coins to @${profile.username}`, async (body, close) => {
+    body.appendChild(el('p', 'muted small',
+      'Owner account has unlimited coins. Coins you give are added to this user and shown in their coin history.'));
+    const amountLabel = el('label', '', 'How many coins?');
+    const amount = document.createElement('input');
+    amount.type = 'number'; amount.min = '1'; amount.max = '100000'; amount.placeholder = 'e.g. 500';
+    amount.className = 'sheet-input';
+    const noteLabel = el('label', '', 'Note (optional)');
+    const note = document.createElement('input');
+    note.type = 'text'; note.maxLength = 120; note.placeholder = 'e.g. Prize for good work';
+    note.className = 'sheet-input';
+    const quick = el('div', 'gift-count-row');
+    for (const n of [100, 500, 1000, 5000]) {
+      const chip = el('button', 'btn ghost small-btn', String(n));
+      chip.type = 'button';
+      chip.addEventListener('click', () => { amount.value = String(n); });
+      quick.appendChild(chip);
+    }
+    const give = el('button', 'btn primary block', 'Give coins');
+    give.type = 'button';
+    give.addEventListener('click', async () => {
+      const value = Math.floor(Number(amount.value));
+      if (!value || value < 1 || value > 100000) { alert('Write an amount between 1 and 100000 coins.'); return; }
+      if (!confirm(`Give ${value} coins to @${profile.username}?`)) return;
+      give.disabled = true;
+      try {
+        const data = await api('/api/owner/give-coins', {
+          method: 'POST', body: { username: profile.username, amount: value, note: note.value.trim() },
+        });
+        showToast(data.message || 'Coins given.');
+        close();
+      } catch (e) { alert(e.message); give.disabled = false; }
+    });
+    body.append(amountLabel, amount, quick, noteLabel, note, give);
+  });
+}
 // ---- Gifts & Coins (coins kamaye jate hain, khareede nahi jate) ----
 const GIFT_IMAGE_IDS = new Set(['flower','heart','tea','candy','balloon','chocolate','teddy','star','book','coffee','cake','medal','trophy','guitar','camera','bicycle','gem','ring','crown','car','yacht','plane','rocket','island','castle','palace','coin']);
 function giftIconNode(gift, className = 'gift-icon') {
@@ -9404,8 +9449,10 @@ async function openGiftSheet(options = {}) {
     body.textContent = '';
     const balanceLine = el('div', 'coin-balance-line');
     balanceLine.append(iconNode('coin'),
-      el('strong', '', `${wallet.balance} coins`),
-      el('span', 'muted small', wallet.frozen ? 'Coins paused by admin' : 'Coins are earned, not bought.'));
+      el('strong', '', wallet.unlimited ? 'Unlimited coins' : `${wallet.balance} coins`),
+      el('span', 'muted small', wallet.unlimited
+        ? 'Owner account: gifts do not take coins from you.'
+        : wallet.frozen ? 'Coins paused by admin' : 'Coins are earned, not bought.'));
     body.appendChild(balanceLine);
     let recipient = recipients[0];
     if (recipients.length > 1) {
@@ -9452,14 +9499,16 @@ async function openGiftSheet(options = {}) {
       const btn = el('button', 'gift-choice');
       btn.type = 'button';
       btn.dataset.giftCost = gift.cost;
-      btn.disabled = wallet.frozen || wallet.balance < gift.cost;
+      btn.disabled = !wallet.unlimited && (wallet.frozen || wallet.balance < gift.cost);
       btn.append(giftIconNode(gift, 'gift-icon gift-icon-large'),
         el('strong', '', gift.name),
         el('span', 'gift-cost', `${gift.cost} coins`));
-      if (wallet.balance < gift.cost) btn.appendChild(el('span', 'muted small', 'Not enough coins'));
+      if (!wallet.unlimited && wallet.balance < gift.cost) btn.appendChild(el('span', 'muted small', 'Not enough coins'));
       btn.addEventListener('click', async () => {
         if (sending) return;
-        if (!confirm(`Send ${gift.name} gift to @${recipient.username} for ${gift.cost} coins?`)) return;
+        if (!confirm(wallet.unlimited
+          ? `Send ${gift.name} gift to @${recipient.username}? Owner unlimited: no coins will be taken.`
+          : `Send ${gift.name} gift to @${recipient.username} for ${gift.cost} coins?`)) return;
         sending = true;
         err.textContent = '';
         grid.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -9489,7 +9538,7 @@ async function openGiftSheet(options = {}) {
           err.textContent = e.message;
           sending = false;
           grid.querySelectorAll('button').forEach((b) => {
-            b.disabled = wallet.frozen || wallet.balance < Number(b.dataset.giftCost || 0);
+            b.disabled = !wallet.unlimited && (wallet.frozen || wallet.balance < Number(b.dataset.giftCost || 0));
           });
           // Network par jawab na mile to wahi key dobara chalegi, coin do baar nahi katega.
           if (/not valid|already used/i.test(e.message)) requestKey = newGiftRequestKey();
@@ -9537,6 +9586,7 @@ async function loadCoinCard() {
     state.coinWallet = wallet;
     if (state.me) {
       state.me.coinBalance = wallet.balance;
+      state.me.coinUnlimited = !!wallet.unlimited;
       state.me.coinsFrozen = wallet.frozen;
     }
     card.textContent = '';
@@ -9544,10 +9594,12 @@ async function loadCoinCard() {
     left.append(giftIconNode({ icon: 'coin', color: '#f79009' }, 'gift-icon gift-icon-large'),
       el('div', 'coin-card-text'));
     const text = left.querySelector('.coin-card-text');
-    text.append(el('strong', '', `${wallet.balance} coins`),
-      el('span', 'muted small', wallet.frozen
-        ? 'Coins paused by admin'
-        : `${wallet.giftsReceived.total} gifts received · Coins are earned, not bought`));
+    text.append(el('strong', '', wallet.unlimited ? 'Unlimited coins' : `${wallet.balance} coins`),
+      el('span', 'muted small', wallet.unlimited
+        ? `${wallet.giftsReceived.total} gifts received · Owner unlimited`
+        : wallet.frozen
+          ? 'Coins paused by admin'
+          : `${wallet.giftsReceived.total} gifts received · Coins are earned, not bought`));
     card.appendChild(left);
     const actions = el('div', 'coin-card-actions');
     if (wallet.checkInAvailable) {
@@ -9588,8 +9640,10 @@ async function openCoinsSheet() {
     body.textContent = '';
     const hero = el('div', 'coin-hero');
     hero.append(giftIconNode({ icon: 'coin', color: '#f79009' }, 'gift-icon gift-icon-xl'),
-      el('strong', 'coin-hero-balance', `${wallet.balance} coins`),
-      el('span', 'muted small', wallet.frozen ? 'Coins paused by admin' : 'Coins are earned in OpenTalk. They cannot be bought with money.'));
+      el('strong', 'coin-hero-balance', wallet.unlimited ? 'Unlimited coins' : `${wallet.balance} coins`),
+      el('span', 'muted small', wallet.unlimited
+        ? 'Owner account: unlimited coins. Gifts do not take coins from you, and you can give coins from any user profile.'
+        : wallet.frozen ? 'Coins paused by admin' : 'Coins are earned in OpenTalk. They cannot be bought with money.'));
     body.appendChild(hero);
     if (wallet.checkInAvailable) {
       const checkin = el('button', 'btn primary block', 'Daily check-in · Earn 25 coins');
@@ -9605,7 +9659,7 @@ async function openCoinsSheet() {
         } catch (e) { alert(e.message); checkin.disabled = false; }
       });
       body.appendChild(checkin);
-    } else if (!wallet.frozen) {
+    } else if (!wallet.frozen && !wallet.unlimited) {
       body.appendChild(el('p', 'muted small', 'Today’s check-in is done. Come back tomorrow.'));
     }
     body.appendChild(el('h3', 'section-title', 'How to earn'));
@@ -9634,7 +9688,7 @@ async function openCoinsSheet() {
       row.append(main,
         el('strong', tx.amount >= 0 ? 'coin-plus' : 'coin-minus',
           `${tx.amount >= 0 ? '+' : ''}${tx.amount}`),
-        el('span', 'muted small', `Balance ${tx.balanceAfter}`));
+        el('span', 'muted small', wallet.unlimited ? 'Unlimited' : `Balance ${tx.balanceAfter}`));
       history.appendChild(row);
     }
     body.appendChild(history);

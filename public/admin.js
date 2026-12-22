@@ -1543,11 +1543,12 @@ async function loadCoins() {
     main.appendChild(el('div', 'item-sub',
       `${u.username ? `@${u.username} · ` : ''}${u.email}`));
     main.appendChild(el('div', 'item-sub',
-      `${u.coinBalance} coins · ${u.giftsReceived} gifts received`));
+      u.coinUnlimited ? `Unlimited coins (owner) · ${u.giftsReceived} gifts received`
+        : `${u.coinBalance} coins · ${u.giftsReceived} gifts received`));
     top.appendChild(main);
     item.appendChild(top);
     const actions = el('div', 'actions');
-    actions.appendChild(actionBtn(u.coinsFrozen ? 'Unfreeze coins' : 'Freeze coins',
+    if (!u.coinUnlimited) actions.appendChild(actionBtn(u.coinsFrozen ? 'Unfreeze coins' : 'Freeze coins',
       u.coinsFrozen ? 'ok' : 'warn', async () => {
         const d = await api(`/api/admin/coins/users/${u.id}`, {
           method: 'PATCH', body: { frozen: !u.coinsFrozen },
@@ -1555,18 +1556,17 @@ async function loadCoins() {
         toast(d.message);
         await loadCoins();
       }));
-    actions.appendChild(actionBtn('Add coins', 'primary', async () => {
-      const amount = prompt(`Add how many coins to @${u.username || u.email}? (1-1000)`);
+    if (!u.coinUnlimited) actions.appendChild(actionBtn('Give coins', 'primary', async () => {
+      const amount = prompt(`Give how many coins to @${u.username || u.email}? (1-100000)`);
       if (!amount) return;
-      const reason = prompt('Reason for adding coins:');
-      if (!reason) return;
+      const reason = prompt('Note (optional):') || '';
       const d = await api(`/api/admin/coins/users/${u.id}`, {
         method: 'PATCH', body: { adjustment: Number(amount), reason },
       });
       toast(d.message);
       await loadCoins();
     }));
-    actions.appendChild(actionBtn('Remove coins', 'danger', async () => {
+    if (!u.coinUnlimited) actions.appendChild(actionBtn('Remove coins', 'danger', async () => {
       const amount = prompt(`Remove how many coins from @${u.username || u.email}? (1-1000)`);
       if (!amount) return;
       const reason = prompt('Reason for removing coins:');
