@@ -6,7 +6,7 @@
 <title>OpenTalk — Log in with email, chat without a SIM</title>
 <meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222v">
+<link rel="stylesheet" href="/style.css?v=20261222x">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -135,12 +135,12 @@ setTimeout(function () {
             <button class="chat-filter-chip" type="button" data-chat-filter="groups">Groups</button>
           </div>
           <div id="search-results" hidden></div>
-          <div id="notes-row" class="notes-row" aria-label="Notes"></div>
+          <div id="notes-row" class="notes-row" aria-label="Notes" hidden></div>
           <div id="chat-list"></div>
           <div id="chats-empty" class="empty" hidden>
             <div class="logo-plate small"><img src="/logo.png" alt="" class="logo-img"></div>
             <p><strong>No chats yet</strong></p>
-            <p class="muted">Tap the blue button and enter a friend @username.</p>
+            <p class="muted">Start a chat with a friend's @username.</p>
           </div>
         </div>
 
@@ -343,12 +343,14 @@ setTimeout(function () {
           <button id="btn-edit-profile" class="btn ghost block edit-profile-btn" type="button">Edit Profile</button>
           <div id="you-stats-cards" class="you-stats-cards"></div>
           <div class="moments-strip"><span class="icon" data-icon="layers"></span><span>Moments</span><button id="btn-you-moments" class="btn ghost small-btn" type="button">Open</button></div>
+          <section id="coin-card" class="coin-card" aria-label="Coins and gifts"><p class="muted small">Loading coins…</p></section>
           <h3 class="section-title">Tools</h3>
           <div class="tools-grid">
             <button class="tool-tile" type="button" data-tool="grammar"><span class="tool-icon tool-green icon" data-icon="pen-check"></span>Grammar</button>
             <button class="tool-tile" type="button" data-tool="favorites"><span class="tool-icon tool-blue icon" data-icon="bookmark"></span>Favorites</button>
             <button class="tool-tile" type="button" data-tool="notepad"><span class="tool-icon tool-pink icon" data-icon="book"></span>Notepad</button>
             <button class="tool-tile" type="button" data-tool="records"><span class="tool-icon tool-amber icon" data-icon="clock"></span>Records</button>
+            <button class="tool-tile" type="button" data-tool="coins"><span class="tool-icon tool-gold icon" data-icon="coin"></span>Coins</button>
           </div>
           <div id="learning-points-card" class="learning-points-card"></div>
           <h3 class="section-title">Settings</h3>
@@ -358,6 +360,8 @@ setTimeout(function () {
             <button class="settings-row" type="button" data-settings="privacy"><span class="settings-icon s-blue icon" data-icon="shield"></span>Privacy<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="chat"><span class="settings-icon s-sky icon" data-icon="chat"></span>Chat Settings<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="learning"><span class="settings-icon s-green icon" data-icon="book"></span>Learning Settings<span class="settings-arrow">›</span></button>
+            <button class="settings-row" type="button" data-settings="coins"><span class="settings-icon s-gold icon" data-icon="gift"></span>Coins &amp; Gifts<span class="settings-arrow">›</span></button>
+            <button class="settings-row" type="button" data-settings="effects"><span class="settings-icon s-pink icon" data-icon="sparkles"></span>Special Effects<span class="settings-state muted small"></span><span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="dark"><span class="settings-icon s-indigo icon" data-icon="moon"></span>Dark Mode<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="about"><span class="settings-icon s-teal icon" data-icon="globe"></span>About<span class="settings-arrow">›</span></button>
             <button class="settings-row" type="button" data-settings="help"><span class="settings-icon s-amber icon" data-icon="flag"></span>Help<span class="settings-arrow">›</span></button>
@@ -539,7 +543,6 @@ setTimeout(function () {
           <p id="chat-title"></p>
           <p id="chat-subtitle" class="muted small"></p>
         </div>
-        <button id="btn-chat-search" class="icon-btn" aria-label="Search in chat" title="Search in chat"><span class="icon" data-icon="search"></span></button>
         <button id="btn-video-call" class="icon-btn call-head-btn" aria-label="Start video call" title="Video call"><span class="icon" data-icon="video"></span></button>
         <button id="btn-voice-call" class="icon-btn call-head-btn" aria-label="Start voice call" title="Voice call"><span class="icon" data-icon="phone"></span></button>
         <div class="header-actions">
@@ -612,12 +615,10 @@ setTimeout(function () {
       <form id="composer" class="composer">
         <button id="btn-attach-menu" class="icon-btn composer-tool" type="button" aria-label="Attach" title="Attach photo, file, poll, location"><span class="icon" data-icon="plus"></span></button>
         <input id="composer-input" type="text" placeholder="Type a message…" autocomplete="off" maxlength="4000">
-        <button id="btn-composer-photo" class="icon-btn composer-tool" type="button" aria-label="Send photo" title="Photo"><span class="icon" data-icon="image"></span></button>
-        <button id="btn-composer-emoji" class="icon-btn composer-tool" type="button" aria-label="Stickers" title="Stickers"><span class="icon" data-icon="heart"></span></button>
-        <button id="btn-composer-translate" class="icon-btn composer-tool" type="button" aria-label="Translate" title="Translate"><span class="icon" data-icon="translate"></span></button>
-        <button id="btn-composer-correct" class="icon-btn composer-tool" type="button" aria-label="Correction help" title="Correction"><span class="icon" data-icon="pen-check"></span></button>
+        <button id="btn-composer-emoji" class="icon-btn composer-tool" type="button" aria-label="Stickers" title="Stickers"><span class="icon" data-icon="smile"></span></button>
+        <button id="btn-composer-gift" class="icon-btn composer-tool" type="button" aria-label="Send gift" title="Send gift"><span class="icon" data-icon="gift"></span></button>
         <button id="btn-voice-note" class="icon-btn composer-tool" type="button" aria-label="Record voice note" title="Voice note"><span class="icon" data-icon="mic"></span></button>
-        <button type="submit" class="btn primary send-btn" aria-label="Send"><span class="icon" data-icon="send"></span></button>
+        <button type="submit" id="btn-send-message" class="btn primary send-btn" aria-label="Send" hidden><span class="icon" data-icon="send"></span></button>
       </form>
     </section>
 
@@ -862,6 +863,6 @@ setTimeout(function () {
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222v"></script>
+<script src="/app.js?v=20261222x"></script>
 </body>
 </html>

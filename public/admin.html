@@ -6,7 +6,7 @@
 <title>OpenTalk Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261222o">
+<link rel="stylesheet" href="/admin.css?v=20261222w">
 </head>
 <body>
 <header class="topbar">
@@ -41,6 +41,7 @@
     <nav class="tabs" aria-label="Admin sections">
       <button class="tab active" data-section="dashboard" type="button">Dashboard</button>
       <button class="tab" data-section="users" type="button">Users</button>
+      <button class="tab" data-section="coins" type="button">Coins &amp; Gifts</button>
       <button class="tab" data-section="effects" type="button">Special Effects</button>
       <button class="tab" data-section="posts" type="button">Posts</button>
       <button class="tab" data-section="youtube" type="button">▶ YouTube Shorts</button>
@@ -84,6 +85,25 @@
       <p class="muted small">Choose a badge: none / blue tick / silver tick / golden tick / owner crown. You can also add a special title (up to 40 characters). Suspend = login, chat, calls and status all stop. Delete is forever.</p>
       <div id="users-list" class="list"></div>
       <p id="users-empty" class="empty muted" hidden>No user found in this search.</p>
+    </section>
+
+    <section id="section-coins" class="section" hidden>
+      <div class="section-head">
+        <h2>Coins &amp; Gifts</h2>
+        <button id="btn-refresh-coins" class="btn ghost" type="button">Refresh</button>
+      </div>
+      <p class="muted small">Coins are earned in the app, not bought with money. Freeze coins to stop earning and gift sending. Every adjustment is saved in the audit log.</p>
+      <div id="coins-stats" class="stats-grid"></div>
+      <h3>Users</h3>
+      <input id="coins-user-search" type="search" placeholder="Search by name, @username or email">
+      <div id="coins-users-list" class="list"></div>
+      <p id="coins-users-empty" class="empty muted" hidden>No user found in this search.</p>
+      <h3>Recent gifts</h3>
+      <div id="coins-gifts-list" class="list"></div>
+      <p id="coins-gifts-empty" class="empty muted" hidden>No gifts sent yet.</p>
+      <h3>Recent coin history</h3>
+      <div id="coins-tx-list" class="list"></div>
+      <p id="coins-tx-empty" class="empty muted" hidden>No coin history yet.</p>
     </section>
 
     <section id="section-effects" class="section" hidden>
@@ -339,6 +359,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261222s"></script>
+<script src="/admin.js?v=20261222w"></script>
 </body>
 </html>

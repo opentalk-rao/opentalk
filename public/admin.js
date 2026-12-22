@@ -1508,10 +1508,137 @@ $('btn-add-instagram').addEventListener('click', async () => {
   } finally { btn.disabled = false; }
 });
 
+
+// ---------------------------------------------------------------- coins & gifts
+let coinsSearchTimer = null;
+async function loadCoins() {
+  const q = $('coins-user-search') ? $('coins-user-search').value.trim() : '';
+  const data = await api(`/api/admin/coins?q=${encodeURIComponent(q)}`);
+  const stats = $('coins-stats');
+  stats.textContent = '';
+  for (const [label, value] of [
+    ['Coins in wallets', data.totals.coinsInWallets],
+    ['Gifts sent', data.totals.giftsSent],
+    ['Gift coins spent', data.totals.giftCoinsSpent],
+    ['Frozen users', data.totals.frozenUsers],
+    ['Gift types', (data.catalog || []).length],
+  ]) {
+    const card = el('div', 'stat-card');
+    card.appendChild(el('div', 'stat-num', String(value ?? 0)));
+    card.appendChild(el('div', 'stat-label', label));
+    stats.appendChild(card);
+  }
+  const users = $('coins-users-list');
+  users.textContent = '';
+  for (const u of data.users) {
+    const item = el('div', 'item');
+    const top = el('div', 'item-top');
+    top.appendChild(avatarNode(u));
+    const main = el('div', 'item-main');
+    const name = el('div', 'item-name');
+    name.appendChild(el('span', '', u.name || '(no name set)'));
+    appendBadgeTitle(name, u);
+    if (u.coinsFrozen) name.appendChild(el('span', 'tag suspended', 'COINS FROZEN'));
+    main.appendChild(name);
+    main.appendChild(el('div', 'item-sub',
+      `${u.username ? `@${u.username} · ` : ''}${u.email}`));
+    main.appendChild(el('div', 'item-sub',
+      `${u.coinBalance} coins · ${u.giftsReceived} gifts received`));
+    top.appendChild(main);
+    item.appendChild(top);
+    const actions = el('div', 'actions');
+    actions.appendChild(actionBtn(u.coinsFrozen ? 'Unfreeze coins' : 'Freeze coins',
+      u.coinsFrozen ? 'ok' : 'warn', async () => {
+        const d = await api(`/api/admin/coins/users/${u.id}`, {
+          method: 'PATCH', body: { frozen: !u.coinsFrozen },
+        });
+        toast(d.message);
+        await loadCoins();
+      }));
+    actions.appendChild(actionBtn('Add coins', 'primary', async () => {
+      const amount = prompt(`Add how many coins to @${u.username || u.email}? (1-1000)`);
+      if (!amount) return;
+      const reason = prompt('Reason for adding coins:');
+      if (!reason) return;
+      const d = await api(`/api/admin/coins/users/${u.id}`, {
+        method: 'PATCH', body: { adjustment: Number(amount), reason },
+      });
+      toast(d.message);
+      await loadCoins();
+    }));
+    actions.appendChild(actionBtn('Remove coins', 'danger', async () => {
+      const amount = prompt(`Remove how many coins from @${u.username || u.email}? (1-1000)`);
+      if (!amount) return;
+      const reason = prompt('Reason for removing coins:');
+      if (!reason) return;
+      const d = await api(`/api/admin/coins/users/${u.id}`, {
+        method: 'PATCH', body: { adjustment: -Math.abs(Number(amount)), reason },
+      });
+      toast(d.message);
+      await loadCoins();
+    }));
+    item.appendChild(actions);
+    users.appendChild(item);
+  }
+  $('coins-users-empty').hidden = data.users.length > 0;
+  const gifts = $('coins-gifts-list');
+  gifts.textContent = '';
+  for (const g of data.gifts) {
+    const item = el('div', 'item');
+    const main = el('div', 'item-main');
+    main.appendChild(el('div', 'item-name',
+      `${g.name} gift · ${g.cost} coins${g.status === 'removed' ? ' · REMOVED' : ''}${g.refunded ? ' · REFUNDED' : ''}`));
+    main.appendChild(el('div', 'item-sub',
+      `@${g.senderUsername} → @${g.receiverUsername} · ${g.contextType} · ${fmtDate(g.createdAt)}${g.note ? ` · ${g.note}` : ''}`));
+    item.appendChild(main);
+    if (g.status !== 'removed' || !g.refunded) {
+      const actions = el('div', 'actions');
+      if (g.status !== 'removed') {
+        actions.appendChild(actionBtn('Remove gift', 'warn', async () => {
+          if (!confirm('Remove this gift from the receiver gallery?')) return;
+          const d = await api(`/api/admin/gifts/${g.id}`, { method: 'DELETE', body: { refund: false } });
+          toast(d.message);
+          await loadCoins();
+        }));
+      }
+      if (!g.refunded) {
+        actions.appendChild(actionBtn('Remove + refund', 'danger', async () => {
+          if (!confirm(`Remove this gift and refund ${g.cost} coins to @${g.senderUsername}?`)) return;
+          const d = await api(`/api/admin/gifts/${g.id}`, { method: 'DELETE', body: { refund: true } });
+          toast(d.message);
+          await loadCoins();
+        }));
+      }
+      item.appendChild(actions);
+    }
+    gifts.appendChild(item);
+  }
+  $('coins-gifts-empty').hidden = data.gifts.length > 0;
+  const tx = $('coins-tx-list');
+  tx.textContent = '';
+  for (const t of data.transactions) {
+    const item = el('div', 'item');
+    const main = el('div', 'item-main');
+    main.appendChild(el('div', 'item-name',
+      `@${t.username || 'user'} · ${t.amount >= 0 ? '+' : ''}${t.amount} coins · balance ${t.balanceAfter}`));
+    main.appendChild(el('div', 'item-sub', `${t.reason || t.kind} · ${fmtDate(t.createdAt)}`));
+    item.appendChild(main);
+    tx.appendChild(item);
+  }
+  $('coins-tx-empty').hidden = data.transactions.length > 0;
+}
+if ($('btn-refresh-coins')) $('btn-refresh-coins').addEventListener('click', () => {
+  loadCoins().then(() => toast('Coins refreshed.')).catch((e) => toast(e.message, true));
+});
+if ($('coins-user-search')) $('coins-user-search').addEventListener('input', () => {
+  clearTimeout(coinsSearchTimer);
+  coinsSearchTimer = setTimeout(() => loadCoins().catch((e) => toast(e.message, true)), 300);
+});
+
 // ---------------------------------------------------------------- tabs + boot
 const LOADERS = {
   dashboard: async () => { await loadStats(); loadAnalytics(); },
-  users: loadUsers, effects: loadEffectsAdmin, posts: loadPosts, moderation: () => loadModeration(),
+  users: loadUsers, coins: loadCoins, effects: loadEffectsAdmin, posts: loadPosts, moderation: () => loadModeration(),
   settings: loadSettings, reports: loadReports, youtube: loadYouTubeShorts, instagram: loadInstagramEmbeds,
   feedback: loadFeedback, announcements: loadAnnouncements, audit: loadAudit,
 };
