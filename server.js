@@ -601,6 +601,66 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   // Original content bots (Instagram se kuch download nahi hota)
   addCol('users', 'is_bot', 'is_bot INTEGER NOT NULL DEFAULT 0');
   addCol('users', 'bot_category', 'bot_category TEXT');
+  // --- Gifts & Coins: asal server balance, khareedna nahi, sirf kamana ---
+  addCol('messages', 'gift_id', 'gift_id TEXT');
+  addCol('messages', 'gift_event_id', 'gift_event_id INTEGER');
+  addCol('voice_room_messages', 'gift_event_id', 'gift_event_id INTEGER');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS coin_wallets (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+    frozen INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS coin_transactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL CHECK (balance_after >= 0),
+    kind TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    reference_type TEXT,
+    reference_id INTEGER,
+    dedupe_key TEXT UNIQUE,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_coin_tx_user ON coin_transactions(user_id, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_coin_tx_kind_day ON coin_transactions(user_id, kind, created_at);
+  CREATE TABLE IF NOT EXISTS gift_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    receiver_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    gift_id TEXT NOT NULL,
+    gift_name TEXT NOT NULL,
+    icon TEXT NOT NULL,
+    cost INTEGER NOT NULL CHECK (cost > 0),
+    context_type TEXT NOT NULL CHECK (context_type IN ('chat','room','profile')),
+    context_id INTEGER,
+    message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+    room_message_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','removed')),
+    refunded_at INTEGER,
+    idempotency_key TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(sender_id, idempotency_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_gifts_receiver ON gift_events(receiver_id, status, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_gifts_sender ON gift_events(sender_id, id DESC);
+  `);
+  // Purane asal users ko ek baar welcome coins. Dedupe key dobara nahi degi.
+  db.exec(`
+    INSERT OR IGNORE INTO coin_wallets (user_id, balance, frozen, created_at, updated_at)
+      SELECT id, 100, 0, CAST(unixepoch() * 1000 AS INTEGER), CAST(unixepoch() * 1000 AS INTEGER)
+      FROM users WHERE COALESCE(is_bot, 0) = 0;
+    INSERT OR IGNORE INTO coin_transactions
+      (user_id, amount, balance_after, kind, reason, dedupe_key, created_at)
+      SELECT w.user_id, 100, w.balance, 'welcome', 'Welcome coins',
+             'welcome:' || w.user_id, CAST(unixepoch() * 1000 AS INTEGER)
+      FROM coin_wallets w JOIN users u ON u.id = w.user_id
+      WHERE COALESCE(u.is_bot, 0) = 0;
+  `);
   addCol('posts', 'card_style', 'card_style TEXT');
   addCol('statuses', 'card_style', 'card_style TEXT');
   db.exec(`
@@ -1171,6 +1231,8 @@ function meUser(u) {
     strangerMessages: u.stranger_messages || 'everyone', dateOfBirth: u.date_of_birth || '',
     profileVisibility: u.profile_visibility || 'public', dailyGoalMinutes: u.daily_goal_minutes || 10,
     notifPrefs: (()=>{try{return JSON.parse(u.notif_prefs||'{}')}catch{return{}}})(),
+    coinBalance: u.is_bot ? 0 : ensureCoinWallet(u.id).balance,
+    coinsFrozen: u.is_bot ? false : !!ensureCoinWallet(u.id).frozen,
   };
 }
 function parseCookies(req) {
@@ -2182,6 +2244,7 @@ function messagePreviewBody(m, userId) {
   if (m.type === 'file') return `📎 ${m.media_name || 'File'}`;
   if (m.type === 'poll') return `Poll: ${m.body || ''}`;
   if (m.type === 'location') return m.body ? `Location: ${m.body}` : 'Shared location';
+  if (m.type === 'gift') return m.body || 'Sent a gift';
   return m.body || '';
 }
 function chatSummary(chat, userId) {
@@ -2335,9 +2398,12 @@ function messageView(m, userId) {
   let status = 'sent';
   if (m.sender_id === userId) {
     const others = db.prepare(
-      'SELECT last_read_message_id FROM chat_members WHERE chat_id=? AND user_id != ?'
+      `SELECT cm.last_read_message_id, u.read_receipts FROM chat_members cm
+       JOIN users u ON u.id = cm.user_id WHERE cm.chat_id=? AND cm.user_id != ?`
     ).all(m.chat_id, userId);
-    if (others.length && others.every(o => o.last_read_message_id >= m.id)) status = 'read';
+    const meRow = db.prepare('SELECT read_receipts FROM users WHERE id = ?').get(userId);
+    if (others.length && meRow && meRow.read_receipts
+        && others.every(o => o.read_receipts && o.last_read_message_id >= m.id)) status = 'read';
     else if (m.delivered_at) status = 'delivered';
   }
   const sender = m.sender_id
@@ -2350,9 +2416,11 @@ function messageView(m, userId) {
     if (r && r.chat_id === m.chat_id) {
       const rs = r.sender_id
         ? db.prepare('SELECT name FROM users WHERE id = ?').get(r.sender_id) : null;
+      const replyHidden = db.prepare(
+        'SELECT 1 FROM message_deletions WHERE message_id = ? AND user_id = ?').get(r.id, userId);
       replyTo = {
         id: r.id,
-        body: r.deleted_everyone ? 'This message was deleted' : messagePreviewBody(r, userId),
+        body: (r.deleted_everyone || replyHidden) ? 'This message was deleted' : messagePreviewBody(r, userId),
         senderName: rs ? rs.name : 'Deleted user',
         type: r.type || 'text',
       };
@@ -2425,6 +2493,7 @@ function messageView(m, userId) {
     poll,
     location: !deleted && m.type === 'location' && m.location_lat !== null && m.location_lat !== undefined
       ? { lat: m.location_lat, lng: m.location_lng } : null,
+    gift: !deleted && m.type === 'gift' ? giftForMessage(m) : null,
     expiresAt: m.expires_at || null,
     reactions,
     createdAt: m.created_at, status,
@@ -2486,8 +2555,8 @@ function insertMessage(chatId, senderId, body, opts = {}) {
     `INSERT INTO messages
        (chat_id, sender_id, actor_id, type, body, media_mime, media_path, media_size,
         duration_seconds, reply_to_id, forwarded, delivered_at, created_at, media_name,
-        poll_options, location_lat, location_lng, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        poll_options, location_lat, location_lng, expires_at, gift_id, gift_event_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(chatId, senderId, senderId, opts.type || 'text', body,
     opts.mediaMime || null, opts.mediaPath || null, opts.mediaSize || null,
     opts.durationSeconds || null, opts.replyToId || null,
@@ -2495,15 +2564,19 @@ function insertMessage(chatId, senderId, body, opts = {}) {
     opts.pollOptions ? JSON.stringify(opts.pollOptions) : null,
     opts.locationLat !== undefined ? opts.locationLat : null,
     opts.locationLng !== undefined ? opts.locationLng : null,
-    expiresAt);
+    expiresAt, opts.giftId || null, opts.giftEventId || null);
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(info.lastInsertRowid);
 }
-function validateReplyTo(chatId, replyToId) {
+function validateReplyTo(chatId, replyToId, userId) {
   if (replyToId === undefined || replyToId === null || replyToId === '') return { ok: true, id: null };
   const id = Number(replyToId);
   if (!Number.isInteger(id)) return { ok: false, error: 'The message you are replying to is not valid.' };
-  const r = db.prepare('SELECT id FROM messages WHERE id = ? AND chat_id = ?').get(id, chatId);
-  if (!r) return { ok: false, error: 'The message you are replying to was not found in this chat.' };
+  const r = db.prepare('SELECT id, deleted_everyone FROM messages WHERE id = ? AND chat_id = ?').get(id, chatId);
+  const hidden = r && userId && db.prepare(
+    'SELECT 1 FROM message_deletions WHERE message_id = ? AND user_id = ?').get(id, userId);
+  if (!r || r.deleted_everyone || hidden) {
+    return { ok: false, error: 'The message you are replying to was not found in this chat.' };
+  }
   return { ok: true, id };
 }
 function broadcastMessage(m) {
@@ -2583,7 +2656,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
   const chatId = Number(req.params.id);
   const check = canSend(chatId, req.user.id);
   if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
-  const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
+  const reply = validateReplyTo(chatId, req.body && req.body.replyToId, req.user.id);
   if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
   let body = validateBody(req.body && req.body.body);
   const opts = { replyToId: reply.id };
@@ -2593,7 +2666,7 @@ app.post('/api/chats/:id/messages', requireAuth, requireProfile, writeLimiter, (
     const src = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(fwdId));
     const srcHidden = src && db.prepare(
       'SELECT 1 FROM message_deletions WHERE message_id = ? AND user_id = ?').get(src.id, req.user.id);
-    if (!src || src.deleted_everyone || srcHidden || !isMember(src.chat_id, req.user.id)
+    if (!src || src.deleted_everyone || src.type === 'gift' || srcHidden || !isMember(src.chat_id, req.user.id)
         || (src.sender_id && src.sender_id !== req.user.id && isBlockedEither(req.user.id, src.sender_id))) {
       return res.status(404).json({ ok: false, error: 'The message to forward was not found.' });
     }
@@ -3008,7 +3081,7 @@ function notify(userId, actorId, type, postId, commentId, body, channelId, chann
     const prefs = target ? JSON.parse(target.notif_prefs || '{}') : {};
     const cat = type === 'follow' ? 'followers' : type.includes('like') ? 'likes'
       : type.includes('comment') || type === 'correction' ? 'comments'
-      : type === 'mention' ? 'mentions' : type.includes('room') ? 'rooms'
+      : type === 'mention' ? 'mentions' : type === 'gift' ? 'gifts' : type.includes('room') ? 'rooms'
       : type.includes('live') ? 'live' : type === 'message' ? 'messages' : 'system';
     if (prefs[cat] === false) return;
   } catch { /* prefs na mile to notification jaye */ }
@@ -3655,6 +3728,7 @@ app.get('/api/users/:username/profile', requireAuth, requireProfile, (req, res) 
       reelsCount: reels.length,
       highlights,
       reels,
+      gifts: giftSummaryFor(target.id),
     },
     highlights,
     reels,
@@ -4119,7 +4193,7 @@ app.post('/api/chats/:id/media', requireAuth, requireProfile, writeLimiter, (req
     return res.status(400).json({ ok: false, error: 'The caption is too long.' });
   }
   if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
-  const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
+  const reply = validateReplyTo(chatId, req.body && req.body.replyToId, req.user.id);
   if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
   const parsed = parseDataUrl(req.body && req.body.media);
   const meta = parsed && CHAT_MEDIA_TYPES[parsed.mime];
@@ -4225,7 +4299,7 @@ app.post('/api/chats/:id/file', requireAuth, requireProfile, writeLimiter, (req,
   if (wordFilterHit(caption)) {
     return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   }
-  const reply = validateReplyTo(chatId, req.body && req.body.replyToId);
+  const reply = validateReplyTo(chatId, req.body && req.body.replyToId, req.user.id);
   if (!reply.ok) return res.status(400).json({ ok: false, error: reply.error });
   const fileName = cleanFileName(req.body && req.body.fileName);
   const ext = fileExtOf(fileName);
@@ -4399,12 +4473,20 @@ app.delete('/api/messages/:id', requireAuth, requireProfile, writeLimiter, (req,
     if (m.sender_id !== req.user.id) {
       return res.status(403).json({ ok: false, error: 'You can only delete your own message for everyone.' });
     }
+    if (m.type === 'gift') {
+      return res.status(400).json({ ok: false, error: 'A gift message cannot be deleted for everyone. You can delete it for yourself.' });
+    }
     if (m.media_path) unlinkInDir(CHAT_MEDIA_DIR, m.media_path);
     db.prepare(
       `UPDATE messages SET deleted_everyone = 1, body = '', media_path = NULL,
          media_mime = NULL, media_size = NULL, duration_seconds = NULL WHERE id = ?`
     ).run(m.id);
     db.prepare('DELETE FROM message_reactions WHERE message_id = ?').run(m.id);
+    db.prepare('DELETE FROM poll_votes WHERE message_id = ?').run(m.id);
+    db.prepare('DELETE FROM message_corrections WHERE message_id = ?').run(m.id);
+    db.prepare('DELETE FROM starred_messages WHERE message_id = ?').run(m.id);
+    db.prepare('UPDATE chats SET pinned_message_id = NULL WHERE id = ? AND pinned_message_id = ?')
+      .run(m.chat_id, m.id);
     const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
     emitMessageUpdate(fresh, 'message:update');
     return res.json({ ok: true, message: messageView(fresh, req.user.id), scope });
@@ -4514,8 +4596,8 @@ app.post('/api/chats/:id/poll', requireAuth, requireProfile, writeLimiter, (req,
 });
 
 app.post('/api/messages/:id/poll-vote', requireAuth, requireProfile, writeLimiter, (req, res) => {
-  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
-  if (!m || m.type !== 'poll' || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || m.type !== 'poll' || m.deleted_everyone) {
     return res.status(404).json({ ok: false, error: 'Poll not found.' });
   }
   let options = [];
@@ -4554,8 +4636,8 @@ app.post('/api/chats/:id/location', requireAuth, requireProfile, writeLimiter, (
 });
 
 app.post('/api/messages/:id/star', requireAuth, requireProfile, writeLimiter, (req, res) => {
-  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
-  if (!m || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || m.deleted_everyone) {
     return res.status(404).json({ ok: false, error: 'Message not found.' });
   }
   const existing = db.prepare('SELECT 1 FROM starred_messages WHERE user_id = ? AND message_id = ?')
@@ -4821,6 +4903,7 @@ app.post('/api/moments', requireAuth, requireProfile, postLimiter, (req, res) =>
     "INSERT INTO posts (user_id, type, caption, language, is_moment, topic, created_at) VALUES (?, 'text', ?, ?, 1, ?, ?)"
   ).run(req.user.id, body, language, String((req.body && req.body.topic) || '').trim().slice(0, 60), now());
   const postId = Number(info.lastInsertRowid);
+  awardCoins(req.user.id, 5, 'moment', 'Posted a moment', 'post', postId, { dailyKindLimit: 3 });
   notifyMentions(req.user.id, body, postId, null, 'moment');
   res.json({ ok: true, post: postView(getPostRow(postId), req.user.id), message: 'Moment posted.' });
 });
@@ -4899,6 +4982,7 @@ app.post('/api/moments/:id/corrections', requireAuth, requireProfile, socialLimi
     'INSERT INTO moment_corrections (post_id, user_id, corrected_text, note, created_at) VALUES (?, ?, ?, ?, ?)'
   ).run(post.id, req.user.id, correctedText, note, now());
   const row = db.prepare(`${CORRECTION_SELECT} WHERE c.id = ?`).get(Number(info.lastInsertRowid));
+  awardCoins(req.user.id, 5, 'correction', 'Helped with a correction', 'moment_correction', Number(info.lastInsertRowid), { dailyKindLimit: 5 });
   notify(post.user_id, req.user.id, 'correction', post.id, null, 'corrected your moment');
   const correctionCount = db.prepare('SELECT COUNT(*) AS c FROM moment_corrections WHERE post_id=?').get(post.id).c;
   res.json({ ok: true, correction: correctionView(row, req.user.id), correctionCount });
@@ -4917,14 +5001,14 @@ app.delete('/api/corrections/:id', requireAuth, requireProfile, (req, res) => {
 
 // Chat correction: dusre ke message ka sahi version sujhao, sabko dikhe.
 app.post('/api/messages/:id/correct', requireAuth, requireProfile, writeLimiter, (req, res) => {
-  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
-  if (!m || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+  const m = getMessageForMember(req.params.id, req.user.id);
+  if (!m || m.deleted_everyone) {
     return res.status(404).json({ ok: false, error: 'Message not found.' });
   }
   if (m.sender_id === req.user.id) {
     return res.status(400).json({ ok: false, error: 'You cannot correct your own message.' });
   }
-  if (!m.body || m.type === 'call' || m.type === 'system') {
+  if (!m.body || m.type === 'call' || m.type === 'system' || m.type === 'gift') {
     return res.status(400).json({ ok: false, error: 'Only a written message can be corrected.' });
   }
   const correctedText = String((req.body && req.body.correctedText) || '').trim();
@@ -4935,9 +5019,10 @@ app.post('/api/messages/:id/correct', requireAuth, requireProfile, writeLimiter,
   if (wordFilterHit(correctedText) || wordFilterHit(note)) {
     return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   }
-  db.prepare(
+  const corrInfo = db.prepare(
     'INSERT INTO message_corrections (message_id, chat_id, user_id, corrected_text, note, created_at) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(m.id, m.chat_id, req.user.id, correctedText, note, now());
+  awardCoins(req.user.id, 3, 'correction', 'Helped with a correction', 'message_correction', Number(corrInfo.lastInsertRowid), { dailyKindLimit: 5 });
   const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
   for (const uid of chatMembers(m.chat_id)) {
     emitToUser(uid, 'message:update', { message: messageView(fresh, uid) });
@@ -7769,6 +7854,9 @@ function adminUserView(u) {
     suspendedAt: u.suspended_at, isAdmin: isAdminUser(u), isBot: isBotUser(u), botCategory: u.bot_category || null, about: u.about || '',
     profileComplete: !!(u.name && u.username),
     createdAt: u.created_at, lastSeenAt: u.last_seen_at,
+    coinBalance: u.is_bot ? 0 : ensureCoinWallet(u.id).balance,
+    coinsFrozen: u.is_bot ? false : !!ensureCoinWallet(u.id).frozen,
+    giftsReceived: giftSummaryFor(u.id).total,
     online: presence.has(u.id) && presence.get(u.id).size > 0,
   };
 }
@@ -11299,6 +11387,9 @@ app.get('/api/admin/stats', requireAuth, requireAdmin, (req, res) => {
       suspendedUsers: count('SELECT COUNT(*) AS c FROM users WHERE suspended = 1'),
       verifiedUsers: count('SELECT COUNT(*) AS c FROM users WHERE verified = 1'),
       onlineNow: [...presence.values()].filter((set) => set.size > 0).length,
+      coinsInWallets: count('SELECT COALESCE(SUM(balance),0) AS c FROM coin_wallets'),
+      giftsSent: count("SELECT COUNT(*) AS c FROM gift_events WHERE status='active'"),
+      giftsToday: count('SELECT COUNT(*) AS c FROM gift_events WHERE created_at >= ?', dayStart),
     },
     recentSignups: recent.map(adminUserView),
   });
@@ -11823,6 +11914,10 @@ app.get('/api/me/export', requireAuth, requireProfile, (req, res) => {
     vocabulary: db.prepare('SELECT word, meaning, example, language, created_at FROM vocabulary WHERE user_id=? ORDER BY id').all(u.id),
     following: db.prepare('SELECT u.username FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=?').all(u.id).map((r) => r.username),
     followers: db.prepare('SELECT u.username FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=?').all(u.id).map((r) => r.username),
+    coins: { balance: ensureCoinWallet(u.id).balance,
+      transactions: db.prepare('SELECT amount, balance_after, kind, reason, created_at FROM coin_transactions WHERE user_id=? ORDER BY id').all(u.id) },
+    giftsReceived: db.prepare('SELECT gift_name, cost, context_type, created_at FROM gift_events WHERE receiver_id=? AND status=? ORDER BY id').all(u.id, 'active'),
+    giftsSent: db.prepare('SELECT gift_name, cost, context_type, created_at FROM gift_events WHERE sender_id=? ORDER BY id').all(u.id),
   };
   res.setHeader('Content-Disposition', 'attachment; filename="opentalk-my-data.json"');
   res.json(data);
@@ -11866,6 +11961,11 @@ function roomView(r, userId) {
     id: r.id, title: r.title, description: r.description, category: r.category,
     language: r.language, kind: r.kind, isPrivate: !!r.is_private, status: r.status,
     hostId: r.host_id, createdAt: r.created_at, memberCount: members.length,
+    host: (() => {
+      const h = members.find((m) => m.user_id === r.host_id);
+      return h ? { id: h.user_id, name: h.name, username: h.username, avatar: avatarUrl(h),
+        isFollowing: userId !== r.host_id && isFollowing(userId, r.host_id) } : null;
+    })(),
     members: members.map((m) => ({
       id: m.user_id, name: m.name, username: m.username, avatar: avatarUrl(m),
       role: m.role, muted: !!m.muted, handRaised: !!m.hand_raised,
@@ -11908,10 +12008,12 @@ app.get('/api/rooms/:id', requireAuth, requireProfile, (req, res) => {
   const room = getRoom(req.params.id);
   if (!room || room.status !== 'open') return res.status(404).json({ ok: false, error: 'Room not found or it has ended.' });
   const messages = db.prepare(
-    `SELECT m.*, u.username, u.name FROM voice_room_messages m JOIN users u ON u.id=m.user_id
+    `SELECT m.*, u.username, u.name, u.avatar, u.avatar_updated_at FROM voice_room_messages m JOIN users u ON u.id=m.user_id
      WHERE m.room_id=? ORDER BY m.id DESC LIMIT 50`).all(room.id).reverse();
   res.json({ ok: true, room: roomView(room, req.user.id),
-    messages: messages.map((m) => ({ id: m.id, body: m.body, createdAt: m.created_at, username: m.username, name: m.name })) });
+    messages: messages.map((m) => ({ id: m.id, body: m.body, createdAt: m.created_at, username: m.username, name: m.name,
+      userId: m.user_id, avatar: avatarUrl(m),
+      gift: m.gift_event_id ? giftEventView(db.prepare('SELECT * FROM gift_events WHERE id=?').get(m.gift_event_id)) : null })) });
 });
 app.post('/api/rooms/:id/join', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const room = getRoom(req.params.id);
@@ -11925,6 +12027,9 @@ app.post('/api/rooms/:id/join', requireAuth, requireProfile, writeLimiter, (req,
   if (!existing) {
     db.prepare("INSERT INTO voice_room_members (room_id, user_id, role, muted, joined_at) VALUES (?, ?, 'listener', 1, ?)")
       .run(room.id, req.user.id, now());
+    if (room.host_id !== req.user.id) {
+      awardCoins(req.user.id, 5, 'voice_room', 'Joined a voice room', 'room', room.id, { dailyKindLimit: 2 });
+    }
   }
   const view = roomView(getRoom(room.id), req.user.id);
   for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
@@ -11992,7 +12097,8 @@ app.post('/api/rooms/:id/messages', requireAuth, requireProfile, writeLimiter, (
   if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
   const info = db.prepare('INSERT INTO voice_room_messages (room_id, user_id, body, created_at) VALUES (?, ?, ?, ?)')
     .run(room.id, req.user.id, body, now());
-  const msg = { id: Number(info.lastInsertRowid), body, createdAt: now(), username: req.user.username, name: req.user.name };
+  const msg = { id: Number(info.lastInsertRowid), body, createdAt: now(), username: req.user.username,
+    name: req.user.name, userId: req.user.id, avatar: avatarUrl(req.user) };
   for (const m of roomView(room, req.user.id).members) emitToUser(m.id, 'room:message', { roomId: room.id, message: msg });
   res.json({ ok: true, message: msg });
 });
@@ -12013,6 +12119,514 @@ app.post('/api/rooms/:id/invite', requireAuth, requireProfile, writeLimiter, (re
   notify(target.id, req.user.id, room.kind === 'live' ? 'live' : 'room', null, null, `invited you to "${room.title}"`);
   res.json({ ok: true, message: `Invitation sent to @${target.username}.` });
 });
+
+
+// ---------------------------------------------------------------- gifts & coins
+// Coins sirf app ke andar kamaye jate hain. Khareedna/payment nahi hai.
+// Balance hamesha server par hai; client ke bheje rate/count par bharosa nahi.
+const COIN_WELCOME = 100;
+const COIN_DAILY_EARN_CAP = 80;
+const COIN_DAILY_GIFT_SPEND_CAP = 5000;
+const COIN_DAILY_GIFT_COUNT_CAP = 20;
+const GIFT_CATALOG = [
+  // Saste gift: roz bhej sakte ho (5-20 coins)
+  { id: 'flower', name: 'Flower', icon: 'flower', cost: 5, color: '#ee46bc', tier: 'Everyday' },
+  { id: 'heart', name: 'Heart', icon: 'heart', cost: 8, color: '#e0245e', tier: 'Everyday' },
+  { id: 'tea', name: 'Tea', icon: 'tea', cost: 10, color: '#12b76a', tier: 'Everyday' },
+  { id: 'candy', name: 'Candy', icon: 'candy', cost: 12, color: '#f63d68', tier: 'Everyday' },
+  { id: 'balloon', name: 'Balloon', icon: 'balloon', cost: 15, color: '#2e90fa', tier: 'Everyday' },
+  { id: 'chocolate', name: 'Chocolate', icon: 'chocolate', cost: 18, color: '#93370d', tier: 'Everyday' },
+  { id: 'teddy', name: 'Teddy Bear', icon: 'teddy', cost: 20, color: '#dc6803', tier: 'Everyday' },
+  // Beech wale gift: kuch din ki kamai (25-200 coins)
+  { id: 'star', name: 'Star', icon: 'star', cost: 25, color: '#f79009', tier: 'Special' },
+  { id: 'book', name: 'Book', icon: 'book', cost: 30, color: '#079455', tier: 'Special' },
+  { id: 'coffee', name: 'Coffee', icon: 'coffee', cost: 35, color: '#b54708', tier: 'Special' },
+  { id: 'cake', name: 'Cake', icon: 'cake', cost: 50, color: '#7a5af8', tier: 'Special' },
+  { id: 'medal', name: 'Medal', icon: 'medal', cost: 75, color: '#dc6803', tier: 'Special' },
+  { id: 'trophy', name: 'Trophy', icon: 'trophy', cost: 100, color: '#b54708', tier: 'Special' },
+  { id: 'guitar', name: 'Guitar', icon: 'guitar', cost: 120, color: '#93370d', tier: 'Special' },
+  { id: 'camera', name: 'Camera', icon: 'camera', cost: 150, color: '#363f72', tier: 'Special' },
+  { id: 'bicycle', name: 'Bicycle', icon: 'bike', cost: 200, color: '#0e9384', tier: 'Special' },
+  // Mehange gift: bachat karke (300-5000 coins)
+  { id: 'gem', name: 'Gem', icon: 'gem', cost: 300, color: '#06aed4', tier: 'Luxury' },
+  { id: 'ring', name: 'Diamond Ring', icon: 'ring', cost: 400, color: '#7a5af8', tier: 'Luxury' },
+  { id: 'crown', name: 'Crown', icon: 'crown', cost: 500, color: '#b54708', tier: 'Luxury' },
+  { id: 'car', name: 'Sports Car', icon: 'car', cost: 750, color: '#d92d20', tier: 'Luxury' },
+  { id: 'yacht', name: 'Yacht', icon: 'yacht', cost: 1000, color: '#175cd3', tier: 'Luxury' },
+  { id: 'plane', name: 'Private Plane', icon: 'plane', cost: 1500, color: '#363f72', tier: 'Luxury' },
+  { id: 'rocket', name: 'Rocket', icon: 'rocket', cost: 2000, color: '#6941c6', tier: 'Luxury' },
+  { id: 'island', name: 'Island', icon: 'island', cost: 3000, color: '#079455', tier: 'Luxury' },
+  { id: 'castle', name: 'Castle', icon: 'castle', cost: 4000, color: '#6941c6', tier: 'Luxury' },
+  { id: 'palace', name: 'Palace', icon: 'palace', cost: 5000, color: '#b54708', tier: 'Luxury' },
+];
+const GIFT_BY_ID = new Map(GIFT_CATALOG.map((g) => [g.id, g]));
+const COIN_EARN_RULES = [
+  { kind: 'daily_checkin', label: 'Daily check-in', coins: 25, dailyLimit: 1 },
+  { kind: 'moment', label: 'Post a moment', coins: 5, dailyLimit: 3 },
+  { kind: 'correction', label: 'Help with a correction', coins: 5, dailyLimit: 5 },
+  { kind: 'voice_room', label: 'Join a voice room', coins: 5, dailyLimit: 2 },
+];
+function coinDayStart(ts = now()) {
+  const IST = 5.5 * 3600 * 1000;
+  return Math.floor((ts + IST) / 86400000) * 86400000 - IST;
+}
+function coinDayKey(ts = now()) {
+  return new Date(ts + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+}
+function ensureCoinWallet(userId) {
+  const t = now();
+  const inserted = db.prepare(
+    'INSERT OR IGNORE INTO coin_wallets (user_id, balance, frozen, created_at, updated_at) VALUES (?, ?, 0, ?, ?)'
+  ).run(userId, COIN_WELCOME, t, t);
+  if (inserted.changes) {
+    db.prepare(
+      `INSERT OR IGNORE INTO coin_transactions
+         (user_id, amount, balance_after, kind, reason, dedupe_key, created_at)
+       VALUES (?, ?, ?, 'welcome', 'Welcome coins', ?, ?)`
+    ).run(userId, COIN_WELCOME, COIN_WELCOME, `welcome:${userId}`, t);
+  }
+  return db.prepare('SELECT * FROM coin_wallets WHERE user_id = ?').get(userId);
+}
+function coinTxView(r) {
+  return {
+    id: r.id, amount: r.amount, balanceAfter: r.balance_after, kind: r.kind,
+    reason: r.reason || '', referenceType: r.reference_type || null,
+    referenceId: r.reference_id || null, createdAt: r.created_at,
+  };
+}
+function earnedToday(userId, kind) {
+  const row = db.prepare(
+    `SELECT COUNT(*) AS c, COALESCE(SUM(amount),0) AS total FROM coin_transactions
+     WHERE user_id = ? AND amount > 0 AND created_at >= ?
+       AND kind IN ('daily_checkin','moment','correction','voice_room')
+       ${kind ? 'AND kind = ?' : ''}`
+  ).get(...(kind ? [userId, coinDayStart(), kind] : [userId, coinDayStart()]));
+  return row || { c: 0, total: 0 };
+}
+function awardCoins(userId, amount, kind, reason, referenceType, referenceId, opts = {}) {
+  amount = Math.floor(Number(amount) || 0);
+  if (!userId || amount <= 0) return { awarded: 0, balance: ensureCoinWallet(userId).balance };
+  const wallet = ensureCoinWallet(userId);
+  if (wallet.frozen) return { awarded: 0, balance: wallet.balance, frozen: true };
+  const dedupeKey = opts.dedupeKey
+    || (referenceType && referenceId ? `${kind}:${referenceType}:${referenceId}:${userId}` : null);
+  if (dedupeKey && db.prepare('SELECT 1 FROM coin_transactions WHERE dedupe_key = ?').get(dedupeKey)) {
+    return { awarded: 0, balance: wallet.balance, duplicate: true };
+  }
+  if (opts.dailyKindLimit) {
+    const today = earnedToday(userId, kind);
+    if (today.c >= opts.dailyKindLimit) return { awarded: 0, balance: wallet.balance, limitReached: true };
+  }
+  const earned = earnedToday(userId).total;
+  const allowed = Math.max(0, Math.min(amount, COIN_DAILY_EARN_CAP - earned));
+  if (!allowed) return { awarded: 0, balance: wallet.balance, limitReached: true };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const fresh = ensureCoinWallet(userId);
+    if (fresh.frozen) { db.exec('ROLLBACK'); return { awarded: 0, balance: fresh.balance, frozen: true }; }
+    if (dedupeKey && db.prepare('SELECT 1 FROM coin_transactions WHERE dedupe_key = ?').get(dedupeKey)) {
+      db.exec('ROLLBACK');
+      return { awarded: 0, balance: fresh.balance, duplicate: true };
+    }
+    const balanceAfter = fresh.balance + allowed;
+    db.prepare('UPDATE coin_wallets SET balance = ?, updated_at = ? WHERE user_id = ?')
+      .run(balanceAfter, now(), userId);
+    db.prepare(
+      `INSERT INTO coin_transactions
+         (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(userId, allowed, balanceAfter, kind, reason || '', referenceType || null,
+      referenceId || null, dedupeKey, now());
+    db.exec('COMMIT');
+    emitToUser(userId, 'coins:update', { balance: balanceAfter });
+    return { awarded: allowed, balance: balanceAfter };
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw e;
+  }
+}
+function giftEventView(g) {
+  if (!g) return null;
+  const catalog = GIFT_BY_ID.get(g.gift_id) || {};
+  return {
+    id: g.id, giftId: g.gift_id, name: g.gift_name, icon: g.icon,
+    color: catalog.color || '#7a5af8', cost: g.cost,
+    senderId: g.sender_id, receiverId: g.receiver_id,
+    contextType: g.context_type, contextId: g.context_id || null,
+    note: g.note || '', status: g.status, refunded: !!g.refunded_at,
+    createdAt: g.created_at,
+  };
+}
+function giftForMessage(m) {
+  if (m.gift_event_id) {
+    const g = db.prepare('SELECT * FROM gift_events WHERE id = ?').get(m.gift_event_id);
+    if (g) return giftEventView(g);
+  }
+  const catalog = GIFT_BY_ID.get(m.gift_id || '');
+  return catalog ? { giftId: catalog.id, name: catalog.name, icon: catalog.icon, color: catalog.color, cost: catalog.cost, status: 'active' } : null;
+}
+function giftSummaryFor(userId) {
+  const total = db.prepare(
+    "SELECT COUNT(*) AS c, COALESCE(SUM(cost),0) AS coins FROM gift_events WHERE receiver_id = ? AND status = 'active'"
+  ).get(userId);
+  const byGift = db.prepare(
+    `SELECT gift_id, gift_name, icon, COUNT(*) AS c FROM gift_events
+     WHERE receiver_id = ? AND status = 'active'
+     GROUP BY gift_id, gift_name, icon ORDER BY c DESC, gift_name ASC`
+  ).all(userId).map((r) => ({
+    giftId: r.gift_id, name: r.gift_name, icon: r.icon,
+    color: (GIFT_BY_ID.get(r.gift_id) || {}).color || '#7a5af8', count: r.c,
+  }));
+  const recent = db.prepare(
+    `SELECT g.*, u.name AS sender_name, u.username AS sender_username,
+       u.avatar AS sender_avatar, u.avatar_updated_at AS sender_avatar_updated_at
+     FROM gift_events g JOIN users u ON u.id = g.sender_id
+     WHERE g.receiver_id = ? AND g.status = 'active'
+     ORDER BY g.id DESC LIMIT 20`
+  ).all(userId).map((g) => ({
+    ...giftEventView(g),
+    sender: {
+      id: g.sender_id, name: g.sender_name, username: g.sender_username,
+      avatar: avatarUrl({ username: g.sender_username, avatar: g.sender_avatar, avatar_updated_at: g.sender_avatar_updated_at }),
+    },
+  }));
+  return { total: total.c, coinsValue: total.coins, byGift, recent };
+}
+function coinWalletView(userId) {
+  const wallet = ensureCoinWallet(userId);
+  const history = db.prepare(
+    'SELECT * FROM coin_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100'
+  ).all(userId).map(coinTxView);
+  const today = earnedToday(userId);
+  const checkin = db.prepare(
+    "SELECT 1 FROM coin_transactions WHERE user_id = ? AND dedupe_key = ?"
+  ).get(userId, `daily_checkin:${userId}:${coinDayKey()}`);
+  const sent = db.prepare(
+    "SELECT COUNT(*) AS c, COALESCE(SUM(cost),0) AS coins FROM gift_events WHERE sender_id = ?"
+  ).get(userId);
+  return {
+    balance: wallet.balance, frozen: !!wallet.frozen,
+    catalog: GIFT_CATALOG,
+    earnRules: COIN_EARN_RULES.map((r) => ({
+      ...r, doneToday: earnedToday(userId, r.kind).c,
+    })),
+    earnedToday: today.total, dailyEarnCap: COIN_DAILY_EARN_CAP,
+    checkInAvailable: !checkin && !wallet.frozen,
+    history,
+    giftsReceived: giftSummaryFor(userId),
+    giftsSent: { total: sent.c, coinsValue: sent.coins },
+    note: 'Coins are earned in OpenTalk. Coins cannot be bought with money.',
+  };
+}
+app.get('/api/me/coins', requireAuth, requireProfile, (req, res) => {
+  res.json({ ok: true, ...coinWalletView(req.user.id) });
+});
+app.post('/api/me/coins/check-in', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const result = awardCoins(req.user.id, 25, 'daily_checkin', 'Daily check-in', null, null, {
+    dedupeKey: `daily_checkin:${req.user.id}:${coinDayKey()}`, dailyKindLimit: 1,
+  });
+  if (result.frozen) return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Coins are paused on your account by the admin.' });
+  if (!result.awarded) {
+    return res.json({ ok: true, awarded: 0, balance: result.balance,
+      message: result.limitReached ? 'Today’s earning limit is complete.' : 'Today’s check-in coins are already collected.', ...coinWalletView(req.user.id) });
+  }
+  res.json({ ok: true, awarded: result.awarded, balance: result.balance,
+    message: `You earned ${result.awarded} coins.`, ...coinWalletView(req.user.id) });
+});
+app.get('/api/users/:username/gifts', requireAuth, requireProfile, (req, res) => {
+  const target = findUserByUsername(req.params.username);
+  if (!target || !target.name || botHiddenFromViewer(target, req.user)) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+  if (target.id !== req.user.id && (target.suspended || isBlockedEither(req.user.id, target.id))) {
+    return res.status(404).json({ ok: false, error: 'User not found.' });
+  }
+  res.json({ ok: true, gifts: giftSummaryFor(target.id) });
+});
+app.post('/api/gifts/send', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const body = req.body || {};
+  const gift = GIFT_BY_ID.get(String(body.giftId || ''));
+  if (!gift) return res.status(400).json({ ok: false, error: 'Choose a gift from the list.' });
+  const contextType = String(body.contextType || 'profile');
+  if (!['chat', 'room', 'profile'].includes(contextType)) {
+    return res.status(400).json({ ok: false, error: 'Choose where to send the gift.' });
+  }
+  const idempotencyKey = String(body.idempotencyKey || '').trim();
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(idempotencyKey)) {
+    return res.status(400).json({ ok: false, error: 'Gift request is not valid. Please try again.' });
+  }
+  const note = String(body.note || '').trim().slice(0, 80);
+  if (note && wordFilterHit(note)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  }
+  let receiver = null;
+  const receiverUsername = body.receiverUsername || body.recipientUsername;
+  const receiverId = body.receiverId ?? body.recipientId;
+  if (receiverUsername) receiver = findUserByUsername(receiverUsername);
+  else if (Number.isInteger(Number(receiverId))) {
+    receiver = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(receiverId));
+  }
+  if (!receiver || !receiver.name || !receiver.username || botHiddenFromViewer(receiver, req.user)) {
+    return res.status(404).json({ ok: false, error: 'Gift receiver was not found.' });
+  }
+  if (receiver.id === req.user.id) return res.status(400).json({ ok: false, error: 'You cannot send a gift to yourself.' });
+  if (receiver.suspended) return res.status(403).json({ ok: false, error: 'This user is suspended right now.' });
+  if (isBlockedEither(req.user.id, receiver.id)) return res.status(403).json({ ok: false, error: 'You cannot send a gift to this user.' });
+  if (ageGroupMismatch(req.user, receiver)) {
+    return res.status(403).json({ ok: false, code: 'age_group', error: 'For safety, gifts cannot be sent between a 13-17 and an 18+ account.' });
+  }
+  const contextId = contextType === 'profile' ? null : Number(body.contextId || body.chatId || body.roomId);
+  let chat = null;
+  let room = null;
+  if (contextType === 'chat') {
+    if (!Number.isInteger(contextId)) return res.status(400).json({ ok: false, error: 'Chat was not found.' });
+    const check = canSend(contextId, req.user.id);
+    if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+    chat = check.chat;
+    if (chat.type === 'saved' || !isMember(contextId, receiver.id)) {
+      return res.status(403).json({ ok: false, error: 'Gift receiver is not in this chat.' });
+    }
+  } else if (contextType === 'room') {
+    room = getRoom(contextId);
+    if (!room || room.status !== 'open') return res.status(404).json({ ok: false, error: 'Room not found or it has ended.' });
+    const senderMember = db.prepare('SELECT 1 FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
+    const receiverMember = db.prepare('SELECT 1 FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, receiver.id);
+    if (!senderMember || !receiverMember) return res.status(403).json({ ok: false, error: 'Both people must be in the room to send a gift.' });
+  } else {
+    const existingDm = db.prepare(
+      `SELECT c.id FROM chats c
+       JOIN chat_members a ON a.chat_id=c.id AND a.user_id=?
+       JOIN chat_members b ON b.chat_id=c.id AND b.user_id=?
+       WHERE c.type='dm' LIMIT 1`
+    ).get(req.user.id, receiver.id);
+    const strangerRule = receiver.stranger_messages || 'everyone';
+    if (!existingDm && strangerRule === 'nobody') {
+      return res.status(403).json({ ok: false, code: 'stranger_messages', error: 'This user does not accept gifts from people they do not know.' });
+    }
+    if (!existingDm && strangerRule === 'followers' && !isFollowing(receiver.id, req.user.id)) {
+      return res.status(403).json({ ok: false, code: 'stranger_messages', error: 'This user only accepts gifts from people they follow.' });
+    }
+  }
+  const existingGift = db.prepare(
+    'SELECT * FROM gift_events WHERE sender_id = ? AND idempotency_key = ?'
+  ).get(req.user.id, idempotencyKey);
+  if (existingGift) {
+    const same = existingGift.receiver_id === receiver.id && existingGift.gift_id === gift.id
+      && existingGift.context_type === contextType
+      && (existingGift.context_id || null) === (contextId || null);
+    if (!same) return res.status(409).json({ ok: false, error: 'This gift request was already used. Please try again.' });
+    return res.json({ ok: true, duplicate: true, gift: giftEventView(existingGift),
+      balance: ensureCoinWallet(req.user.id).balance, message: 'Gift already sent. Coins were not taken again.' });
+  }
+  const senderWallet = ensureCoinWallet(req.user.id);
+  const receiverWallet = ensureCoinWallet(receiver.id);
+  if (senderWallet.frozen) return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Coins are paused on your account by the admin.' });
+  if (receiverWallet.frozen) return res.status(403).json({ ok: false, code: 'coins_frozen', error: 'Gifts are paused for this user right now.' });
+  const todayGifts = db.prepare(
+    'SELECT COUNT(*) AS c, COALESCE(SUM(cost),0) AS spent FROM gift_events WHERE sender_id=? AND created_at>=?'
+  ).get(req.user.id, coinDayStart());
+  if (senderWallet.balance < gift.cost) {
+    return res.status(400).json({ ok: false, code: 'insufficient_coins',
+      error: `You need ${gift.cost} coins for this gift. Your balance is ${senderWallet.balance} coins. Earn coins by daily check-in and learning activity.`,
+      balance: senderWallet.balance, needed: gift.cost });
+  }
+  if (todayGifts.c >= COIN_DAILY_GIFT_COUNT_CAP || todayGifts.spent + gift.cost > COIN_DAILY_GIFT_SPEND_CAP) {
+    return res.status(400).json({ ok: false, code: 'gift_daily_limit', error: 'Today’s gift limit is complete. Please try tomorrow.' });
+  }
+  let event = null;
+  let message = null;
+  let roomMessage = null;
+  let balanceAfter = senderWallet.balance;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const duplicate = db.prepare(
+      'SELECT * FROM gift_events WHERE sender_id = ? AND idempotency_key = ?'
+    ).get(req.user.id, idempotencyKey);
+    if (duplicate) {
+      db.exec('ROLLBACK');
+      return res.json({ ok: true, duplicate: true, gift: giftEventView(duplicate),
+        balance: ensureCoinWallet(req.user.id).balance, message: 'Gift already sent. Coins were not taken again.' });
+    }
+    const debit = db.prepare(
+      'UPDATE coin_wallets SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND frozen = 0 AND balance >= ?'
+    ).run(gift.cost, now(), req.user.id, gift.cost);
+    if (!debit.changes) {
+      db.exec('ROLLBACK');
+      const fresh = ensureCoinWallet(req.user.id);
+      return res.status(400).json({ ok: false, code: fresh.frozen ? 'coins_frozen' : 'insufficient_coins',
+        error: fresh.frozen ? 'Coins are paused on your account by the admin.' : `You need ${gift.cost} coins for this gift. Your balance is ${fresh.balance} coins.`,
+        balance: fresh.balance, needed: gift.cost });
+    }
+    balanceAfter = ensureCoinWallet(req.user.id).balance;
+    const info = db.prepare(
+      `INSERT INTO gift_events
+         (sender_id, receiver_id, gift_id, gift_name, icon, cost, context_type, context_id, note, idempotency_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.user.id, receiver.id, gift.id, gift.name, gift.icon, gift.cost,
+      contextType, contextId || null, note, idempotencyKey, now());
+    const eventId = Number(info.lastInsertRowid);
+    db.prepare(
+      `INSERT INTO coin_transactions
+         (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
+       VALUES (?, ?, ?, 'gift_sent', ?, 'gift', ?, ?, ?)`
+    ).run(req.user.id, -gift.cost, balanceAfter,
+      `Sent ${gift.name} gift to @${receiver.username}`, eventId,
+      `gift_sent:${eventId}`, now());
+    if (contextType === 'chat') {
+      message = insertMessage(chat.id, req.user.id,
+        `Sent a ${gift.name} gift to ${receiver.name || '@' + receiver.username}${note ? `: ${note}` : ''}`,
+        { type: 'gift', giftId: gift.id, giftEventId: eventId });
+      db.prepare('UPDATE gift_events SET message_id = ? WHERE id = ?').run(message.id, eventId);
+    } else if (contextType === 'room') {
+      const roomInfo = db.prepare(
+        'INSERT INTO voice_room_messages (room_id, user_id, body, gift_event_id, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(room.id, req.user.id,
+        `sent a ${gift.name} gift to @${receiver.username}${note ? `: ${note}` : ''}`, eventId, now());
+      const roomMessageId = Number(roomInfo.lastInsertRowid);
+      db.prepare('UPDATE gift_events SET room_message_id = ? WHERE id = ?').run(roomMessageId, eventId);
+      roomMessage = { id: roomMessageId, body: `sent a ${gift.name} gift to @${receiver.username}${note ? `: ${note}` : ''}`,
+        createdAt: now(), username: req.user.username, name: req.user.name };
+    }
+    event = db.prepare('SELECT * FROM gift_events WHERE id = ?').get(eventId);
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw e;
+  }
+  if (message) broadcastMessage(message);
+  if (roomMessage) {
+    roomMessage.gift = giftEventView(event);
+    for (const m of roomView(room, req.user.id).members) {
+      emitToUser(m.id, 'room:message', { roomId: room.id, message: roomMessage });
+      emitToUser(m.id, 'room:gift', { roomId: room.id, gift: giftEventView(event), message: roomMessage });
+    }
+  }
+  notify(receiver.id, req.user.id, 'gift', null, null,
+    `sent you a ${gift.name} gift (${gift.cost} coins)${note ? `: ${note}` : ''}`);
+  emitToUser(req.user.id, 'coins:update', { balance: balanceAfter });
+  emitToUser(receiver.id, 'gift:received', { gift: giftEventView(event) });
+  res.json({ ok: true, gift: giftEventView(event), balance: balanceAfter,
+    message: message ? messageView(message, req.user.id) : null,
+    roomMessage,
+    text: `${gift.name} gift sent to @${receiver.username}.` });
+});
+
+// Admin: coins/gift hisaab, freeze, adjustment, galat gift hatana/refund.
+app.get('/api/admin/coins', requireAuth, requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const users = db.prepare(
+    `SELECT u.* FROM users u WHERE COALESCE(u.is_bot,0)=0
+       ${q ? "AND (lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(u.username,'')) LIKE ? ESCAPE '\\' OR lower(u.email) LIKE ? ESCAPE '\\')" : ''}
+     ORDER BY u.created_at DESC LIMIT 50`
+  ).all(...(q ? [like, like, like] : [])).map(adminUserView);
+  const gifts = db.prepare(
+    `SELECT g.*, s.username AS sender_username, r.username AS receiver_username
+     FROM gift_events g JOIN users s ON s.id=g.sender_id JOIN users r ON r.id=g.receiver_id
+     ORDER BY g.id DESC LIMIT 100`
+  ).all().map((g) => ({ ...giftEventView(g), senderUsername: g.sender_username, receiverUsername: g.receiver_username }));
+  const transactions = db.prepare(
+    `SELECT t.*, u.username FROM coin_transactions t JOIN users u ON u.id=t.user_id
+     ORDER BY t.id DESC LIMIT 100`
+  ).all().map((t) => ({ ...coinTxView(t), userId: t.user_id, username: t.username }));
+  const totals = db.prepare(
+    `SELECT (SELECT COALESCE(SUM(balance),0) FROM coin_wallets) AS coinsInWallets,
+       (SELECT COUNT(*) FROM gift_events WHERE status='active') AS giftsSent,
+       (SELECT COALESCE(SUM(cost),0) FROM gift_events WHERE status='active') AS giftCoinsSpent,
+       (SELECT COUNT(*) FROM coin_wallets WHERE frozen=1) AS frozenUsers`
+  ).get();
+  res.json({ ok: true, totals, users, gifts, transactions, catalog: GIFT_CATALOG });
+});
+app.patch('/api/admin/coins/users/:id', requireAuth, requireAdmin, (req, res) => {
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
+  if (!target || target.is_bot) return res.status(404).json({ ok: false, error: 'User not found.' });
+  const body = req.body || {};
+  const wallet = ensureCoinWallet(target.id);
+  let balance = wallet.balance;
+  if (body.frozen !== undefined) {
+    if (typeof body.frozen !== 'boolean') return res.status(400).json({ ok: false, error: 'Send frozen as true or false.' });
+    db.prepare('UPDATE coin_wallets SET frozen=?, updated_at=? WHERE user_id=?')
+      .run(body.frozen ? 1 : 0, now(), target.id);
+    auditAdmin(req, body.frozen ? 'coins_freeze' : 'coins_unfreeze', 'user', target.id,
+      `@${target.username || target.email} coins ${body.frozen ? 'frozen' : 'unfrozen'}`);
+  }
+  if (body.adjustment !== undefined) {
+    const adjustment = Math.floor(Number(body.adjustment));
+    const reason = String(body.reason || '').trim().slice(0, 200);
+    if (!Number.isInteger(adjustment) || adjustment === 0 || Math.abs(adjustment) > 1000) {
+      return res.status(400).json({ ok: false, error: 'Adjustment must be between -1000 and 1000, not zero.' });
+    }
+    if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the coin adjustment.' });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const fresh = ensureCoinWallet(target.id);
+      balance = fresh.balance + adjustment;
+      if (balance < 0) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({ ok: false, error: 'Balance cannot go below zero.' });
+      }
+      db.prepare('UPDATE coin_wallets SET balance=?, updated_at=? WHERE user_id=?')
+        .run(balance, now(), target.id);
+      db.prepare(
+        `INSERT INTO coin_transactions
+           (user_id, amount, balance_after, kind, reason, reference_type, reference_id, created_at)
+         VALUES (?, ?, ?, 'admin_adjustment', ?, 'admin', ?, ?)`
+      ).run(target.id, adjustment, balance, reason, req.user.id, now());
+      db.exec('COMMIT');
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw e;
+    }
+    auditAdmin(req, 'coins_adjust', 'user', target.id,
+      `@${target.username || target.email}: ${adjustment > 0 ? '+' : ''}${adjustment} coins. ${reason}`);
+    emitToUser(target.id, 'coins:update', { balance });
+  }
+  const fresh = ensureCoinWallet(target.id);
+  res.json({ ok: true, user: adminUserView(target), balance: fresh.balance, frozen: !!fresh.frozen,
+    message: 'Coin settings saved.' });
+});
+app.delete('/api/admin/gifts/:id', requireAuth, requireAdmin, (req, res) => {
+  const gift = db.prepare('SELECT * FROM gift_events WHERE id = ?').get(Number(req.params.id));
+  if (!gift) return res.status(404).json({ ok: false, error: 'Gift not found.' });
+  const refund = !!(req.body && req.body.refund);
+  let refunded = false;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const fresh = db.prepare('SELECT * FROM gift_events WHERE id = ?').get(gift.id);
+    if (fresh.status !== 'removed') {
+      db.prepare("UPDATE gift_events SET status='removed' WHERE id=?").run(fresh.id);
+    }
+    if (refund && !fresh.refunded_at) {
+      const wallet = ensureCoinWallet(fresh.sender_id);
+      const balanceAfter = wallet.balance + fresh.cost;
+      db.prepare('UPDATE coin_wallets SET balance=?, updated_at=? WHERE user_id=?')
+        .run(balanceAfter, now(), fresh.sender_id);
+      db.prepare(
+        `INSERT OR IGNORE INTO coin_transactions
+           (user_id, amount, balance_after, kind, reason, reference_type, reference_id, dedupe_key, created_at)
+         VALUES (?, ?, ?, 'gift_refund', ?, 'gift', ?, ?, ?)`
+      ).run(fresh.sender_id, fresh.cost, balanceAfter,
+        `Refund for removed ${fresh.gift_name} gift`, fresh.id, `gift_refund:${fresh.id}`, now());
+      db.prepare('UPDATE gift_events SET refunded_at=? WHERE id=?').run(now(), fresh.id);
+      refunded = true;
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw e;
+  }
+  auditAdmin(req, 'gift_remove', 'gift', gift.id,
+    `${gift.gift_name} gift removed${refund ? ' with refund' : ''}`);
+  const updated = db.prepare('SELECT * FROM gift_events WHERE id = ?').get(gift.id);
+  if (updated.message_id) {
+    const m = db.prepare('SELECT * FROM messages WHERE id=?').get(updated.message_id);
+    if (m) for (const uid of chatMembers(m.chat_id)) emitToUser(uid, 'message:update', { message: messageView(m, uid) });
+  }
+  emitToUser(gift.sender_id, 'coins:update', { balance: ensureCoinWallet(gift.sender_id).balance });
+  res.json({ ok: true, gift: giftEventView(updated), refunded,
+    message: refunded ? 'Gift removed and coins refunded.' : 'Gift removed.' });
+});
+
 
 // ---------------------------------------------------------------- pages
 function servePage(file) {
@@ -12080,7 +12694,7 @@ io.on('connection', (socket) => {
     if (wordFilterHit(body)) return reply({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
     const check = canSend(chatId, user.id);
     if (!check.ok) return reply({ ok: false, error: check.error });
-    const replyCheck = validateReplyTo(chatId, payload && payload.replyToId);
+    const replyCheck = validateReplyTo(chatId, payload && payload.replyToId, user.id);
     if (!replyCheck.ok) return reply({ ok: false, error: replyCheck.error });
     const m = insertMessage(chatId, user.id, body, { replyToId: replyCheck.id });
     broadcastMessage(m);
@@ -12090,6 +12704,11 @@ io.on('connection', (socket) => {
   socket.on('typing', (payload) => {
     const chatId = Number(payload && payload.chatId);
     if (!isMember(chatId, user.id)) return;
+    const chatRow = db.prepare('SELECT type FROM chats WHERE id = ?').get(chatId);
+    if (chatRow && chatRow.type === 'dm') {
+      const other = chatMembers(chatId).find((uid) => uid !== user.id);
+      if (other && isBlockedEither(user.id, other)) return;
+    }
     for (const uid of chatMembers(chatId)) {
       if (uid !== user.id) {
         emitToUser(uid, 'typing', {
