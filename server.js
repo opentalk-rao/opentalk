@@ -367,6 +367,34 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   );
   CREATE INDEX IF NOT EXISTS idx_reminders_due ON message_reminders(status, remind_at);
   `);
+  // --- 2026-12-22 language exchange (HelloTalk jaisa, apna design) ---
+  addCol('users', 'native_language', "native_language TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'learning_language', "learning_language TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'country', "country TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'age_group', "age_group TEXT NOT NULL DEFAULT ''");
+  addCol('users', 'discover_visible', 'discover_visible INTEGER NOT NULL DEFAULT 1');
+  addCol('users', 'stranger_messages', "stranger_messages TEXT NOT NULL DEFAULT 'everyone'");
+  addCol('posts', 'language', "language TEXT NOT NULL DEFAULT ''");
+  addCol('posts', 'is_moment', 'is_moment INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS moment_corrections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    corrected_text TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_moment_corr_post ON moment_corrections(post_id, id);
+  CREATE TABLE IF NOT EXISTS message_corrections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    corrected_text TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_msg_corr_msg ON message_corrections(message_id, id);
+  `);
   // Saved Messages ke liye chats.type me 'saved' bhi chahiye: purani CHECK
   // rok ho to table surakshit tareeke se dobara banao, data waisa hi rakho.
   {
@@ -1056,6 +1084,18 @@ function activeNote(userId) {
       .get(userId, now()) || null;
   } catch { return null; }
 }
+// Language exchange ki list: profile/discover/moments me yahi bhasha-desh.
+const LANGUAGES = ['Hindi','English','Spanish','French','German','Japanese','Korean',
+  'Chinese','Arabic','Portuguese','Russian','Italian','Bengali','Tamil','Telugu',
+  'Marathi','Urdu','Punjabi','Gujarati','Kannada','Malayalam','Turkish',
+  'Indonesian','Vietnamese','Thai'];
+const COUNTRIES = ['India','Pakistan','Bangladesh','Nepal','Sri Lanka','United States',
+  'United Kingdom','Canada','Australia','UAE','Saudi Arabia','Japan','South Korea',
+  'China','Spain','France','Germany','Italy','Brazil','Mexico','Russia','Turkey',
+  'Indonesia','Egypt','Nigeria','Philippines','Vietnam','Thailand','Other'];
+function ageGroupMismatch(a, b) {
+  return !!(a && b && a.age_group && b.age_group && a.age_group !== b.age_group);
+}
 function publicUser(u) {
   if (!u) return null;
   const note = activeNote(u.id);
@@ -1064,6 +1104,8 @@ function publicUser(u) {
     avatar: avatarUrl(u), verified: verifiedOf(u),
     badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u),
     isBot: isBotUser(u), botCategory: u.bot_category || null,
+    nativeLanguage: u.native_language || '', learningLanguage: u.learning_language || '',
+    country: u.country || '', ageGroup: u.age_group || '',
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
     lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
     note: note ? note.body : null,
@@ -1076,6 +1118,8 @@ function meUser(u) {
     ...publicUser(u), email: u.email, isAdmin: isAdminUser(u),
     profileComplete: !!(u.name && u.username),
     grantedEffects: grantedEffectsOf(u),
+    discoverVisible: u.discover_visible === undefined ? true : !!u.discover_visible,
+    strangerMessages: u.stranger_messages || 'everyone',
   };
 }
 function parseCookies(req) {
@@ -1791,6 +1835,34 @@ app.patch('/api/me', requireAuth, (req, res) => {
     if (about.length > 140) return res.status(400).json({ ok: false, error: 'Keep About under 140 characters.' });
     updates.about = about;
   }
+  if (body.nativeLanguage !== undefined) {
+    const v = String(body.nativeLanguage).trim();
+    if (v && !LANGUAGES.includes(v)) return res.status(400).json({ ok: false, error: 'Choose your native language from the list.' });
+    updates.native_language = v;
+  }
+  if (body.learningLanguage !== undefined) {
+    const v = String(body.learningLanguage).trim();
+    if (v && !LANGUAGES.includes(v)) return res.status(400).json({ ok: false, error: 'Choose the language you are learning from the list.' });
+    updates.learning_language = v;
+  }
+  if (body.country !== undefined) {
+    const v = String(body.country).trim();
+    if (v && !COUNTRIES.includes(v)) return res.status(400).json({ ok: false, error: 'Choose your country from the list.' });
+    updates.country = v;
+  }
+  if (body.ageGroup !== undefined) {
+    const v = String(body.ageGroup).trim();
+    if (!['', 'teen', 'adult'].includes(v)) return res.status(400).json({ ok: false, error: 'Choose your age group: 13-17 or 18+.' });
+    updates.age_group = v;
+  }
+  if (body.discoverVisible !== undefined) updates.discover_visible = body.discoverVisible ? 1 : 0;
+  if (body.strangerMessages !== undefined) {
+    const v = String(body.strangerMessages).trim();
+    if (!['everyone', 'followers', 'nobody'].includes(v)) {
+      return res.status(400).json({ ok: false, error: 'Choose who can start a chat with you.' });
+    }
+    updates.stranger_messages = v;
+  }
   if (body.showLastSeen !== undefined) updates.show_last_seen = body.showLastSeen ? 1 : 0;
   if (body.readReceipts !== undefined) updates.read_receipts = body.readReceipts ? 1 : 0;
   const keys = Object.keys(updates);
@@ -2048,6 +2120,7 @@ function chatSummary(chat, userId) {
     ).get(chat.id, userId);
     other = otherRow ? {
       ...publicUser(otherRow),
+      isFollowing: isFollowing(userId, otherRow.id),
       online: presence.has(otherRow.id) && presence.get(otherRow.id).size > 0,
     } : null;
     title = other ? (other.name || `@${other.username}`) : 'Deleted user';
@@ -2115,6 +2188,21 @@ app.post('/api/chats/dm', requireAuth, requireProfile, (req, res) => {
      WHERE c.type = 'dm' LIMIT 1`
   ).get(req.user.id, target.id);
   if (existing) return res.json({ ok: true, chat: chatSummary(existing, req.user.id) });
+  if (ageGroupMismatch(req.user, target)) {
+    return res.status(403).json({ ok: false, code: 'age_group',
+      error: 'For safety, a new chat cannot start between a 13-17 and an 18+ account.' });
+  }
+  const strangerRule = target.stranger_messages || 'everyone';
+  if (strangerRule === 'nobody') {
+    return res.status(403).json({ ok: false, code: 'stranger_messages',
+      error: 'This user does not accept new chats from people they do not know.' });
+  }
+  if (strangerRule === 'followers'
+      && !db.prepare('SELECT 1 FROM follows WHERE follower_id=? AND following_id=?')
+        .get(target.id, req.user.id)) {
+    return res.status(403).json({ ok: false, code: 'stranger_messages',
+      error: 'This user only accepts new chats from people they follow.' });
+  }
   const t = now();
   const info = db.prepare("INSERT INTO chats (type, created_by, created_at) VALUES ('dm', ?, ?)")
     .run(req.user.id, t);
@@ -2197,6 +2285,15 @@ function messageView(m, userId) {
       myVote: mine ? mine.option_index : null,
     };
   }
+  const corrections = deleted ? [] : db.prepare(
+    `SELECT c.id, c.corrected_text, c.note, c.created_at, c.user_id,
+       u.name AS author_name, u.username AS author_username
+     FROM message_corrections c JOIN users u ON u.id = c.user_id
+     WHERE c.message_id = ? ORDER BY c.id ASC LIMIT 20`).all(m.id).map((c) => ({
+      id: c.id, correctedText: c.corrected_text, note: c.note || '',
+      authorId: c.user_id, authorName: c.author_name, authorUsername: c.author_username,
+      mine: c.user_id === userId, createdAt: c.created_at,
+    }));
   const starred = !deleted && !!db.prepare(
     'SELECT 1 FROM starred_messages WHERE user_id = ? AND message_id = ?').get(userId, m.id);
   return {
@@ -2229,6 +2326,7 @@ function messageView(m, userId) {
     deletedEveryone: deleted,
     forwarded: !!m.forwarded,
     starred,
+    corrections,
     poll,
     location: !deleted && m.type === 'location' && m.location_lat !== null && m.location_lat !== undefined
       ? { lat: m.location_lat, lng: m.location_lng } : null,
@@ -2915,6 +3013,8 @@ function postView(p, userId) {
     }));
   return {
     id: p.id, type: p.type, caption: p.caption || '',
+    language: p.language || '', isMoment: !!p.is_moment,
+    correctionCount: db.prepare('SELECT COUNT(*) AS c FROM moment_corrections WHERE post_id=?').get(p.id).c,
     mediaUrl: p.media_path ? `/api/posts/${p.id}/media` : null,
     mediaMime: p.media_mime || null,
     mediaItems,
@@ -4531,6 +4631,213 @@ app.get('/api/search/messages', requireAuth, requireProfile, (req, res) => {
       chatTitle: m.chat_type === 'saved' ? 'Saved Messages' : (m.chat_name || null),
     })),
   });
+});
+
+
+// ------------------------------------------------- language exchange
+// HelloTalk jaisa: bhasha seekhne wale asal log, moments, correction.
+// Koi fake user nahi; discover me sirf asal profile-complete user aate hain.
+app.get('/api/languages', requireAuth, requireProfile, (req, res) => {
+  res.json({ ok: true, languages: LANGUAGES, countries: COUNTRIES });
+});
+
+app.get('/api/discover', requireAuth, requireProfile, (req, res) => {
+  const native = String(req.query.native || '').trim();
+  const learning = String(req.query.learning || '').trim();
+  const country = String(req.query.country || '').trim();
+  const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  if (native && !LANGUAGES.includes(native)) return res.status(400).json({ ok: false, error: 'Choose a native language from the list.' });
+  if (learning && !LANGUAGES.includes(learning)) return res.status(400).json({ ok: false, error: 'Choose a learning language from the list.' });
+  if (country && !COUNTRIES.includes(country)) return res.status(400).json({ ok: false, error: 'Choose a country from the list.' });
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = db.prepare(
+    `SELECT u.* FROM users u
+     WHERE u.id != ? AND u.username IS NOT NULL AND u.name IS NOT NULL
+       AND u.suspended = 0 AND COALESCE(u.discover_visible, 1) = 1
+       AND (? = 1 OR NOT EXISTS (SELECT 1 FROM bot_state hbs WHERE hbs.user_id = u.id AND COALESCE(hbs.hidden_from_users, 0) = 1))
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = u.id) OR (b.blocker_id = u.id AND b.blocked_id = ?))
+       ${native ? 'AND u.native_language = ?' : ''}
+       ${learning ? 'AND u.learning_language = ?' : ''}
+       ${country ? 'AND u.country = ?' : ''}
+       ${q ? "AND (u.username LIKE ? ESCAPE '\\' OR lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\\')" : ''}
+     ORDER BY
+       (u.native_language != '' AND u.native_language = ?) DESC,
+       (u.learning_language != '' AND u.learning_language = ?) DESC,
+       (u.native_language != '') DESC, u.last_seen_at DESC, u.id DESC
+     LIMIT 60`
+  ).all(req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id,
+    ...(native ? [native] : []), ...(learning ? [learning] : []),
+    ...(country ? [country] : []), ...(q ? [like, like] : []),
+    req.user.learning_language || '', req.user.native_language || '');
+  const users = rows
+    .filter((u) => !ageGroupMismatch(req.user, u))
+    .map((u) => ({
+      ...publicUser(u),
+      online: presence.has(u.id) && presence.get(u.id).size > 0,
+      isFollowing: isFollowing(req.user.id, u.id),
+      followersCount: followCounts(u.id).followers,
+      matchScore: (u.native_language && u.native_language === req.user.learning_language ? 2 : 0)
+        + (u.learning_language && u.learning_language === req.user.native_language ? 2 : 0),
+    }))
+    .sort((a, b) => (b.matchScore - a.matchScore) || ((b.online ? 1 : 0) - (a.online ? 1 : 0)));
+  res.json({ ok: true, users, languages: LANGUAGES, countries: COUNTRIES });
+});
+
+// Moments: bhasha ke saath chhoti post. Post wali table hi hai, isliye
+// like/comment asal wale hi chalte hain; correction alag se judta hai.
+app.post('/api/moments', requireAuth, requireProfile, postLimiter, (req, res) => {
+  const body = String((req.body && req.body.body) || '').trim();
+  const language = String((req.body && req.body.language) || '').trim()
+    || req.user.learning_language || req.user.native_language || '';
+  if (!body || body.length > 1000) {
+    return res.status(400).json({ ok: false, error: 'Write your moment in 1 to 1000 characters.' });
+  }
+  if (language && !LANGUAGES.includes(language)) {
+    return res.status(400).json({ ok: false, error: 'Choose the language of your moment from the list.' });
+  }
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
+  const info = db.prepare(
+    "INSERT INTO posts (user_id, type, caption, language, is_moment, created_at) VALUES (?, 'text', ?, ?, 1, ?)"
+  ).run(req.user.id, body, language, now());
+  const postId = Number(info.lastInsertRowid);
+  notifyMentions(req.user.id, body, postId, null, 'moment');
+  res.json({ ok: true, post: postView(getPostRow(postId), req.user.id), message: 'Moment posted.' });
+});
+
+app.get('/api/moments', requireAuth, requireProfile, (req, res) => {
+  const language = String(req.query.language || '').trim();
+  if (language && !LANGUAGES.includes(language)) {
+    return res.status(400).json({ ok: false, error: 'Choose a language from the list.' });
+  }
+  const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 50);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const rows = db.prepare(
+    `${POST_SELECT} WHERE p.is_moment = 1 AND ${POST_VISIBLE_SQL}
+       ${language ? 'AND p.language = ?' : ''}
+     ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
+  ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id,
+    ...(language ? [language] : []), limit, offset);
+  res.json({ ok: true, posts: rows.map((row) => postView(row, req.user.id)), hasMore: rows.length === limit });
+});
+
+function correctionView(c, userId) {
+  return {
+    id: c.id, postId: c.post_id, correctedText: c.corrected_text,
+    note: c.note || '', createdAt: c.created_at,
+    author: {
+      id: c.user_id, name: c.name, username: c.username,
+      avatar: avatarUrl(c), verified: verifiedOf(c), badge: badgeOf(c),
+      title: titleOf(c), effects: effectsOf(c),
+      nativeLanguage: c.native_language || '', learningLanguage: c.learning_language || '',
+    },
+    mine: c.user_id === userId,
+  };
+}
+const CORRECTION_SELECT = `SELECT c.*, u.name, u.username, u.avatar, u.avatar_updated_at,
+  u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg,
+  u.effect_badge_anim, u.native_language, u.learning_language
+  FROM moment_corrections c JOIN users u ON u.id = c.user_id`;
+
+app.get('/api/moments/:id/corrections', requireAuth, requireProfile, (req, res) => {
+  const post = getPostRow(Number(req.params.id));
+  if (!post || !post.is_moment || !postVisibleTo(post, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Moment not found.' });
+  }
+  const rows = db.prepare(
+    `${CORRECTION_SELECT} WHERE c.post_id = ?
+       AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+         (b.blocker_id = ? AND b.blocked_id = c.user_id)
+         OR (b.blocker_id = c.user_id AND b.blocked_id = ?))
+     ORDER BY c.id ASC LIMIT 100`
+  ).all(post.id, req.user.id, req.user.id);
+  res.json({ ok: true, corrections: rows.map((c) => correctionView(c, req.user.id)) });
+});
+
+app.post('/api/moments/:id/corrections', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const post = getPostRow(Number(req.params.id));
+  if (!post || !post.is_moment || !postVisibleTo(post, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Moment not found.' });
+  }
+  if (post.user_id === req.user.id) {
+    return res.status(400).json({ ok: false, error: 'You cannot correct your own moment. Others will help you.' });
+  }
+  const correctedText = String((req.body && req.body.correctedText) || '').trim();
+  const note = String((req.body && req.body.note) || '').trim().slice(0, 300);
+  if (!correctedText || correctedText.length > 1000) {
+    return res.status(400).json({ ok: false, error: 'Write the corrected version in 1 to 1000 characters.' });
+  }
+  if (wordFilterHit(correctedText) || wordFilterHit(note)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
+  }
+  const info = db.prepare(
+    'INSERT INTO moment_corrections (post_id, user_id, corrected_text, note, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(post.id, req.user.id, correctedText, note, now());
+  const row = db.prepare(`${CORRECTION_SELECT} WHERE c.id = ?`).get(Number(info.lastInsertRowid));
+  notify(post.user_id, req.user.id, 'correction', post.id, null, 'corrected your moment');
+  const correctionCount = db.prepare('SELECT COUNT(*) AS c FROM moment_corrections WHERE post_id=?').get(post.id).c;
+  res.json({ ok: true, correction: correctionView(row, req.user.id), correctionCount });
+});
+
+app.delete('/api/corrections/:id', requireAuth, requireProfile, (req, res) => {
+  const row = db.prepare('SELECT * FROM moment_corrections WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ ok: false, error: 'Correction not found.' });
+  const post = getPostRow(row.post_id);
+  if (row.user_id !== req.user.id && (!post || post.user_id !== req.user.id)) {
+    return res.status(403).json({ ok: false, error: 'You cannot delete this correction.' });
+  }
+  db.prepare('DELETE FROM moment_corrections WHERE id = ?').run(row.id);
+  res.json({ ok: true, message: 'Correction removed.' });
+});
+
+// Chat correction: dusre ke message ka sahi version sujhao, sabko dikhe.
+app.post('/api/messages/:id/correct', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id = ?').get(Number(req.params.id));
+  if (!m || m.deleted_everyone || !isMember(m.chat_id, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Message not found.' });
+  }
+  if (m.sender_id === req.user.id) {
+    return res.status(400).json({ ok: false, error: 'You cannot correct your own message.' });
+  }
+  if (!m.body || m.type === 'call' || m.type === 'system') {
+    return res.status(400).json({ ok: false, error: 'Only a written message can be corrected.' });
+  }
+  const correctedText = String((req.body && req.body.correctedText) || '').trim();
+  const note = String((req.body && req.body.note) || '').trim().slice(0, 300);
+  if (!correctedText || correctedText.length > 1000) {
+    return res.status(400).json({ ok: false, error: 'Write the corrected version in 1 to 1000 characters.' });
+  }
+  if (wordFilterHit(correctedText) || wordFilterHit(note)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
+  }
+  db.prepare(
+    'INSERT INTO message_corrections (message_id, chat_id, user_id, corrected_text, note, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(m.id, m.chat_id, req.user.id, correctedText, note, now());
+  const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(m.id);
+  for (const uid of chatMembers(m.chat_id)) {
+    emitToUser(uid, 'message:update', { message: messageView(fresh, uid) });
+  }
+  if (m.sender_id) notify(m.sender_id, req.user.id, 'correction', null, null, 'corrected your message');
+  res.json({ ok: true, message: messageView(fresh, req.user.id) });
+});
+
+app.delete('/api/message-corrections/:id', requireAuth, requireProfile, (req, res) => {
+  const row = db.prepare('SELECT * FROM message_corrections WHERE id = ?').get(Number(req.params.id));
+  if (!row || !isMember(row.chat_id, req.user.id)) {
+    return res.status(404).json({ ok: false, error: 'Correction not found.' });
+  }
+  const m = db.prepare('SELECT sender_id FROM messages WHERE id = ?').get(row.message_id);
+  if (row.user_id !== req.user.id && (!m || m.sender_id !== req.user.id)) {
+    return res.status(403).json({ ok: false, error: 'You cannot delete this correction.' });
+  }
+  db.prepare('DELETE FROM message_corrections WHERE id = ?').run(row.id);
+  const fresh = db.prepare('SELECT * FROM messages WHERE id = ?').get(row.message_id);
+  if (fresh) {
+    for (const uid of chatMembers(row.chat_id)) {
+      emitToUser(uid, 'message:update', { message: messageView(fresh, uid) });
+    }
+  }
+  res.json({ ok: true, message: fresh ? messageView(fresh, req.user.id) : null });
 });
 
 // Samay par scheduled message bhejo, reminder do, gayab hone wale
