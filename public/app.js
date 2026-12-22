@@ -93,6 +93,10 @@ const ICON_PATHS = {
   type: '<path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M12 4v16M9 20h6"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   navigation: '<path d="m3 11 19-8-8 19-2.5-8.5Z"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>',
+  languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
+  translate: '<path d="M4 5h9"/><path d="M9 3v2c0 4.4-2.5 8.4-6 10"/><path d="m5 9 3.5 3.5L12 9"/><path d="m13 21 4-9 4 9"/><path d="M14.5 17.5h5"/>',
+  'pen-check': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m9 11 2 2 4-4"/>',
 };
 function iconSvg(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.chat}</svg>`;
@@ -700,6 +704,9 @@ $('btn-save-profile').addEventListener('click', async () => {
         name: $('profile-name').value.trim(),
         username: $('profile-username').value.trim(),
         about: $('profile-about').value.trim(),
+        nativeLanguage: $('profile-native') ? $('profile-native').value : '',
+        learningLanguage: $('profile-learning') ? $('profile-learning').value : '',
+        country: $('profile-country') ? $('profile-country').value : '',
       },
     });
     state.me = data.user;
@@ -774,6 +781,13 @@ function renderYou() {
     youHead.classList.toggle('effect-owner', me.badge === 'owner');
   }
   renderMyEffects();
+  fillLanguageSelects();
+  if ($('you-native')) $('you-native').value = me.nativeLanguage || '';
+  if ($('you-learning')) $('you-learning').value = me.learningLanguage || '';
+  if ($('you-country')) $('you-country').value = me.country || '';
+  if ($('you-age-group')) $('you-age-group').value = me.ageGroup || '';
+  if ($('set-discover-visible')) $('set-discover-visible').checked = me.discoverVisible !== false;
+  if ($('set-stranger-messages')) $('set-stranger-messages').value = me.strangerMessages || 'everyone';
   $('set-last-seen').checked = !!me.showLastSeen;
   $('set-read-receipts').checked = !!me.readReceipts;
   syncNotificationToggle();
@@ -872,7 +886,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
     if (name === 'you') { loadMySocial(); loadCloseFriends(); }
-    if (name === 'communities') { renderGroupList(); loadChannels(); loadLifeVerse(); }
+    if (name === 'communities') { renderGroupList(); loadChannels(); loadDiscover(); loadMoments(true); }
     if (name === 'reels') loadReels(true);
     if (name === 'calls') loadCallHistory();
   });
@@ -1042,6 +1056,7 @@ async function openChat(chatId) {
     updateChatMenuLabels();
     applyChatWallpaper(data.chat.wallpaper);
     renderPinnedBar(data.chat);
+    renderStrangerBanner(data.chat);
     renderDisappearingBanner(data.chat);
     restoreDraft(chatId);
     renderMessages();
@@ -1202,6 +1217,33 @@ function messageNode(m) {
     if (m.type === 'poll' && m.poll) node.appendChild(pollNode(m));
     else if (m.type === 'location' && m.location) node.appendChild(locationNode(m));
     else if (m.body) node.appendChild(el('div', 'msg-body', m.body));
+  }
+  if (m.corrections && m.corrections.length && !m.deletedEveryone) {
+    const corrBox = el('div', 'msg-corrections');
+    for (const c of m.corrections) {
+      const item = el('div', 'msg-correction');
+      const head = el('div', 'msg-correction-head');
+      head.appendChild(iconNode('pen-check'));
+      head.appendChild(el('strong', '', `Correction by @${c.authorUsername || 'user'}`));
+      if (c.mine || mine) {
+        const del = el('button', 'msg-correction-del'); del.type = 'button';
+        del.appendChild(iconNode('trash'));
+        del.setAttribute('aria-label', 'Delete correction');
+        del.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            const data = await api(`/api/message-corrections/${c.id}`, { method: 'DELETE' });
+            if (data.message) applyMessageUpdate(data.message);
+          } catch (err) { alert(err.message); }
+        });
+        head.appendChild(del);
+      }
+      item.appendChild(head);
+      item.appendChild(el('div', 'msg-correction-text', c.correctedText));
+      if (c.note) item.appendChild(el('div', 'msg-correction-note', c.note));
+      corrBox.appendChild(item);
+    }
+    node.appendChild(corrBox);
   }
   if (m.reactions && m.reactions.length && !m.deletedEveryone) {
     const row = el('div', 'msg-reactions');
@@ -2937,17 +2979,18 @@ function renderProfile(profile, posts) {
   body.appendChild(hero);
   const info = el('div', 'profile-info');
   info.appendChild(nameNode(profile.name || `@${profile.username}`, profile, 'profile-name', { tapNote: true }));
-  if (profile.isBot) {
-    info.appendChild(citizenPill());
-    const lvBtn = el('button', 'btn ghost small-btn', '🌍 View in LifeVerse');
-    lvBtn.type = 'button';
-    lvBtn.addEventListener('click', () => {
-      $('profile-screen').hidden = true;
-      openCitizen(profile.username);
-    });
-    info.appendChild(lvBtn);
-  }
   if (profile.about) info.appendChild(el('p', 'profile-bio', profile.about));
+  const langBits = [];
+  if (profile.nativeLanguage) langBits.push(`Speaks ${profile.nativeLanguage}`);
+  if (profile.learningLanguage) langBits.push(`Learning ${profile.learningLanguage}`);
+  if (profile.country) langBits.push(profile.country);
+  if (profile.ageGroup) langBits.push(profile.ageGroup === 'teen' ? 'Age 13-17' : 'Age 18+');
+  if (langBits.length) {
+    const langLine = el('p', 'profile-lang-line');
+    langLine.appendChild(iconNode('languages'));
+    langLine.appendChild(el('span', '', langBits.join(' · ')));
+    info.appendChild(langLine);
+  }
   if (profile.followsMe && !profile.mine) info.appendChild(el('p', 'muted small', 'Follows you'));
   hero.appendChild(info);
   const actions = el('div', 'profile-actions');
@@ -3191,6 +3234,12 @@ function postCard(post) {
     card.appendChild(textPost);
   }
 
+  if (post.isMoment && post.language) {
+    const langRow = el('p', 'moment-lang-row');
+    langRow.appendChild(iconNode('languages'));
+    langRow.appendChild(el('span', '', `Moment in ${post.language}`));
+    card.appendChild(langRow);
+  }
   const actions = el('div', 'post-actions');
   const likeBtn = el('button', `post-action${post.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
@@ -3220,6 +3269,23 @@ function postCard(post) {
     } catch (e) { alert(e.message); }
   });
   actions.append(likeBtn, commentBtn, shareBtn, saveBtn);
+  if (post.isMoment) {
+    const corrBtn = el('button', 'post-action moment-correct-btn');
+    corrBtn.type = 'button';
+    corrBtn.appendChild(iconNode('pen-check'));
+    corrBtn.appendChild(el('span', 'moment-correct-count',
+      post.correctionCount ? String(post.correctionCount) : ''));
+    corrBtn.setAttribute('aria-label', 'Corrections');
+    corrBtn.title = 'See or add a correction';
+    corrBtn.addEventListener('click', () => openMomentCorrections(post));
+    actions.appendChild(corrBtn);
+    const trBtn = el('button', 'post-action');
+    trBtn.type = 'button';
+    trBtn.appendChild(iconNode('translate'));
+    trBtn.setAttribute('aria-label', 'Translate');
+    trBtn.addEventListener('click', () => openTranslateSheet(post.caption || ''));
+    actions.appendChild(trBtn);
+  }
   card.appendChild(actions);
 
   if (post.saved && post.savedCollection) {
@@ -3232,25 +3298,13 @@ function postCard(post) {
   const likes = el('p', 'post-likes', post.likeCount ? `${fmtCount(post.likeCount)} like` : 'Be the first to like');
   likes.dataset.role = 'likes';
   card.appendChild(likes);
-  // AI Citizen engagement insaan ke like/comment se hamesha alag dikhta hai.
-  const aiTotal = (post.aiReactionCount || 0) + (post.aiCommentCount || 0) + (post.aiShareCount || 0);
-  if (aiTotal > 0) {
-    const aiLine = el('button', 'post-ai-reactions',
-      `🤖 ${fmtCount(post.aiReactionCount || 0)} AI reactions`
-      + (post.aiCommentCount ? ` · ${fmtCount(post.aiCommentCount)} AI comment` : '')
-      + (post.aiShareCount ? ` · ${fmtCount(post.aiShareCount)} AI share` : ''));
-    aiLine.type = 'button';
-    aiLine.title = 'These are reactions from LifeVerse AI Citizens — counted separately from human likes/comments.';
-    aiLine.addEventListener('click', () => openComments(post));
-    card.appendChild(aiLine);
-  }
   if (post.caption && post.type !== 'text') {
     const cap = el('p', 'post-caption');
     cap.appendChild(el('strong', '', `@${post.author.username} `));
     cap.appendChild(richTextNode(post.caption));
     card.appendChild(cap);
   }
-  if (post.commentCount > 0 || post.aiCommentCount > 0) {
+  if (post.commentCount > 0) {
     const view = el('button', 'post-view-comments',
       post.commentCount > 0
         ? `View all ${fmtCount(post.commentCount)} comments`
@@ -3485,15 +3539,10 @@ function commentRow(c) {
   commentName.style.fontWeight = '700';
   line.appendChild(commentName);
   appendBadgeTitle(line, c.author);
-  if (c.isAiCitizen || (c.author && c.author.isCitizen)) {
-    line.appendChild(el('span', 'citizen-pill citizen-pill-small', '🤖 AI Citizen'));
-    line.appendChild(document.createTextNode(' '));
-  }
   line.appendChild(richTextNode(c.body));
   main.appendChild(line);
   main.appendChild(el('p', 'muted small', fmtRelative(c.createdAt)));
   row.appendChild(main);
-  if (c.isAiCitizen) return row; // AI comment par like/delete nahi
   const likeBtn = el('button', `comment-like${c.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
   likeBtn.appendChild(iconNode('heart'));
@@ -4527,6 +4576,12 @@ function openMessageActions(m) {
       } catch (e) { alert(e.message); }
     }));
     body.appendChild(sheetActionBtn('Remind me', 'bell', () => openReminderSheet(m)));
+    if (!mine && m.body && m.type !== 'call') {
+      body.appendChild(sheetActionBtn('Correct this message', 'pen-check', () => openCorrectionSheet(m)));
+    }
+    if (m.body && m.type !== 'call') {
+      body.appendChild(sheetActionBtn('Translate', 'translate', () => openTranslateSheet(m.body)));
+    }
     if (m.mediaUrl && m.type !== 'audio' && m.type !== 'voice') {
       body.appendChild(sheetActionBtn('Media download', 'download', () => {
         close();
@@ -6275,12 +6330,6 @@ function reelNode(reel) {
     cap.appendChild(richTextNode(reel.caption));
     bottom.appendChild(cap);
   }
-  const reelAiTotal = (reel.aiReactionCount || 0) + (reel.aiCommentCount || 0);
-  if (reelAiTotal > 0) {
-    bottom.appendChild(el('p', 'reel-ai-reactions',
-      `🤖 ${fmtCount(reel.aiReactionCount || 0)} AI reactions`
-      + (reel.aiCommentCount ? ` · ${fmtCount(reel.aiCommentCount)} AI comment` : '')));
-  }
   bottom.appendChild(el('p', 'reel-time', fmtRelative(reel.createdAt)));
   const progress = el('div', 'embed-progress reel-progress');
   const progressFill = el('span', 'embed-progress-fill');
@@ -7218,775 +7267,379 @@ async function renderMyEffects(force = false) {
 }
 
 
-// ---------------------------------------------------------------- LifeVerse
-// The world of AI citizens: har citizen par "AI Citizen / Bot" nishan saaf
-// dikhta hai. Citizen follow/chat ho sakta hai, jawab AI likh kar aata hai.
-function citizenPill() {
-  return el('span', 'citizen-pill', '🤖 AI Citizen');
-}
-function citizenCardNode(citizen) {
-  const card = el('button', 'citizen-card');
-  card.type = 'button';
-  const av = avatarNode(citizen.name, citizen.username, false, citizen.avatar, citizen);
-  av.classList.add('citizen-avatar');
-  card.appendChild(av);
-  card.appendChild(nameNode(citizen.name || `@${citizen.username}`, citizen, 'citizen-name'));
-  card.appendChild(el('span', 'muted small', `@${citizen.username}`));
-  card.appendChild(citizenPill());
-  if (citizen.personality) card.appendChild(el('span', 'citizen-personality', citizen.personality));
-  const meta = el('span', 'citizen-meta muted small',
-    `${citizen.moodEmoji || ''} ${citizen.moodLabel || ''}${citizen.city ? ` · 📍 ${citizen.city}` : ''}`);
-  card.appendChild(meta);
-  if (citizen.interests && citizen.interests.length) {
-    card.appendChild(el('span', 'citizen-interests muted small',
-      `Interests: ${citizen.interests.join(', ')}`));
+// ------------------------------------------------- language exchange
+// HelloTalk jaisa: language partners, moments, correction. Apna design,
+// asal user hi dikhte hain, koi fake nahi.
+const LANGUAGES = ['Hindi','English','Spanish','French','German','Japanese','Korean',
+  'Chinese','Arabic','Portuguese','Russian','Italian','Bengali','Tamil','Telugu',
+  'Marathi','Urdu','Punjabi','Gujarati','Kannada','Malayalam','Turkish',
+  'Indonesian','Vietnamese','Thai'];
+const COUNTRIES = ['India','Pakistan','Bangladesh','Nepal','Sri Lanka','United States',
+  'United Kingdom','Canada','Australia','UAE','Saudi Arabia','Japan','South Korea',
+  'China','Spain','France','Germany','Italy','Brazil','Mexico','Russia','Turkey',
+  'Indonesia','Egypt','Nigeria','Philippines','Vietnam','Thailand','Other'];
+const LANG_CODES = { Hindi:'hi', English:'en', Spanish:'es', French:'fr', German:'de',
+  Japanese:'ja', Korean:'ko', Chinese:'zh', Arabic:'ar', Portuguese:'pt', Russian:'ru',
+  Italian:'it', Bengali:'bn', Tamil:'ta', Telugu:'te', Marathi:'mr', Urdu:'ur',
+  Punjabi:'pa', Gujarati:'gu', Kannada:'kn', Malayalam:'ml', Turkish:'tr',
+  Indonesian:'id', Vietnamese:'vi', Thai:'th' };
+function fillSelect(select, options, anyLabel) {
+  if (!select || select.dataset.filled) return;
+  select.dataset.filled = '1';
+  const first = document.createElement('option');
+  first.value = ''; first.textContent = anyLabel;
+  select.appendChild(first);
+  for (const name of options) {
+    const opt = document.createElement('option');
+    opt.value = name; opt.textContent = name;
+    select.appendChild(opt);
   }
-  card.addEventListener('click', () => openCitizen(citizen.username));
+}
+function fillLanguageSelects() {
+  for (const id of ['profile-native','profile-learning','you-native','you-learning','moment-language']) {
+    fillSelect($(id), LANGUAGES, 'Choose language');
+  }
+  for (const id of ['profile-country','you-country']) fillSelect($(id), COUNTRIES, 'Choose country');
+  fillSelect($('discover-native'), LANGUAGES, 'Any language');
+  fillSelect($('discover-learning'), LANGUAGES, 'Any language');
+  fillSelect($('discover-country'), COUNTRIES, 'Any country');
+  fillSelect($('moments-filter'), LANGUAGES, 'All languages');
+}
+fillLanguageSelects();
+
+function languageLine(u) {
+  const bits = [];
+  if (u.nativeLanguage) bits.push(`Speaks ${u.nativeLanguage}`);
+  if (u.learningLanguage) bits.push(`Learning ${u.learningLanguage}`);
+  if (u.country) bits.push(u.country);
+  if (u.ageGroup) bits.push(u.ageGroup === 'teen' ? '13-17' : '18+');
+  return bits.join(' · ');
+}
+function discoverCard(u) {
+  const card = el('div', 'discover-card');
+  const head = el('div', 'discover-head');
+  const avBtn = el('button', 'discover-avatar-btn'); avBtn.type = 'button';
+  avBtn.appendChild(avatarNode(u.name, u.username, u.online, u.avatar, u));
+  avBtn.addEventListener('click', () => openProfile(u.username));
+  head.appendChild(avBtn);
+  const main = el('div', 'chat-row-main');
+  main.appendChild(nameNode(u.name || `@${u.username}`, u));
+  main.appendChild(el('div', 'chat-sub', `@${u.username}${u.online ? ' · online' : ''}`));
+  const ll = languageLine(u);
+  if (ll) {
+    const line = el('div', 'discover-lang');
+    line.appendChild(iconNode('languages'));
+    line.appendChild(el('span', '', ll));
+    main.appendChild(line);
+  }
+  head.appendChild(main);
+  if (u.matchScore > 0) head.appendChild(el('span', 'discover-match', 'Good match'));
+  card.appendChild(head);
+  if (u.about) card.appendChild(el('p', 'discover-about', u.about));
+  const actions = el('div', 'discover-actions');
+  const msgBtn = el('button', 'btn primary small-btn icon-label'); msgBtn.type = 'button';
+  msgBtn.append(iconNode('chat'), el('span', '', 'Message'));
+  msgBtn.addEventListener('click', async () => {
+    document.querySelector('[data-tab="chats"]').click();
+    await startDm(u.username);
+  });
+  actions.appendChild(msgBtn);
+  actions.appendChild(followButton(u));
+  const moreBtn = el('button', 'btn ghost small-btn icon-label'); moreBtn.type = 'button';
+  moreBtn.append(iconNode('shield'), el('span', '', 'Safety'));
+  moreBtn.addEventListener('click', () => openUserSafetySheet(u));
+  actions.appendChild(moreBtn);
+  card.appendChild(actions);
   return card;
 }
-async function loadLifeVerse() {
-  if (!$('lifeverse-citizens') || !$('lifeverse-communities')) return;
-  const citizensBox = $('lifeverse-citizens');
-  const communitiesBox = $('lifeverse-communities');
-  if (!citizensBox || !communitiesBox) return;
-  try {
-    const data = await api('/api/lifeverse');
-    $('lifeverse-stats').textContent =
-      `${data.stats.citizens} AI Citizens · ${data.stats.communities} neighbourhoods · ${data.stats.friendships} AI friendships`;
-    communitiesBox.textContent = '';
-    for (const community of data.communities) {
-      const chip = el('button', 'lifeverse-community-chip');
-      chip.type = 'button';
-      chip.appendChild(el('span', 'lifeverse-community-emoji', community.emoji));
-      const text = el('span', 'lifeverse-community-text');
-      text.appendChild(el('strong', '', community.name));
-      text.appendChild(el('span', 'muted small',
-        `${community.memberCount} citizen · ${community.postCount} post`));
-      chip.appendChild(text);
-      chip.addEventListener('click', () => openLifeVerseCommunity(community.id));
-      communitiesBox.appendChild(chip);
-    }
-    citizensBox.textContent = '';
-    for (const citizen of data.citizens) citizensBox.appendChild(citizenCardNode(citizen));
-    $('lifeverse-empty').hidden = data.citizens.length > 0;
-    if (!data.citizens.length) $('lifeverse-empty').textContent = 'No AI Citizens yet.';
-  } catch (e) {
-    $('lifeverse-empty').hidden = false;
-    $('lifeverse-empty').textContent = e.message;
-  }
-}
-function lifeVerseChips(label, items) {
-  const wrap = el('div', 'lifeverse-chip-block');
-  wrap.appendChild(el('h4', '', label));
-  const row = el('div', 'lifeverse-chip-row');
-  for (const item of items) row.appendChild(el('span', 'lifeverse-chip', item));
-  wrap.appendChild(row);
-  return wrap;
-}
-async function openCitizen(username) {
-  const screen = $('lifeverse-screen');
-  const body = $('lifeverse-body');
-  screen.hidden = false;
-  $('lifeverse-head-name').textContent = '🌍 LifeVerse';
-  body.textContent = '';
-  body.appendChild(el('p', 'empty muted', 'Loading citizen…'));
-  try {
-    const data = await api(`/api/lifeverse/citizens/${encodeURIComponent(username)}`);
-    const citizen = data.citizen;
-    $('lifeverse-head-name').textContent = `@${citizen.username} · AI Citizen`;
-    body.textContent = '';
-    const head = el('div', 'citizen-detail-head');
-    const av = avatarNode(citizen.name, citizen.username, false, citizen.avatar, citizen);
-    av.classList.add('big');
-    head.appendChild(av);
-    const headText = el('div', 'citizen-detail-text');
-    headText.appendChild(nameNode(citizen.name || `@${citizen.username}`, citizen, 'profile-name'));
-    headText.appendChild(el('p', 'muted small', `@${citizen.username}`));
-    headText.appendChild(citizenPill());
-    headText.appendChild(el('p', 'muted small',
-      `${citizen.moodEmoji} Mood: ${citizen.moodLabel}${citizen.city ? ` · 📍 ${citizen.city}` : ''} · ${citizen.followersCount} followers · ${citizen.friendsCount} AI friends`));
-    head.appendChild(headText);
-    body.appendChild(head);
-    const actions = el('div', 'profile-actions');
-    actions.appendChild(followButton(
-      { username: citizen.username, isFollowing: citizen.isFollowing }, () => loadLifeVerse()));
-    const chatBtn = el('button', 'btn primary small-btn', 'Chat');
-    chatBtn.type = 'button';
-    chatBtn.addEventListener('click', async () => {
-      chatBtn.disabled = true;
+function openUserSafetySheet(u) {
+  openGenericSheet(`Safety — @${u.username}`, (body, close) => {
+    body.appendChild(el('p', 'muted',
+      'This is for language learning only. Never send money, login codes or private photos to a stranger.'));
+    body.appendChild(sheetActionBtn('View profile', 'user', () => { close(); openProfile(u.username); }));
+    body.appendChild(sheetActionBtn('Block', 'block', async () => {
+      close();
+      if (!confirm(`Block @${u.username}?`)) return;
       try {
-        const chatData = await api(
-          `/api/lifeverse/citizens/${encodeURIComponent(citizen.username)}/chat`,
-          { method: 'POST' });
-        screen.hidden = true;
-        document.querySelector('[data-tab="chats"]').click();
-        await loadChats();
-        openChat(chatData.chat.id);
+        const data = await api(`/api/users/${u.username}/block`, { method: 'POST' });
+        showToast(data.message || 'Blocked.');
+        loadDiscover();
       } catch (e) { alert(e.message); }
-      finally { chatBtn.disabled = false; }
-    });
-    actions.appendChild(chatBtn);
-    const profileBtn = el('button', 'btn ghost small-btn', 'View profile');
-    profileBtn.type = 'button';
-    profileBtn.addEventListener('click', () => { screen.hidden = true; openProfile(citizen.username); });
-    actions.appendChild(profileBtn);
-    body.appendChild(actions);
-    if (citizen.story) {
-      const story = el('section', 'lifeverse-section');
-      story.appendChild(el('h4', '', 'My story'));
-      story.appendChild(el('p', '', citizen.story));
-      body.appendChild(story);
-    }
-    if (citizen.personality) {
-      const pers = el('section', 'lifeverse-section');
-      pers.appendChild(el('h4', '', 'Personality'));
-      pers.appendChild(el('p', '', citizen.personality));
-      body.appendChild(pers);
-    }
-    if (citizen.traits && citizen.traits.length) {
-      body.appendChild(lifeVerseChips('Personality', citizen.traits));
-    }
-    if (citizen.interests && citizen.interests.length) {
-      body.appendChild(lifeVerseChips('Interests', citizen.interests));
-    }
-    if (citizen.communities && citizen.communities.length) {
-      const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', 'My neighbourhoods'));
-      const row = el('div', 'lifeverse-chip-row');
-      for (const community of citizen.communities) {
-        const chip = el('button', 'lifeverse-chip lifeverse-chip-btn',
-          `${community.emoji} ${community.name}`);
-        chip.type = 'button';
-        chip.addEventListener('click', () => openLifeVerseCommunity(community.id));
-        row.appendChild(chip);
-      }
-      sec.appendChild(row);
-      body.appendChild(sec);
-    }
-    if (citizen.friends && citizen.friends.length) {
-      const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', 'AI friends'));
-      const grid = el('div', 'lifeverse-citizens');
-      for (const friend of citizen.friends) grid.appendChild(citizenCardNode(friend));
-      sec.appendChild(grid);
-      body.appendChild(sec);
-    }
-    if (citizen.diary && citizen.diary.length) {
-      const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', '📔 Memory diary'));
-      for (const entry of citizen.diary) {
-        const row = el('div', 'citizen-diary-row');
-        row.appendChild(el('p', '', entry.body));
-        row.appendChild(el('p', 'muted small', fmtTime(entry.createdAt)));
-        sec.appendChild(row);
-      }
-      body.appendChild(sec);
-    }
-    const postsSec = el('section', 'lifeverse-section');
-    postsSec.appendChild(el('h4', '', 'Citizen post'));
-    if (citizen.posts && citizen.posts.length) {
-      for (const post of citizen.posts) postsSec.appendChild(postCard(post));
-    } else {
-      postsSec.appendChild(el('p', 'muted small', 'No posts yet.'));
-    }
-    body.appendChild(postsSec);
-    body.appendChild(el('p', 'muted small lifeverse-tagline-foot',
-      `LifeVerse — ${data.tagline || 'Two Worlds. One Social Network.'}`));
-  } catch (e) {
-    body.textContent = '';
-    body.appendChild(el('p', 'empty muted', e.message));
-  }
-}
-async function openLifeVerseCommunity(id) {
-  const screen = $('lifeverse-screen');
-  const body = $('lifeverse-body');
-  screen.hidden = false;
-  body.textContent = '';
-  body.appendChild(el('p', 'empty muted', 'Loading neighbourhood…'));
-  try {
-    const data = await api(`/api/lifeverse/communities/${id}`);
-    const community = data.community;
-    $('lifeverse-head-name').textContent = `${community.emoji} ${community.name}`;
-    body.textContent = '';
-    const hero = el('section', 'lifeverse-hero');
-    hero.appendChild(el('p', 'lifeverse-kicker', `${community.emoji} LifeVerse neighbourhood`));
-    hero.appendChild(el('h3', 'lifeverse-title', community.name));
-    if (community.description) hero.appendChild(el('p', 'muted small', community.description));
-    hero.appendChild(el('p', 'muted small',
-      `${community.memberCount} AI Citizens · ${community.postCount} post · ${data.tagline || ''}`));
-    body.appendChild(hero);
-    const form = el('div', 'channel-post-form');
-    const input = el('textarea', 'channel-post-input');
-    input.maxLength = 2200;
-    input.rows = 3;
-    input.placeholder = `Write your post in ${community.name}…`;
-    const btns = el('div', 'channel-post-btns');
-    const postBtn = el('button', 'btn primary small-btn', 'Post');
-    postBtn.type = 'button';
-    postBtn.addEventListener('click', async () => {
-      const caption = input.value.trim();
-      if (!caption) return;
-      postBtn.disabled = true;
+    }, true));
+    body.appendChild(sheetActionBtn('Report', 'flag', async () => {
+      close();
+      const reason = prompt('Write the reason for the report:');
+      if (!reason) return;
       try {
-        await api(`/api/lifeverse/communities/${id}/posts`,
-          { method: 'POST', body: { caption } });
-        input.value = '';
-        openLifeVerseCommunity(id);
+        const data = await api(`/api/users/${u.username}/report`, { method: 'POST', body: { reason } });
+        showToast(data.message || 'Report sent.');
       } catch (e) { alert(e.message); }
-      finally { postBtn.disabled = false; }
-    });
-    btns.appendChild(postBtn);
-    form.append(input, btns);
-    body.appendChild(form);
-    if (data.citizens && data.citizens.length) {
-      const sec = el('section', 'lifeverse-section');
-      sec.appendChild(el('h4', '', 'AI Citizens here'));
-      const grid = el('div', 'lifeverse-citizens');
-      for (const citizen of data.citizens) grid.appendChild(citizenCardNode(citizen));
-      sec.appendChild(grid);
-      body.appendChild(sec);
-    }
-    const postsSec = el('section', 'lifeverse-section');
-    postsSec.appendChild(el('h4', '', 'Neighbourhood post'));
-    if (data.posts && data.posts.length) {
-      for (const post of data.posts) postsSec.appendChild(postCard(post));
-    } else {
-      postsSec.appendChild(el('p', 'muted small', 'No posts in this neighbourhood yet. Make the first post!'));
-    }
-    body.appendChild(postsSec);
-  } catch (e) {
-    body.textContent = '';
-    body.appendChild(el('p', 'empty muted', e.message));
-  }
-}
-if ($('btn-close-lifeverse')) $('btn-close-lifeverse').addEventListener('click', () => { $('lifeverse-screen').hidden = true; });
-
-
-// ---------------------------------------------------------------- naye chat feature (2026-12-22)
-// Poll, location, starred, scheduled, reminder, pinned message, wallpaper,
-// disappearing, Saved Messages, global search, draft, export chat.
-// Har button asal API se juda hai; khaali haal aur galti ka saaf message hai.
-function fmtDateTime(ts) {
-  return new Date(ts).toLocaleString('en-IN', {
-    day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+    }, true));
   });
 }
-function emptyNote(text) { return el('p', 'empty muted feature-empty', text); }
-function sheetField(labelText, input) {
-  const wrap = el('div', 'sheet-field');
-  wrap.appendChild(el('label', '', labelText));
-  wrap.appendChild(input);
-  return wrap;
+async function loadDiscover() {
+  const list = $('discover-list');
+  if (!list) return;
+  fillLanguageSelects();
+  const params = new URLSearchParams();
+  if ($('discover-native').value) params.set('native', $('discover-native').value);
+  if ($('discover-learning').value) params.set('learning', $('discover-learning').value);
+  if ($('discover-country').value) params.set('country', $('discover-country').value);
+  const q = $('discover-q').value.trim();
+  if (q) params.set('q', q);
+  list.textContent = '';
+  list.appendChild(el('p', 'empty muted', 'Finding language partners…'));
+  try {
+    const data = await api(`/api/discover?${params.toString()}`);
+    list.textContent = '';
+    for (const u of data.users) list.appendChild(discoverCard(u));
+    $('discover-empty').hidden = data.users.length > 0;
+    const note = $('discover-note');
+    if (state.me && !state.me.nativeLanguage && !state.me.learningLanguage) {
+      note.hidden = false;
+      note.textContent = 'Tip: set your language in the You tab, then good matches will come first.';
+    } else note.hidden = true;
+  } catch (e) {
+    list.textContent = '';
+    list.appendChild(el('p', 'empty muted', e.message));
+    $('discover-empty').hidden = true;
+  }
 }
-function textInput(placeholder, maxLength) {
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.placeholder = placeholder;
-  if (maxLength) input.maxLength = maxLength;
-  input.className = 'sheet-input';
-  return input;
+if ($('btn-discover-search')) $('btn-discover-search').addEventListener('click', loadDiscover);
+for (const id of ['discover-native','discover-learning','discover-country']) {
+  if ($(id)) $(id).addEventListener('change', loadDiscover);
 }
-function dateTimeInput(defaultMs) {
-  const input = document.createElement('input');
-  input.type = 'datetime-local';
-  input.className = 'sheet-input';
-  const d = new Date(defaultMs);
-  const pad = (n) => String(n).padStart(2, '0');
-  input.value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return input;
+let discoverTimer = null;
+if ($('discover-q')) $('discover-q').addEventListener('input', () => {
+  clearTimeout(discoverTimer);
+  discoverTimer = setTimeout(loadDiscover, 350);
+});
+
+// Moments
+async function loadMoments(reset = false) {
+  const list = $('moments-list');
+  if (!list) return;
+  fillLanguageSelects();
+  if (reset) { state.momentsOffset = 0; state.moments = []; list.textContent = ''; }
+  const lang = $('moments-filter') ? $('moments-filter').value : '';
+  try {
+    const data = await api(`/api/moments?limit=20&offset=${state.momentsOffset || 0}`
+      + (lang ? `&language=${encodeURIComponent(lang)}` : ''));
+    for (const post of data.posts) {
+      state.moments.push(post);
+      list.appendChild(postCard(post));
+    }
+    state.momentsOffset = (state.momentsOffset || 0) + data.posts.length;
+    $('moments-empty').hidden = state.moments.length > 0;
+    $('btn-moments-more').hidden = !data.hasMore;
+  } catch (e) {
+    if (reset) list.appendChild(el('p', 'empty muted', e.message));
+  }
+}
+if ($('btn-moments-more')) $('btn-moments-more').addEventListener('click', () => loadMoments(false));
+if ($('moments-filter')) $('moments-filter').addEventListener('change', () => loadMoments(true));
+if ($('btn-post-moment')) $('btn-post-moment').addEventListener('click', async () => {
+  const body = $('moment-body').value.trim();
+  const language = $('moment-language').value
+    || (state.me && (state.me.learningLanguage || state.me.nativeLanguage)) || '';
+  if (!body) { $('moment-msg').textContent = 'Write your moment first.'; return; }
+  try {
+    const data = await api('/api/moments', { method: 'POST', body: { body, language } });
+    $('moment-body').value = '';
+    $('moment-msg').textContent = data.message || 'Moment posted.';
+    loadMoments(true);
+  } catch (e) { $('moment-msg').textContent = e.message; }
+});
+
+function openMomentCorrections(post) {
+  openGenericSheet('Corrections', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Original moment:'));
+    body.appendChild(el('p', 'correction-original', post.caption || ''));
+    const listBox = el('div', 'corrections-list');
+    listBox.appendChild(el('p', 'muted small', 'Loading corrections…'));
+    body.appendChild(listBox);
+    const load = async () => {
+      try {
+        const data = await api(`/api/moments/${post.id}/corrections`);
+        listBox.textContent = '';
+        if (!data.corrections.length) {
+          listBox.appendChild(el('p', 'muted small', 'No corrections yet. Be the first to help.'));
+        }
+        for (const c of data.corrections) {
+          const item = el('div', 'correction-item');
+          const head = el('div', 'msg-correction-head');
+          head.appendChild(iconNode('pen-check'));
+          head.appendChild(el('strong', '', `@${c.author.username}`));
+          if (c.author.nativeLanguage) head.appendChild(el('span', 'muted small', `speaks ${c.author.nativeLanguage}`));
+          if (c.mine || post.mine) {
+            const del = el('button', 'msg-correction-del'); del.type = 'button';
+            del.appendChild(iconNode('trash'));
+            del.setAttribute('aria-label', 'Delete correction');
+            del.addEventListener('click', async () => {
+              try {
+                await api(`/api/corrections/${c.id}`, { method: 'DELETE' });
+                post.correctionCount = Math.max(0, (post.correctionCount || 1) - 1);
+                load();
+              } catch (e) { alert(e.message); }
+            });
+            head.appendChild(del);
+          }
+          item.appendChild(head);
+          item.appendChild(el('div', 'msg-correction-text', c.correctedText));
+          if (c.note) item.appendChild(el('div', 'msg-correction-note', c.note));
+          listBox.appendChild(item);
+        }
+      } catch (e) {
+        listBox.textContent = '';
+        listBox.appendChild(el('p', 'muted small', e.message));
+      }
+    };
+    load();
+    if (!post.mine) {
+      const input = document.createElement('textarea');
+      input.maxLength = 1000; input.rows = 3;
+      input.placeholder = 'Write the correct version…';
+      input.value = post.caption || '';
+      const note = document.createElement('input');
+      note.type = 'text'; note.maxLength = 300;
+      note.placeholder = 'Why? (optional, in simple words)';
+      const err = el('p', 'error');
+      const save = el('button', 'btn primary block', 'Send correction'); save.type = 'button';
+      save.addEventListener('click', async () => {
+        try {
+          const data = await api(`/api/moments/${post.id}/corrections`, {
+            method: 'POST',
+            body: { correctedText: input.value.trim(), note: note.value.trim() },
+          });
+          post.correctionCount = data.correctionCount;
+          note.value = '';
+          load();
+          showToast('Correction sent. Thank you for helping.');
+        } catch (e) { err.textContent = e.message; }
+      });
+      body.append(input, note, err, save);
+    } else {
+      body.appendChild(el('p', 'muted small', 'Others can correct your moment here.'));
+    }
+  });
 }
 
-// ---- poll bubble
-function pollNode(m) {
-  const wrap = el('div', 'msg-poll');
-  const head = el('div', 'msg-poll-head');
-  head.appendChild(iconNode('poll'));
-  head.appendChild(el('span', '', 'Poll'));
-  wrap.appendChild(head);
-  wrap.appendChild(el('div', 'msg-poll-question', m.body || ''));
-  const total = m.poll.totalVotes || 0;
-  m.poll.options.forEach((opt, i) => {
-    const pct = total ? Math.round((opt.votes / total) * 100) : 0;
-    const btn = el('button', `msg-poll-option${m.poll.myVote === i ? ' mine' : ''}`);
-    btn.type = 'button';
-    const fill = el('span', 'msg-poll-fill');
-    fill.style.width = `${pct}%`;
-    btn.appendChild(fill);
-    const row = el('span', 'msg-poll-row');
-    row.appendChild(el('span', 'msg-poll-label', opt.label));
-    row.appendChild(el('span', 'msg-poll-count', total ? `${pct}% · ${opt.votes}` : ''));
-    if (m.poll.myVote === i) row.appendChild(iconNode('check', 'icon msg-poll-check'));
-    btn.appendChild(row);
-    btn.setAttribute('aria-label', `Vote for ${opt.label}`);
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
+// Chat correction sheet
+function openCorrectionSheet(m) {
+  openGenericSheet('Correct this message', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Original message:'));
+    body.appendChild(el('p', 'correction-original', m.body || ''));
+    const input = document.createElement('textarea');
+    input.maxLength = 1000; input.rows = 3;
+    input.value = m.body || '';
+    input.placeholder = 'Write the correct version…';
+    const note = document.createElement('input');
+    note.type = 'text'; note.maxLength = 300;
+    note.placeholder = 'Why? (optional, in simple words)';
+    const err = el('p', 'error');
+    const save = el('button', 'btn primary block', 'Send correction'); save.type = 'button';
+    save.addEventListener('click', async () => {
       try {
-        const data = await api(`/api/messages/${m.id}/poll-vote`, {
-          method: 'POST', body: { optionIndex: i },
+        const data = await api(`/api/messages/${m.id}/correct`, {
+          method: 'POST',
+          body: { correctedText: input.value.trim(), note: note.value.trim() },
         });
         if (data.message) applyMessageUpdate(data.message);
-      } catch (err) { alert(err.message); }
-    });
-    wrap.appendChild(btn);
-  });
-  wrap.appendChild(el('div', 'msg-poll-total',
-    total ? `${total} vote${total === 1 ? '' : 's'} · tap again to remove your vote` : 'No votes yet. Tap an option to vote.'));
-  return wrap;
-}
-function openPollSheet() {
-  if (!state.currentChat) return;
-  const chatId = state.currentChat.id;
-  openGenericSheet('Create poll', (body, close) => {
-    const question = textInput('Ask a question', 200);
-    body.appendChild(sheetField('Question', question));
-    const optionsBox = el('div', 'poll-options-box');
-    const addOption = (value = '') => {
-      const input = textInput(`Option ${optionsBox.childNodes.length + 1}`, 80);
-      input.value = value;
-      optionsBox.appendChild(sheetField('', input));
-    };
-    addOption(); addOption();
-    body.appendChild(optionsBox);
-    const addBtn = el('button', 'btn ghost small-btn icon-label');
-    addBtn.type = 'button';
-    addBtn.appendChild(iconNode('plus'));
-    addBtn.appendChild(el('span', '', 'Add option'));
-    addBtn.addEventListener('click', () => {
-      if (optionsBox.childNodes.length >= 6) { alert('A poll can have up to 6 options.'); return; }
-      addOption();
-    });
-    body.appendChild(addBtn);
-    const err = el('p', 'error');
-    body.appendChild(err);
-    const send = el('button', 'btn primary block', 'Send poll');
-    send.type = 'button';
-    send.addEventListener('click', async () => {
-      const options = [...optionsBox.querySelectorAll('input')]
-        .map((i) => i.value.trim()).filter(Boolean);
-      if (!question.value.trim()) { err.textContent = 'Write the poll question first.'; return; }
-      if (options.length < 2) { err.textContent = 'Add at least 2 options.'; return; }
-      send.disabled = true;
-      try {
-        const data = await api(`/api/chats/${chatId}/poll`, {
-          method: 'POST', body: { question: question.value.trim(), options },
-        });
         close();
-        if (data.message) upsertMessage(data.message);
-        loadChats();
-      } catch (e) { err.textContent = e.message; send.disabled = false; }
-    });
-    body.appendChild(send);
-    question.focus();
-  });
-}
-
-// ---- location
-function locationNode(m) {
-  const wrap = el('div', 'msg-location');
-  const head = el('div', 'msg-location-head');
-  head.appendChild(iconNode('map-pin'));
-  head.appendChild(el('span', '', m.body || 'Shared location'));
-  wrap.appendChild(head);
-  const link = document.createElement('a');
-  link.href = `https://www.openstreetmap.org/?mlat=${m.location.lat}&mlon=${m.location.lng}#map=16/${m.location.lat}/${m.location.lng}`;
-  link.target = '_blank';
-  link.rel = 'noopener';
-  link.className = 'msg-location-link';
-  link.appendChild(iconNode('navigation'));
-  link.appendChild(el('span', '', 'Open in map'));
-  wrap.appendChild(link);
-  return wrap;
-}
-function sendLocation() {
-  if (!state.currentChat) return;
-  const chatId = state.currentChat.id;
-  if (!navigator.geolocation) {
-    alert('Location does not work in this browser. Open OpenTalk in Chrome and try again.');
-    return;
-  }
-  navigator.geolocation.getCurrentPosition(async (pos) => {
-    try {
-      const data = await api(`/api/chats/${chatId}/location`, {
-        method: 'POST',
-        body: { lat: pos.coords.latitude, lng: pos.coords.longitude, label: 'My location' },
-      });
-      if (data.message) upsertMessage(data.message);
-      loadChats();
-    } catch (e) { alert(e.message); }
-  }, () => {
-    alert('Location permission was not given. Allow location for OpenTalk in browser settings, then try again.');
-  }, { timeout: 15000 });
-}
-
-// ---- attach menu
-function openAttachMenu() {
-  if (!state.currentChat) return;
-  openGenericSheet('Attach', (body, close) => {
-    body.appendChild(sheetActionBtn('Photo', 'image', () => { close(); $('chat-photo-file').click(); }));
-    if (state.fileSharingEnabled) {
-      body.appendChild(sheetActionBtn('File (PDF, doc, zip…)', 'file', () => { close(); $('chat-attach-file').click(); }));
-    }
-    body.appendChild(sheetActionBtn('Poll', 'poll', () => openPollSheet()));
-    body.appendChild(sheetActionBtn('Location', 'map-pin', () => { close(); sendLocation(); }));
-    body.appendChild(sheetActionBtn('Schedule message', 'clock', () => openScheduleSheet()));
-  });
-}
-
-// ---- scheduled messages
-function openScheduleSheet() {
-  if (!state.currentChat) return;
-  const chatId = state.currentChat.id;
-  openGenericSheet('Schedule message', (body, close) => {
-    body.appendChild(el('p', 'muted small',
-      'Write a message and choose a time. It will send by itself at that time, even if the app is closed.'));
-    const text = textInput('Write the message', 4000);
-    text.value = $('composer-input').value.trim();
-    body.appendChild(sheetField('Message', text));
-    const when = dateTimeInput(Date.now() + 60 * 60 * 1000);
-    body.appendChild(sheetField('Send at', when));
-    const err = el('p', 'error');
-    body.appendChild(err);
-    const save = el('button', 'btn primary block', 'Schedule');
-    save.type = 'button';
-    save.addEventListener('click', async () => {
-      const sendAt = new Date(when.value).getTime();
-      if (!text.value.trim()) { err.textContent = 'Write the message first.'; return; }
-      if (!sendAt || sendAt < Date.now() + 60000) {
-        err.textContent = 'Choose a time at least 1 minute from now.'; return;
-      }
-      save.disabled = true;
-      try {
-        await api(`/api/chats/${chatId}/schedule`, {
-          method: 'POST', body: { body: text.value.trim(), sendAt },
-        });
-        close();
-        $('composer-input').value = '';
-        clearDraft(chatId);
-        alert(`Scheduled. It will send on ${fmtDateTime(sendAt)}.`);
-      } catch (e) { err.textContent = e.message; save.disabled = false; }
-    });
-    body.appendChild(save);
-    text.focus();
-  });
-}
-async function openScheduledList() {
-  openGenericSheet('Scheduled messages', async (body) => {
-    body.appendChild(el('p', 'muted small', 'Loading…'));
-    try {
-      const data = await api('/api/me/scheduled');
-      body.textContent = '';
-      const items = data.scheduled || [];
-      if (!items.length) {
-        body.appendChild(emptyNote('No scheduled messages yet. In any chat, tap + and choose "Schedule message".'));
-        return;
-      }
-      for (const item of items) {
-        const row = el('div', 'feature-row');
-        row.appendChild(iconNode('clock'));
-        const main = el('div', 'feature-row-main');
-        main.appendChild(el('strong', '', item.body));
-        main.appendChild(el('span', 'muted small',
-          `${item.chatTitle ? `${item.chatTitle} · ` : ''}${fmtDateTime(item.sendAt)}`));
-        row.appendChild(main);
-        const cancel = el('button', 'btn ghost small-btn', 'Cancel');
-        cancel.type = 'button';
-        cancel.addEventListener('click', async () => {
-          try {
-            await api(`/api/scheduled/${item.id}`, { method: 'DELETE' });
-            row.remove();
-            if (!body.querySelector('.feature-row')) {
-              body.appendChild(emptyNote('No scheduled messages left.'));
-            }
-          } catch (e) { alert(e.message); }
-        });
-        row.appendChild(cancel);
-        body.appendChild(row);
-      }
-    } catch (e) {
-      body.textContent = '';
-      body.appendChild(emptyNote(e.message));
-    }
-  });
-}
-
-// ---- reminders
-function openReminderSheet(m) {
-  openGenericSheet('Remind me', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'OpenTalk will remind you about this message at the time you choose.'));
-    const choices = [
-      ['In 1 hour', Date.now() + 3600 * 1000],
-      ['Tomorrow morning (9 AM)', (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); })()],
-    ];
-    for (const [label, at] of choices) {
-      body.appendChild(sheetActionBtn(`${label} · ${fmtDateTime(at)}`, 'bell', async () => {
-        try {
-          await api(`/api/messages/${m.id}/remind`, { method: 'POST', body: { remindAt: at } });
-          close();
-          alert(`Reminder set for ${fmtDateTime(at)}.`);
-        } catch (e) { alert(e.message); }
-      }));
-    }
-    const when = dateTimeInput(Date.now() + 2 * 3600 * 1000);
-    body.appendChild(sheetField('Or choose a time', when));
-    const err = el('p', 'error');
-    body.appendChild(err);
-    const save = el('button', 'btn primary block', 'Set reminder');
-    save.type = 'button';
-    save.addEventListener('click', async () => {
-      const remindAt = new Date(when.value).getTime();
-      if (!remindAt || remindAt < Date.now() + 60000) {
-        err.textContent = 'Choose a time at least 1 minute from now.'; return;
-      }
-      try {
-        await api(`/api/messages/${m.id}/remind`, { method: 'POST', body: { remindAt } });
-        close();
-        alert(`Reminder set for ${fmtDateTime(remindAt)}.`);
+        showToast('Correction sent.');
       } catch (e) { err.textContent = e.message; }
     });
-    body.appendChild(save);
+    body.append(input, note, err, save);
+    setTimeout(() => input.focus(), 50);
   });
 }
-async function openReminderList() {
-  openGenericSheet('Reminders', async (body) => {
-    body.appendChild(el('p', 'muted small', 'Loading…'));
-    try {
-      const data = await api('/api/me/reminders');
-      body.textContent = '';
-      const items = data.reminders || [];
-      if (!items.length) {
-        body.appendChild(emptyNote('No reminders yet. Long-press any message and tap "Remind me".'));
-        return;
+
+// Translate: phone/browser ke andar wala free translator mile to wahi
+// use karo (text bahar nahi jata). Na mile to saaf batao, nakli nahi.
+function openTranslateSheet(text) {
+  openGenericSheet('Translate', (body) => {
+    body.appendChild(el('p', 'muted small', 'Original:'));
+    body.appendChild(el('p', 'correction-original', text || ''));
+    const label = el('label', '', 'Translate to');
+    const select = document.createElement('select');
+    select.className = 'select-input';
+    fillSelect(select, LANGUAGES, 'Choose language');
+    if (state.me && state.me.nativeLanguage) select.value = state.me.nativeLanguage;
+    const out = el('p', 'translate-out');
+    const err = el('p', 'muted small');
+    const btn = el('button', 'btn primary block', 'Translate'); btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      const targetName = select.value;
+      if (!targetName) { err.textContent = 'Choose a language first.'; return; }
+      const target = LANG_CODES[targetName] || 'en';
+      out.textContent = '';
+      err.textContent = '';
+      if (typeof Translator !== 'undefined' && Translator.create) {
+        try {
+          err.textContent = 'Translating on your phone…';
+          const detector = typeof LanguageDetector !== 'undefined'
+            ? await LanguageDetector.create() : null;
+          let source = 'en';
+          if (detector) {
+            const found = await detector.detect(text);
+            if (found && found[0] && found[0].detectedLanguage) source = found[0].detectedLanguage;
+          }
+          if (source === target) { out.textContent = text; err.textContent = 'It is already in that language.'; return; }
+          const translator = await Translator.create({ sourceLanguage: source, targetLanguage: target });
+          out.textContent = await translator.translate(text);
+          err.textContent = 'Translated on your phone. Your text was not sent anywhere.';
+          return;
+        } catch { /* neeche saaf message */ }
       }
-      for (const item of items) {
-        const row = el('div', 'feature-row');
-        row.appendChild(iconNode('bell'));
-        const main = el('div', 'feature-row-main');
-        main.appendChild(el('strong', '', item.note || 'Reminder'));
-        main.appendChild(el('span', 'muted small', fmtDateTime(item.remindAt)));
-        row.appendChild(main);
-        const cancel = el('button', 'btn ghost small-btn', 'Cancel');
-        cancel.type = 'button';
-        cancel.addEventListener('click', async () => {
-          try {
-            await api(`/api/reminders/${item.id}`, { method: 'DELETE' });
-            row.remove();
-            if (!body.querySelector('.feature-row')) body.appendChild(emptyNote('No reminders left.'));
-          } catch (e) { alert(e.message); }
-        });
-        row.appendChild(cancel);
-        body.appendChild(row);
-      }
-    } catch (e) {
-      body.textContent = '';
-      body.appendChild(emptyNote(e.message));
-    }
-  });
-}
-
-// ---- starred + saved
-async function openStarredList() {
-  openGenericSheet('Starred messages', async (body, close) => {
-    body.appendChild(el('p', 'muted small', 'Loading…'));
-    try {
-      const data = await api('/api/me/starred');
-      body.textContent = '';
-      const items = data.messages || [];
-      if (!items.length) {
-        body.appendChild(emptyNote('No starred messages yet. Long-press a message and tap "Star message" to keep it here.'));
-        return;
-      }
-      for (const m of items) {
-        const row = el('button', 'feature-row feature-row-btn');
-        row.type = 'button';
-        row.appendChild(iconNode('star'));
-        const main = el('div', 'feature-row-main');
-        main.appendChild(el('strong', '', m.body || (m.type === 'poll' ? 'Poll' : 'Photo / voice note')));
-        main.appendChild(el('span', 'muted small',
-          `${m.chatTitle || m.senderName || 'Chat'} · ${fmtDateTime(m.createdAt)}`));
-        row.appendChild(main);
-        row.addEventListener('click', () => { close(); openChat(m.chatId); });
-        body.appendChild(row);
-      }
-    } catch (e) {
-      body.textContent = '';
-      body.appendChild(emptyNote(e.message));
-    }
-  });
-}
-async function openSavedMessages() {
-  try {
-    const data = await api('/api/chats/saved', { method: 'POST' });
-    await loadChats();
-    openChat(data.chat.id);
-  } catch (e) { alert(e.message); }
-}
-
-// ---- pinned bar / wallpaper / disappearing
-function renderPinnedBar(chat) {
-  const bar = $('pinned-bar');
-  if (!bar) return;
-  const pinned = chat && chat.pinnedMessage;
-  bar.hidden = !pinned;
-  if (pinned) $('pinned-bar-text').textContent = pinned.body || 'Message';
-}
-function renderDisappearingBanner(chat) {
-  const banner = $('disappearing-banner');
-  if (!banner) return;
-  const secs = chat ? (chat.disappearingSeconds || 0) : 0;
-  banner.hidden = !secs;
-  if (secs) {
-    const label = secs === 86400 ? '24 hours' : secs === 604800 ? '7 days' : '90 days';
-    $('disappearing-banner-text').textContent =
-      `Disappearing messages are on: new messages delete themselves after ${label}.`;
-  }
-}
-const WALLPAPER_CHOICES = [
-  ['default', 'Default'], ['blue', 'Blue'], ['green', 'Green'], ['pink', 'Pink'],
-  ['sand', 'Sand'], ['night', 'Night'], ['dots', 'Dots'], ['waves', 'Waves'],
-];
-function applyChatWallpaper(name) {
-  const box = $('messages');
-  if (box) box.dataset.wallpaper = WALLPAPER_CHOICES.some(([id]) => id === name) ? name : 'default';
-}
-function openWallpaperSheet() {
-  if (!state.currentChat) return;
-  const chat = currentChatWithPrefs() || state.currentChat;
-  openGenericSheet('Chat wallpaper', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'This wallpaper is only for you, in this chat.'));
-    const grid = el('div', 'wallpaper-grid');
-    for (const [id, label] of WALLPAPER_CHOICES) {
-      const btn = el('button', `wallpaper-choice${chat.wallpaper === id ? ' active' : ''}`);
-      btn.type = 'button';
-      const swatch = el('span', 'wallpaper-swatch');
-      swatch.dataset.wallpaper = id;
-      btn.appendChild(swatch);
-      btn.appendChild(el('span', '', label));
-      if (chat.wallpaper === id) btn.appendChild(iconNode('check', 'icon wallpaper-check'));
-      btn.addEventListener('click', async () => {
-        applyChatWallpaper(id);
-        await updateChatPref(chat, { wallpaper: id });
-        close();
-      });
-      grid.appendChild(btn);
-    }
-    body.appendChild(grid);
-  });
-}
-function openDisappearingSheet() {
-  if (!state.currentChat) return;
-  const chatId = state.currentChat.id;
-  const current = state.currentChat.disappearingSeconds || 0;
-  openGenericSheet('Disappearing messages', (body, close) => {
-    body.appendChild(el('p', 'muted small',
-      'New messages in this chat will delete themselves after the time you choose. Old messages will stay. Everyone in this chat will see a note.'));
-    const choices = [[0, 'Off'], [86400, '24 hours'], [604800, '7 days'], [7776000, '90 days']];
-    for (const [secs, label] of choices) {
-      body.appendChild(sheetActionBtn(
-        `${label}${current === secs ? ' · now' : ''}`, 'timer', async () => {
-          try {
-            const data = await api(`/api/chats/${chatId}/disappearing`, {
-              method: 'POST', body: { seconds: secs },
-            });
-            close();
-            if (data.chat && state.currentChat && state.currentChat.id === chatId) {
-              state.currentChat = { ...state.currentChat, ...data.chat };
-              renderDisappearingBanner(state.currentChat);
-            }
-          } catch (e) { alert(e.message); }
-        }));
-    }
-  });
-}
-
-// ---- export chat
-function exportChat() {
-  if (!state.currentChat) return;
-  if (!state.messages.length) { alert('This chat has no messages to export yet.'); return; }
-  const lines = [`OpenTalk chat: ${state.currentChat.title}`, `Exported: ${fmtDateTime(Date.now())}`, ''];
-  for (const m of state.messages) {
-    const who = m.senderId === state.me.id ? 'You' : (m.senderName || 'Friend');
-    const text = m.deletedEveryone ? 'This message was deleted'
-      : m.type === 'poll' ? `Poll: ${m.body}`
-        : m.type === 'location' ? `Location: ${m.body || ''} (${m.location ? `${m.location.lat}, ${m.location.lng}` : ''})`
-          : (m.body || (m.mediaUrl ? '[Photo / voice note / file]' : ''));
-    lines.push(`[${fmtDateTime(m.createdAt)}] ${who}: ${text}`);
-  }
-  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `opentalk-${String(state.currentChat.title || 'chat').replace(/[^\w-]+/g, '-')}.txt`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
-// ---- drafts (likha hua message apne aap save)
-function draftKey(chatId) { return `ot-draft-${chatId}`; }
-function saveDraft() {
-  if (!state.currentChat || state.editingMessage) return;
-  const value = $('composer-input').value;
-  try {
-    if (value.trim()) localStorage.setItem(draftKey(state.currentChat.id), value);
-    else localStorage.removeItem(draftKey(state.currentChat.id));
-  } catch { /* storage band ho to draft nahi bachega */ }
-}
-function clearDraft(chatId) {
-  try { localStorage.removeItem(draftKey(chatId)); } catch { /* ignore */ }
-}
-function restoreDraft(chatId) {
-  let value = '';
-  try { value = localStorage.getItem(draftKey(chatId)) || ''; } catch { value = ''; }
-  $('composer-input').value = value;
-}
-function chatDraft(chatId) {
-  try { return localStorage.getItem(draftKey(chatId)) || ''; } catch { return ''; }
-}
-
-// ---- naye button wiring
-if ($('btn-saved-messages')) $('btn-saved-messages').addEventListener('click', openSavedMessages);
-if ($('btn-you-saved')) $('btn-you-saved').addEventListener('click', openSavedMessages);
-if ($('btn-starred-messages')) $('btn-starred-messages').addEventListener('click', openStarredList);
-if ($('btn-you-starred')) $('btn-you-starred').addEventListener('click', openStarredList);
-if ($('btn-scheduled-list')) $('btn-scheduled-list').addEventListener('click', openScheduledList);
-if ($('btn-you-scheduled')) $('btn-you-scheduled').addEventListener('click', openScheduledList);
-if ($('btn-you-reminders')) $('btn-you-reminders').addEventListener('click', openReminderList);
-if ($('chat-wallpaper')) $('chat-wallpaper').addEventListener('click', () => {
-  $('chat-dropdown').hidden = true; openWallpaperSheet();
-});
-if ($('chat-disappearing')) $('chat-disappearing').addEventListener('click', () => {
-  $('chat-dropdown').hidden = true; openDisappearingSheet();
-});
-if ($('chat-scheduled')) $('chat-scheduled').addEventListener('click', () => {
-  $('chat-dropdown').hidden = true; openScheduledList();
-});
-if ($('chat-export')) $('chat-export').addEventListener('click', () => {
-  $('chat-dropdown').hidden = true; exportChat();
-});
-if ($('pinned-bar-main')) $('pinned-bar-main').addEventListener('click', () => {
-  const pinned = state.currentChat && state.currentChat.pinnedMessage;
-  if (!pinned) return;
-  const node = document.querySelector(`#messages .msg[data-message-id="${pinned.id}"]`);
-  if (node) {
-    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    node.classList.add('msg-highlight');
-    setTimeout(() => node.classList.remove('msg-highlight'), 1600);
-  } else alert('This pinned message is old and not loaded on screen yet.');
-});
-if ($('btn-unpin-message')) $('btn-unpin-message').addEventListener('click', async () => {
-  if (!state.currentChat) return;
-  try {
-    const data = await api(`/api/chats/${state.currentChat.id}/pin-message`, {
-      method: 'POST', body: { messageId: null },
+      err.textContent = 'Free translation is not available on this phone/browser yet. '
+        + 'A translation service costs money, so it is not added. '
+        + 'You can copy the text and ask your language partner what it means.';
     });
-    if (data.chat) {
-      state.currentChat = { ...state.currentChat, ...data.chat };
-      renderPinnedBar(state.currentChat);
-    }
-  } catch (e) { alert(e.message); }
-});
+    const copyBtn = el('button', 'btn ghost block', 'Copy text'); copyBtn.type = 'button';
+    copyBtn.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text || ''); showToast('Copied.'); }
+      catch { prompt('Copy this:', text || ''); }
+    });
+    body.append(label, select, btn, out, err, copyBtn);
+  });
+}
 
+// Stranger warning in 1-1 chat
+function renderStrangerBanner(chat) {
+  const banner = $('stranger-banner');
+  if (!banner) return;
+  const show = chat && chat.type === 'dm' && chat.other
+    && !chat.other.isFollowing
+    && !(state.me && chat.other.id === state.me.id);
+  banner.hidden = !show;
+  if (show) {
+    $('stranger-banner-text').textContent =
+      `You do not follow @${chat.other.username} yet. Stay safe: never send money, login codes or private photos.`;
+  }
+}
+if ($('btn-stranger-close')) $('btn-stranger-close').addEventListener('click', () => { $('stranger-banner').hidden = true; });
+if ($('btn-stranger-block')) $('btn-stranger-block').addEventListener('click', () => $('chat-block').click());
+if ($('btn-stranger-report')) $('btn-stranger-report').addEventListener('click', () => $('chat-report').click());
+
+// Language profile save
+if ($('btn-save-language')) $('btn-save-language').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/me', {
+      method: 'PATCH',
+      body: {
+        nativeLanguage: $('you-native').value,
+        learningLanguage: $('you-learning').value,
+        country: $('you-country').value,
+        ageGroup: $('you-age-group').value,
+        discoverVisible: $('set-discover-visible').checked,
+        strangerMessages: $('set-stranger-messages').value,
+      },
+    });
+    state.me = data.user;
+    renderYou();
+    $('language-msg').textContent = 'Language profile saved.';
+  } catch (e) { $('language-msg').textContent = e.message; }
+});
 
 // ---------------------------------------------------------------- boot
 hydrateIcons();

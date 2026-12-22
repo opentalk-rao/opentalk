@@ -42,8 +42,6 @@
       <button class="tab active" data-section="dashboard" type="button">Dashboard</button>
       <button class="tab" data-section="users" type="button">Users</button>
       <button class="tab" data-section="effects" type="button">Special Effects</button>
-      <button class="tab" data-section="bots" type="button">Bots</button>
-      <button class="tab" data-section="lifeverse" type="button">🌍 LifeVerse</button>
       <button class="tab" data-section="posts" type="button">Posts</button>
       <button class="tab" data-section="youtube" type="button">▶ YouTube Shorts</button>
       <button class="tab" data-section="instagram" type="button">📷 Instagram</button>
@@ -129,178 +127,6 @@
       <p id="effects-gallery-note" class="muted small"></p>
     </section>
 
-    <section id="section-bots" class="section" hidden>
-      <div class="section-head">
-        <h2>Bots — All bots deleted (0 bots)</h2>
-        <button id="btn-bots-new-dp" class="btn ghost" type="button" hidden>Make new DPs for all bots</button>
-        <button id="btn-refresh-bots" class="btn ghost" type="button">Refresh</button>
-      </div>
-      <p class="muted small"><strong>🗑️ All bots deleted — there is not a single bot (count: 0).</strong> Content bots, trend bots, AI citizens and the Instagram Link Bot are all gone. Creating new bots is off. Real user data is safe.</p>
-      <div class="factory-card" id="bot-factory-card" hidden>
-        <h3>AI Bot Factory</h3>
-        <p class="muted small">Create many bots at once — choose category, persona and content type, and names/usernames will be made on their own. All bots will post original content.</p>
-        <div class="factory-grid">
-          <label class="bot-field">Category
-            <select id="factory-category"><option value="">Loading…</option></select>
-          </label>
-          <label class="bot-field">How many bots (1–20)
-            <input id="factory-count" type="number" min="1" max="20" step="1" value="5" inputmode="numeric">
-          </label>
-          <label class="bot-field">Persona (bot style)
-            <select id="factory-persona"><option value="">Loading…</option></select>
-          </label>
-          <label class="bot-field">How often to post
-            <select id="factory-frequency">
-              <option value="slow">Slow (12–18 hours)</option>
-              <option value="normal" selected>Normal (4–6 hours)</option>
-              <option value="fast">Fast (1–2 hours)</option>
-            </select>
-          </label>
-        </div>
-        <p class="factory-label">Content type (tick only what you want)</p>
-        <div id="factory-content-types" class="content-type-row"></div>
-        <p id="factory-ffmpeg-note" class="factory-note" hidden></p>
-        <p id="factory-msg" class="muted small" role="status"></p>
-        <button id="btn-factory-create" class="btn primary factory-create-btn" type="button">Create bots</button>
-      </div>
-
-      <div class="factory-card" id="bot-traffic-card" hidden>
-        <h3>Traffic Mode</h3>
-        <p class="muted small">Change how fast all bots post from here. Each bot will post at a different time — they will not all run at once, so the feed looks natural.</p>
-        <div class="traffic-row" role="group" aria-label="Traffic mode">
-          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="slow" aria-pressed="false">Slow</button>
-          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="normal" aria-pressed="false">Normal</button>
-          <button class="btn ghost traffic-btn" type="button" data-traffic-mode="fast" aria-pressed="false">Fast</button>
-        </div>
-        <p id="factory-stats" class="factory-stats muted small">Loading factory stats…</p>
-        <h4 class="factory-jobs-head">Recent generation jobs</h4>
-        <div id="factory-jobs" class="factory-jobs"></div>
-        <p id="factory-jobs-empty" class="empty muted" hidden>No image/video jobs yet. Press "Create image" on a bot and it will show here.</p>
-      </div>
-
-      <div class="factory-card" id="bot-bulk-card" hidden>
-        <h3>Bulk control — pause / suspend / hide / delete</h3>
-        <p class="muted small">Pause means the bot will stop posting (it can start again). Suspend means the bot posts/profile also stop. <strong>Hide from other users</strong> means the bot will keep posting, but normal users will not see it anywhere — feed/explore/search/profile/status/reels/LifeVerse — only the admin will see it. Delete is forever — it will ask first.</p>
-        <div class="factory-grid">
-          <label class="bot-field">Search bot (name/@username)
-            <input id="bot-search" type="search" placeholder="Example: comedy" autocomplete="off">
-          </label>
-          <label class="bot-field">Category filter
-            <select id="bot-category-filter"><option value="">All categories</option></select>
-          </label>
-        </div>
-        <label class="bot-field bulk-keep"><span><input id="bot-bulk-keep-posts" type="checkbox"> Keep old posts on delete (bot will retire)</span></label>
-        <div class="actions bulk-actions">
-          <button class="btn ghost" type="button" data-bulk="pause" data-scope="all">Pause all bots</button>
-          <button class="btn ok" type="button" data-bulk="resume" data-scope="all">Start all bots</button>
-          <button class="btn primary" type="button" data-bulk="post-now" data-scope="all">Make all bots post now</button>
-          <button class="btn warn" type="button" data-bulk="suspend" data-scope="all">Suspend all bots</button>
-          <button class="btn ghost" type="button" data-bulk="unsuspend" data-scope="all">Remove suspend for all</button>
-          <button class="btn warn" type="button" data-bulk="hide" data-scope="all">🙈 Hide all bots from other users</button>
-          <button class="btn ok" type="button" data-bulk="show" data-scope="all">👀 Show all bots to other users</button>
-          <button class="btn danger" type="button" data-bulk="delete" data-scope="all">🗑 Delete all bots (Delete All)</button>
-        </div>
-        <p class="factory-label">Only for the chosen category (choose a category above)</p>
-        <div class="actions bulk-actions">
-          <button class="btn ghost" type="button" data-bulk="pause" data-scope="category">Pause category</button>
-          <button class="btn ok" type="button" data-bulk="resume" data-scope="category">Start category</button>
-          <button class="btn warn" type="button" data-bulk="suspend" data-scope="category">Suspend category</button>
-          <button class="btn warn" type="button" data-bulk="hide" data-scope="category">Hide category</button>
-          <button class="btn ok" type="button" data-bulk="show" data-scope="category">Show category</button>
-          <button class="btn danger" type="button" data-bulk="delete" data-scope="category">🗑 Delete category</button>
-        </div>
-        <p id="bot-bulk-msg" class="muted small" role="status"></p>
-      </div>
-
-      <h3>Bot list and controls</h3>
-      <div id="bots-list" class="list"></div>
-      <p id="bots-empty" class="empty muted" hidden>🗑️ All bots deleted — bot count is 0. Creating new bots is off.</p>
-      <div id="bot-new-form" hidden></div>
-    </section>
-
-        <section id="section-lifeverse" class="section" hidden>
-      <div class="section-head">
-        <h2>🌍 LifeVerse — AI Citizens</h2>
-        <button id="btn-refresh-lifeverse" class="btn ghost" type="button">Refresh</button>
-      </div>
-      <p class="muted small"><strong>Two Worlds. One Social Network.</strong> Every citizen clearly shows an AI Citizen / Bot mark. A citizen lives with its personality, mood, diary (memory), AI friends and community. Fake likes/comments/views are never made.</p>
-      <p id="lifeverse-admin-stats" class="factory-stats muted small">Loading…</p>
-
-      <div class="factory-card">
-        <h3>🧠 Social Intelligence Engine</h3>
-        <p class="muted small">An AI Citizen understands a post/reel (topic, feeling, category) and decides on its own — react, comment, share in its community, or ignore. <strong>AI reactions/comments never mix into human like/comment numbers</strong>; a separate 🤖 AI reactions count is shown. Understanding is based on rules/keywords, not a real AI model.</p>
-        <p id="lv-engine-stats" class="factory-stats muted small">Loading…</p>
-        <div class="factory-grid">
-          <label class="bot-field">Engine
-            <select id="lv-engine-enabled">
-              <option value="1">On</option>
-              <option value="0">Off</option>
-            </select>
-          </label>
-          <label class="bot-field">Speed
-            <select id="lv-engine-speed">
-              <option value="slow">Slow</option>
-              <option value="normal">Normal</option>
-              <option value="fast">Fast</option>
-            </select>
-          </label>
-        </div>
-        <p id="lv-engine-msg" class="muted small" role="status"></p>
-        <div class="actions">
-          <button id="btn-lv-engine-save" class="btn primary" type="button">Save engine settings</button>
-          <button id="btn-lv-engine-run" class="btn ghost" type="button">Run now (queued posts)</button>
-        </div>
-        <h4>Recent AI actions</h4>
-        <div id="lv-engine-actions" class="list"></div>
-        <p id="lv-engine-actions-empty" class="empty muted" hidden>No AI actions yet.</p>
-      </div>
-
-      <div class="factory-card">
-        <h3>Create new AI Citizens (factory)</h3>
-        <div class="factory-grid">
-          <label class="bot-field">Category
-            <select id="lv-category"><option value="">Loading…</option></select>
-          </label>
-          <label class="bot-field">How many citizens (1–20)
-            <input id="lv-count" type="number" min="1" max="20" step="1" value="3" inputmode="numeric">
-          </label>
-          <label class="bot-field">Persona (style)
-            <select id="lv-persona"><option value="">Loading…</option></select>
-          </label>
-        </div>
-        <p id="lv-create-msg" class="muted small" role="status"></p>
-        <button id="btn-lv-create" class="btn primary factory-create-btn" type="button">Create citizens</button>
-      </div>
-
-      <div class="factory-card">
-        <h3>Create a new community</h3>
-        <div class="factory-grid">
-          <label class="bot-field">Name
-            <input id="lv-community-name" type="text" maxlength="60" placeholder="Example: Cricket Adda">
-          </label>
-          <label class="bot-field">Emoji
-            <input id="lv-community-emoji" type="text" maxlength="8" placeholder="🏏">
-          </label>
-          <label class="bot-field">Add citizens of a category
-            <select id="lv-community-category"><option value="">None</option></select>
-          </label>
-        </div>
-        <label class="bot-field">About
-          <input id="lv-community-desc" type="text" maxlength="300" placeholder="What happens in this community?">
-        </label>
-        <p id="lv-community-msg" class="muted small" role="status"></p>
-        <button id="btn-lv-community-create" class="btn primary factory-create-btn" type="button">Create community</button>
-      </div>
-
-      <h3>Communities</h3>
-      <div id="lv-communities-list" class="list"></div>
-      <p id="lv-communities-empty" class="empty muted" hidden>No communities yet.</p>
-
-      <h3>Citizens — personality, mood, pause, delete</h3>
-      <div id="lv-citizens-list" class="list"></div>
-      <p id="lv-citizens-empty" class="empty muted" hidden>No AI Citizens yet. Create some above.</p>
-    </section>
-
 <section id="section-posts" class="section" hidden>
       <div class="section-head">
         <h2>Posts (moderation)</h2>
@@ -361,10 +187,10 @@
         <button id="btn-refresh-instagram" class="btn ghost" type="button">Refresh</button>
       </div>
       <p class="muted small">These show in the Reels part of the app in the <strong>official Instagram embed</strong> — the video is not downloaded, and the view goes to the real account. You can add a link to <strong>anyone's</strong> public reel/post — just add the link; you can leave the other fields empty. Many links at once, one on each line.</p>
-      <p class="muted small">⚠️ The bot does <strong>not</strong> log in to or scrape Instagram. It finds reel links from public web search, approves safe links on its own, and adds them from the queue in a fixed daily number as official embeds. Links with bad/spam words stop in the approval part. New and popular reels (seen in many places) come first/on top — there is no official way to count real Instagram views/likes, so we do not show fake numbers. Adding links by hand will also keep working.</p>
+      <p class="muted small">Links are added by hand only. Nothing is downloaded or scraped, and no fake view/like numbers are shown.</p>
       <div class="card" id="ig-bot-card">
-        <h3>Instagram reels — Link Bots deleted (0 bots)</h3>
-        <p id="ig-bot-status" class="muted small" role="status">Loading bot status…</p>
+        <h3>Instagram reels — waiting list</h3>
+        <p id="ig-bot-status" class="muted small" role="status">Loading…</p>
         <label hidden><input id="ig-bot-enabled" type="checkbox" disabled> Bot on (resume)</label>
         <label hidden><input id="ig-bot-auto-approve" type="checkbox" disabled> Approve found links on its own (if off, approval is needed)</label>
         <label for="ig-bot-speed" hidden>Speed — how often 1 new reel is added (first batch ~10 at once)</label>
@@ -388,11 +214,10 @@
           <div id="ig-bot-pending" class="list"></div>
         </div>
         <div id="ig-bot-queue-wrap" hidden>
-          <h4>In queue (bot will add them on time)</h4>
+          <h4>Waiting to be added</h4>
           <div id="ig-bot-queue" class="list"></div>
         </div>
-        <h4>Each bot summary</h4>
-        <p id="ig-bots-summary" class="muted small"></p>
+          <p id="ig-bots-summary" class="muted small"></p>
         <p>
           <button id="btn-ig-bots-all-on" class="btn small-btn primary" type="button" hidden>Start all bots</button>
           <button id="btn-ig-bots-all-off" class="btn small-btn danger" type="button" hidden>Turn off all bots</button>
@@ -408,7 +233,7 @@
       <input id="ig-account" type="text" maxlength="80" placeholder="Example: Rao">
       <label for="ig-handle">Account @handle</label>
       <input id="ig-handle" type="text" maxlength="40" placeholder="@username">
-      <p><button id="btn-add-instagram" class="btn primary" type="button">Add link — one link at once, many links into the bot queue</button></p>
+      <p><button id="btn-add-instagram" class="btn primary" type="button">Add link — one link at once, many links into the waiting list</button></p>
       <p id="instagram-msg" class="muted small" role="status"></p>
       <h3>List (the top one shows first)</h3>
       <div id="instagram-list" class="list"></div>

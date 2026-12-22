@@ -6,7 +6,7 @@
 <title>OpenTalk — Log in with email, chat without a SIM</title>
 <meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222r">
+<link rel="stylesheet" href="/style.css?v=20261222s">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -66,6 +66,12 @@
     <input id="profile-username" type="text" maxlength="20" placeholder="rao_kumar">
     <label for="profile-about">About (optional)</label>
     <input id="profile-about" type="text" maxlength="140" placeholder="Hi! I am on OpenTalk.">
+    <label for="profile-native">My language (optional)</label>
+    <select id="profile-native" class="select-input"></select>
+    <label for="profile-learning">I want to learn (optional)</label>
+    <select id="profile-learning" class="select-input"></select>
+    <label for="profile-country">Country (optional)</label>
+    <select id="profile-country" class="select-input"></select>
     <button id="btn-save-profile" class="btn primary">Get started</button>
     <p id="profile-error" class="error" role="alert"></p>
   </div>
@@ -219,6 +225,36 @@
         </div>
 
         <div id="pane-communities" class="pane" hidden>
+          <h3 class="section-title icon-heading"><span class="icon" data-icon="globe"></span>Language partners</h3>
+          <p class="muted small section-note">Find real people around the world to practise a language with. This is for language learning only. Never share money, codes or private photos with a stranger.</p>
+          <div class="discover-filters">
+            <label>They speak<select id="discover-native" class="select-input"></select></label>
+            <label>They learn<select id="discover-learning" class="select-input"></select></label>
+            <label>Country<select id="discover-country" class="select-input"></select></label>
+          </div>
+          <div class="search-wrap discover-search">
+            <span class="icon search-icon" data-icon="search" aria-hidden="true"></span>
+            <input id="discover-q" type="search" placeholder="Search name or @username">
+          </div>
+          <button id="btn-discover-search" class="btn primary block icon-label" type="button"><span class="icon" data-icon="globe"></span>Find language partners</button>
+          <p id="discover-note" class="muted small section-note" hidden></p>
+          <div id="discover-list"></div>
+          <p id="discover-empty" class="empty muted" hidden>No language partners found yet. Try another language or country, or check again later when more people join.</p>
+          <h3 class="section-title icon-heading"><span class="icon" data-icon="languages"></span>Moments</h3>
+          <p class="muted small section-note">Write a short post in the language you are learning. Others can correct it and help you.</p>
+          <div class="moment-compose">
+            <textarea id="moment-body" maxlength="1000" rows="3" placeholder="Write in the language you are learning…"></textarea>
+            <div class="moment-compose-row">
+              <select id="moment-language" class="select-input" aria-label="Moment language"></select>
+              <button id="btn-post-moment" class="btn primary small-btn icon-label" type="button"><span class="icon" data-icon="send"></span>Post moment</button>
+            </div>
+            <p id="moment-msg" class="muted small" role="status"></p>
+          </div>
+          <label for="moments-filter">Show moments in</label>
+          <select id="moments-filter" class="select-input"></select>
+          <div id="moments-list" class="feed-list"></div>
+          <p id="moments-empty" class="empty muted" hidden>No moments yet. Write the first one above.</p>
+          <button id="btn-moments-more" class="btn ghost block" type="button" hidden>Show more moments</button>
           <h3 class="section-title">Broadcast channels</h3>
           <p class="muted small section-note">Follow a channel to get updates right here. Only verified or admin accounts can create a channel.</p>
           <button id="btn-create-channel" class="btn primary block icon-label" type="button" hidden><span class="icon" data-icon="plus"></span>Create channel</button>
@@ -306,6 +342,29 @@
               <button id="btn-scan-qr-you" class="btn ghost small-btn icon-label"><span class="icon" data-icon="scan"></span>Scan QR</button>
             </div>
           </section>
+          <h3 class="icon-heading"><span class="icon" data-icon="languages"></span>Language profile</h3>
+          <p class="muted small">This helps language partners find you in the Learn tab.</p>
+          <label for="you-native">My language</label>
+          <select id="you-native" class="select-input"></select>
+          <label for="you-learning">I want to learn</label>
+          <select id="you-learning" class="select-input"></select>
+          <label for="you-country">Country</label>
+          <select id="you-country" class="select-input"></select>
+          <label for="you-age-group">Age group (for safety)</label>
+          <select id="you-age-group" class="select-input">
+            <option value="">Not saying</option>
+            <option value="teen">13-17</option>
+            <option value="adult">18+</option>
+          </select>
+          <label class="switch-row"><span>Show me in language partners</span><input id="set-discover-visible" type="checkbox"></label>
+          <label for="set-stranger-messages">Who can start a new chat with me</label>
+          <select id="set-stranger-messages" class="select-input">
+            <option value="everyone">Everyone</option>
+            <option value="followers">Only people I follow</option>
+            <option value="nobody">Nobody new</option>
+          </select>
+          <button id="btn-save-language" class="btn primary block" type="button">Save language profile</button>
+          <p id="language-msg" class="muted small" role="status"></p>
           <h3 class="icon-heading"><span class="icon" data-icon="lock"></span>Privacy</h3>
           <label class="switch-row"><span>Show last seen</span><input id="set-last-seen" type="checkbox"></label>
           <label class="switch-row"><span>Read receipts (blue ticks)</span><input id="set-read-receipts" type="checkbox"></label>
@@ -366,7 +425,7 @@
         <button class="tab active" data-tab="chats"><span class="tab-icon icon" data-icon="chat"></span>Chats</button>
         <button class="tab" data-tab="updates"><span class="tab-icon icon" data-icon="home"></span>Feed</button>
         <button class="tab" data-tab="reels"><span class="tab-icon icon" data-icon="video"></span>Reels</button>
-        <button class="tab" data-tab="communities"><span class="tab-icon icon" data-icon="users"></span>Communities</button>
+        <button class="tab" data-tab="communities"><span class="tab-icon icon" data-icon="globe"></span>Learn</button>
         <button class="tab" data-tab="you"><span class="tab-icon avatar mini" id="tab-avatar"><span class="icon" data-icon="user"></span></span>You</button>
       </nav>
     </aside>
@@ -415,6 +474,13 @@
       <div id="disappearing-banner" class="disappearing-banner" hidden>
         <span class="icon" data-icon="timer"></span>
         <span id="disappearing-banner-text"></span>
+      </div>
+      <div id="stranger-banner" class="stranger-banner" hidden>
+        <span class="icon" data-icon="shield"></span>
+        <span id="stranger-banner-text"></span>
+        <button id="btn-stranger-block" class="btn ghost small-btn" type="button">Block</button>
+        <button id="btn-stranger-report" class="btn ghost small-btn" type="button">Report</button>
+        <button id="btn-stranger-close" class="icon-btn" type="button" aria-label="Close warning"><span class="icon" data-icon="close"></span></button>
       </div>
       <div id="messages" class="messages"></div>
       <p id="typing-line" class="typing muted small" hidden></p>
@@ -559,9 +625,6 @@
   <div id="profile-body" class="overlay-body"></div>
 </section>
 
-<!-- LifeVerse citizen / community detail -->
-
-
 <!-- Post detail -->
 <section id="post-screen" class="overlay-screen" hidden aria-label="Post">
   <header class="overlay-head">
@@ -694,6 +757,6 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222r"></script>
+<script src="/app.js?v=20261222s"></script>
 </body>
 </html>
