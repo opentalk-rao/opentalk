@@ -8749,6 +8749,20 @@ function openRoomSheet(room) {
     startRoomMedia();
   });
 }
+function showRoomSheet() {
+  if (!roomState) return;
+  const back = genericSheet();
+  $('generic-sheet-title').textContent = roomState.room.title;
+  roomState.body = $('generic-sheet-body');
+  back.hidden = false;
+  renderRoomSheet();
+}
+async function moderateRoom(userId, action) {
+  const room = roomState.room;
+  const d = await api(`/api/rooms/${room.id}/moderate`, { method: 'POST', body: { userId, action } });
+  roomState.room = d.room;
+  showRoomSheet();
+}
 function openRoomMemberActions(m) {
   const room = roomState.room;
   openGenericSheet(m.name || `@${m.username}`, (body, close) => {
@@ -8761,18 +8775,21 @@ function openRoomMemberActions(m) {
       }));
       body.appendChild(sheetActionBtn('View profile', 'user', () => { close(); openProfile(m.username); }));
     }
-    if (['host', 'cohost', 'moderator'].includes(room.myRole) && m.id !== state.me.id && m.role !== 'host') {
-      for (const [label, action] of [['Make speaker', 'speaker'], ['Make listener', 'listener'], ['Mute', 'mute'], ['Remove from room', 'remove']]) {
+    if (room.hostId === state.me.id && m.id !== state.me.id) {
+      body.appendChild(el('p', 'muted small', 'Host controls — only you can do this.'));
+      const actions = [];
+      if (m.handRaised) actions.push(['Allow on stage', 'speaker'], ['Decline stage request', 'decline-hand']);
+      if (m.role === 'listener' && !m.handRaised) actions.push(['Bring to stage', 'speaker']);
+      if (m.role !== 'listener') actions.push(['Remove from stage', 'listener']);
+      if (!m.muted) actions.push(['Mute', 'mute']);
+      actions.push(['Remove from room', 'remove']);
+      for (const [label, action] of actions) {
         body.appendChild(sheetActionBtn(label, action === 'remove' ? 'block' : 'mic', async () => {
-          try {
-            const d = await api(`/api/rooms/${room.id}/moderate`, { method: 'POST', body: { userId: m.id, action } });
-            roomState.room = d.room;
-            close();
-            renderRoomSheet();
-          } catch (e) { alert(e.message); }
+          try { await moderateRoom(m.id, action); } catch (e) { alert(e.message); }
         }, action === 'remove'));
       }
     }
+    body.appendChild(sheetActionBtn('Back to room', 'back', () => showRoomSheet()));
   });
 }
 function renderRoomSheet() {
@@ -8864,6 +8881,22 @@ function renderRoomSheet() {
     }
     body.appendChild(grid);
   }
+  // Host ke liye stage maangne walo ki list: haan / na yahin se
+  const raised = listeners.filter((m) => m.handRaised);
+  if (room.hostId === state.me.id && raised.length) {
+    body.appendChild(el('h4', 'room-listeners-title', 'Stage requests: ' + raised.length));
+    for (const m of raised) {
+      const row = el('div', 'room-request-row');
+      row.appendChild(avatarNode(m.name, m.username, m.online, m.avatar, m));
+      row.appendChild(el('span', 'room-request-name', `${m.name || `@${m.username}`} wants to speak`));
+      const allow = el('button', 'btn primary small-btn', 'Allow'); allow.type = 'button';
+      allow.addEventListener('click', async () => { try { await moderateRoom(m.id, 'speaker'); } catch (e) { alert(e.message); } });
+      const decline = el('button', 'btn ghost small-btn', 'Decline'); decline.type = 'button';
+      decline.addEventListener('click', async () => { try { await moderateRoom(m.id, 'decline-hand'); } catch (e) { alert(e.message); } });
+      row.append(allow, decline);
+      body.appendChild(row);
+    }
+  }
   // Controls: sirf kaam ke icon
   const controls = el('div', 'room-controls');
   const mkCtl = (icon, label, fn, danger) => {
@@ -8881,10 +8914,17 @@ function renderRoomSheet() {
     if (roomState.stream) roomState.stream.getAudioTracks().forEach((t) => { t.enabled = !roomState.muted; });
     renderRoomSheet();
   }));
-  controls.appendChild(mkCtl('hand', 'Raise hand', async () => {
-    try { const d = await api(`/api/rooms/${room.id}/hand`, { method: 'POST', body: { raised: true } }); roomState.room = d.room; renderRoomSheet(); }
-    catch (e) { alert(e.message); }
-  }));
+  const meMember = room.members.find((m) => m.id === state.me.id);
+  if (room.myRole === 'listener') {
+    const raised = !!(meMember && meMember.handRaised);
+    controls.appendChild(mkCtl('hand', raised ? 'Lower hand' : 'Raise hand', async () => {
+      try {
+        const d = await api(`/api/rooms/${room.id}/hand`, { method: 'POST', body: { raised: !raised } });
+        roomState.room = d.room; renderRoomSheet();
+        if (!raised) showToast('Hand raised. The host can allow you on stage.');
+      } catch (e) { alert(e.message); }
+    }));
+  }
   controls.appendChild(mkCtl('gift', 'Gift', () => openGiftSheet({
     recipients: room.members.filter((m) => m.id !== state.me.id),
     contextType: 'room', contextId: room.id,
@@ -9002,10 +9042,43 @@ function connectRoomPeers() {
 }
 async function leaveRoom() {
   if (!roomState) return;
+  const room = roomState.room;
+  const isHost = room.hostId === state.me.id;
+  let others = [];
+  try {
+    const d = await api('/api/rooms');
+    others = (d.rooms || []).filter((r) => r.id !== room.id);
+  } catch { others = []; }
+  openGenericSheet('Leave this room?', (body) => {
+    body.appendChild(el('p', 'muted',
+      isHost
+        ? 'You made this room. If you leave, host control will go to the next person. You can also end the room for everyone.'
+        : 'You will leave this room. You can stay, go back to the room list, or join another room.'));
+    body.appendChild(sheetActionBtn('Stay in room', 'back', () => showRoomSheet()));
+    if (others.length) {
+      body.appendChild(el('h4', 'room-listeners-title', 'Join another room'));
+      for (const r of others.slice(0, 8)) {
+        body.appendChild(sheetActionBtn(
+          `${r.title} · ${r.memberCount} people`, r.kind === 'live' ? 'video' : 'mic',
+          () => doLeaveRoom(r.id)));
+      }
+    } else {
+      body.appendChild(el('p', 'muted small', 'No other room is open right now.'));
+    }
+    body.appendChild(sheetActionBtn('Leave room', 'logout', () => doLeaveRoom(null), true));
+    if (isHost) {
+      body.appendChild(sheetActionBtn('End room for everyone', 'block',
+        () => doLeaveRoom(null, true), true));
+    }
+  });
+}
+async function doLeaveRoom(nextRoomId, endRoom = false) {
+  if (!roomState) return;
   const roomId = roomState.room.id;
-  try { await api(`/api/rooms/${roomId}/leave`, { method: 'POST' }); } catch { /* ignore */ }
+  try { await api(`/api/rooms/${roomId}/leave`, { method: 'POST', body: { end: endRoom } }); } catch { /* ignore */ }
   cleanupRoom();
-  loadRooms();
+  await loadRooms();
+  if (nextRoomId) await joinRoom(nextRoomId);
 }
 function cleanupRoom() {
   if (!roomState) return;
@@ -9036,9 +9109,22 @@ function bindRoomSocket() {
   });
   state.socket.on('room:update', ({ room }) => {
     if (roomState && roomState.room.id === room.id) {
-      roomState.room = room; renderRoomSheet(); connectRoomPeers();
+      roomState.room = room;
+      const me = room.members.find((m) => m.id === state.me.id);
+      if (me) {
+        roomState.muted = !!me.muted;
+        if (roomState.stream) roomState.stream.getAudioTracks().forEach((t) => { t.enabled = !roomState.muted; });
+      }
+      if ($('generic-sheet-backdrop') && !$('generic-sheet-backdrop').hidden
+        && $('generic-sheet-title').textContent === room.title) renderRoomSheet();
+      connectRoomPeers();
     }
     loadRooms();
+  });
+  state.socket.on('room:host', () => { showToast('You are now the host of this room.'); });
+  state.socket.on('room:stage', () => { showToast('A stage seat opened. You are now on stage.'); });
+  state.socket.on('room:hand-declined', () => {
+    showToast('The host did not allow you on stage this time.');
   });
   state.socket.on('room:message', ({ roomId, message }) => {
     if (roomState && roomState.room.id === roomId) {
