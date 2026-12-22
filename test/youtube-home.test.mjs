@@ -145,7 +145,7 @@ test('Watch/channel/search andar hi, bahari link UI me nahi', async () => {
   for (const marker of ['yt-home', 'yt-subnav', 'yt-view-home', 'yt-view-shorts']) {
     assert.ok(html.includes(marker), `page me ${marker}`);
   }
-  assert.match(html, /app\.js\?v=20261222u/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222v/, 'cache-bust badha');
   const appJs = await (await fetch(`${base}/app.js`)).text();
   for (const marker of ['loadYtHome', 'openYtWatch', 'openYtChannel',
     'openYtSearch', 'ytLongCard', 'ytShortsShelf', '?watch=']) {
