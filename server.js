@@ -1065,8 +1065,9 @@ function isAdminUser(u) { return !!u && !u.is_bot && String(u.email || '').toLow
 // Owner = admin email wala asal account (owner tick bhi usi ko milta hai).
 // Sirf wahi unlimited hai; kisi aur ko owner badge mil jaye to bhi nahi.
 function isOwnerUser(u) { return isAdminUser(u); }
-// Owner AI Assistant mode: auto = sirf owner offline par, on = owner online
-// ho tab bhi bot reply sambhalega, off = bot bilkul band, owner khud reply karega.
+// Owner AI Assistant mode: auto/on = bot hamesha reply sambhalega, owner
+// online ho ya offline (owner chup-chaap dekh sakta hai). Sirf off par
+// bot band hota hai, tab owner khud reply karega.
 function ownerAssistantMode() {
   const mode = getSetting('owner_assistant_mode');
   return ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
@@ -2295,9 +2296,7 @@ app.get('/api/people', requireAuth, requireProfile, (req, res) => {
     ? { ...publicUser(ownerRow), isOwner: true,
         online: presence.has(ownerRow.id) && presence.get(ownerRow.id).size > 0,
         assistantMode: ownerAssistantMode(),
-        assistantWillReply: ownerAssistantMode() === 'on'
-          || (ownerAssistantMode() === 'auto'
-            && !(presence.has(ownerRow.id) && presence.get(ownerRow.id).size > 0)) }
+        assistantWillReply: ownerAssistantMode() !== 'off' }
     : null;
   res.json({ ok: true, people, onlineCount, owner });
 });
@@ -9905,7 +9904,9 @@ function citizenReplyText(bot, human, body) {
 // ---- Owner AI Assistant ----
 // Owner ki DM me saaf "AI Assistant" likh kar jawab aata hai.
 // Bot Rao/Kishan ban kar jhooth nahi bolta, koi fake vaada nahi karta.
-// Auto: sirf owner offline par. On: owner online ho tab bhi. Off: bilkul band.
+// Auto/On: bot hamesha sambhalega, online ho ya offline. Sirf Off par band.
+// Owner chat khole/dekhe, message/profile/user par click kare — bot nahi rukta;
+// bot ke reply owner ko bhi live dikhte hain (broadcast sab member ko jata hai).
 function ownerAssistantReplyText(owner, human, body, ownerOnline = false) {
   const ownerName = String(owner.name || 'Kishan').split(' ')[0];
   const firstName = String(human.name || 'friend').split(' ')[0];
@@ -9913,20 +9914,20 @@ function ownerAssistantReplyText(owner, human, body, ownerOnline = false) {
   let reply = null;
   if (/^(hi|hii+|hello|hey|namaste|namaskar|ram ram|kaise ho|kaisa hai|kya haal)[\s!.]*$/.test(text.trim())) {
     reply = ownerOnline
-      ? `Hello ${firstName}! Main ${ownerName} ka AI Assistant hu. ${ownerName} ne mujhe reply sambhalne ko kaha hai, main aapki madad kar sakta hu. OpenTalk ke baare me kuch poochhna hai to likhiye.`
-      : `Hello ${firstName}! Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. OpenTalk ke baare me kuch poochhna hai to likhiye.`;
+      ? `Namaste ${firstName}! OpenTalk customer care me aapka swagat hai. Main ${ownerName} ka AI Assistant hu, ${ownerName} ne mujhe reply sambhalne ko kaha hai. Bataiye, main aapki kya madad kar sakta hu?`
+      : `Namaste ${firstName}! OpenTalk customer care me aapka swagat hai. Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. Bataiye, kya madad chahiye?`;
   } else if (/gift|coin|40%|40 percent/.test(text)) {
-    reply = 'OpenTalk me gift bhejne par jisko gift milta hai use gift ke coin ka 40% uske balance me mil jata hai. Jaise 5000 coin ke Palace gift par 2000 coin. Coin kamaye jate hain, khareede nahi jate.';
+    reply = 'Dhanyavaad! OpenTalk me gift bhejne par jisko gift milta hai use gift ke coin ka 40% uske balance me mil jata hai. Jaise 5000 coin ke Palace gift par 2000 coin. Coin kamaye jate hain, khareede nahi jate.';
   } else if (/login|otp|email|account|sign|register|join/.test(text)) {
-    reply = 'OpenTalk me SIM ya phone number nahi chahiye. Apne email par code aata hai, wahi daal kar login ho jata hai aur aap apni @username ID bana sakte hain.';
+    reply = 'Dhanyavaad! OpenTalk me SIM ya phone number nahi chahiye. Apne email par code aata hai, wahi daal kar login ho jata hai aur aap apni @username ID bana sakte hain.';
   } else if (/voice|room|live|stage|mic/.test(text)) {
-    reply = 'Voice/Live tab me aap voice room bana sakte hain ya kisi room me join kar sakte hain. Room banane wala host hota hai — wahi stage par le sakta hai, utaar sakta hai ya hata sakta hai.';
+    reply = 'Dhanyavaad! Voice/Live tab me aap voice room bana sakte hain ya kisi room me join kar sakte hain. Room banane wala host hota hai — wahi stage par le sakta hai, utaar sakta hai ya hata sakta hai.';
   } else if (/video|shorts|reel|youtube|instagram/.test(text)) {
-    reply = 'Moments me Videos button se YouTube Shorts, videos aur Instagram reels app ke andar hi chalti hain. Bina login ke bhi Shorts dekh sakte hain, like/comment ke liye login chahiye.';
+    reply = 'Dhanyavaad! Moments me Videos button se YouTube Shorts, videos aur Instagram reels app ke andar hi chalti hain. Bina login ke bhi Shorts dekh sakte hain, like/comment ke liye login chahiye.';
   } else if (/price|paisa|paise|free|charge|cost|kharcha/.test(text)) {
-    reply = 'OpenTalk free hai. App ke coin bhi paise se nahi khareede jate, sirf app me kamaye jate hain.';
+    reply = 'Dhanyavaad! OpenTalk bilkul free hai. App ke coin bhi paise se nahi khareede jate, sirf app me kamaye jate hain.';
   } else if (/report|block|spam|fake|galat|pareshan|harass/.test(text)) {
-    reply = 'Koi pareshan kare to uski profile ya chat se Block aur Report kar dijiye. Apna OTP, password ya paise kisi ko mat dijiye — OpenTalk kabhi code nahi maangta.';
+    reply = 'Samajh gaya, pareshaani ke liye khed hai. Koi pareshan kare to uski profile ya chat se Block aur Report kar dijiye. Apna OTP, password ya paise kisi ko mat dijiye — OpenTalk kabhi code nahi maangta.';
   } else if (/owner|kishan|rao|admin|kab aayega|kab ayega|online kab|baat karni|baat karna/.test(text)) {
     reply = ownerOnline
       ? `${ownerName} ne abhi reply mujhe sambhalne ko kaha hai. Aapka message yahi chat me rahega, ${ownerName} khud bhi padh sakta hai. Tab tak kuch aur poochhna ho to main madad kar sakta hu.`
@@ -9940,11 +9941,13 @@ function ownerAssistantReplyText(owner, human, body, ownerOnline = false) {
   }
   if (!reply) {
     reply = ownerOnline
-      ? `Samajh gaya ${firstName}, lekin iska pakka jawab mere paas nahi hai. Aapka message yahi chat me rahega, ${ownerName} khud padh kar bata dega.`
-      : `Samajh gaya ${firstName}, lekin iska pakka jawab mere paas nahi hai. Abhi ${ownerName} nahi hai — online aate hi bata dunga, aapka message yahi chat me rahega aur wo padh lega.`;
+      ? `Dhanyavaad ${firstName}, aapka message mil gaya hai. Iska pakka jawab mere paas nahi hai, isliye maine aapki baat yahi chat me note kar li hai — ${ownerName} khud padh kar bata dega. Tab tak OpenTalk ke kisi feature me madad chahiye to likhiye.`
+      : `Dhanyavaad ${firstName}, aapka message mil gaya hai. Iska pakka jawab mere paas nahi hai. Abhi ${ownerName} nahi hai — online aate hi bata dunga, aapka message yahi chat me rahega aur wo padh lega. Tab tak kisi feature me madad chahiye to likhiye.`;
   }
   return `🤖 AI Assistant: ${reply}`.slice(0, 1000);
 }
+const OWNER_ASSISTANT_REPLY_MS = 500; // typing dikha kar fast jawab
+const ownerAssistantPending = new Map(); // chatId -> aane wale jawab
 function maybeOwnerAssistantReply(chat, human, body) {
   try {
     if (!chat || chat.type !== 'dm' || !body) return null;
@@ -9956,24 +9959,49 @@ function maybeOwnerAssistantReply(chat, human, body) {
     const mode = ownerAssistantMode();
     if (mode === 'off') return null; // bot band, owner khud reply karega
     const ownerOnline = presence.has(owner.id) && presence.get(owner.id).size > 0;
-    // Auto me owner online ho to bot chup; On me online par bhi sambhalega.
-    if (mode === 'auto' && ownerOnline) return null;
+    // Auto par bhi bot hi sambhalega, owner online ho ya offline.
+    // Owner ka chat dekhna/click karna bot ko nahi rokta; sirf Off rokta hai.
     if (isBlockedEither(human.id, owner.id)) return null;
-    // Spam rok: ek chat me ghante me 30 jawab, 10 second me 4 se zyada nahi.
+    // Spam rok halki rakhi hai taaki tez baatcheet me bot ruke nahi:
+    // ek chat me ghante me 120 jawab, 10 second me 12 se zyada nahi.
+    // Jo jawab abhi typing ke baad aane wala hai wo bhi ginti me hai.
+    const pending = ownerAssistantPending.get(chat.id) || 0;
     const recent = db.prepare(
       `SELECT COUNT(*) AS c FROM messages
        WHERE chat_id = ? AND ai_assistant = 1 AND created_at >= ?`
     ).get(chat.id, now() - 3600 * 1000);
-    if (recent.c >= 30) return null;
+    if (recent.c + pending >= 120) return null;
     const burst = db.prepare(
       `SELECT COUNT(*) AS c FROM messages
        WHERE chat_id = ? AND ai_assistant = 1 AND created_at >= ?`
     ).get(chat.id, now() - 10000).c;
-    if (burst >= 4) return null;
-    const reply = insertMessage(chat.id, owner.id,
-      ownerAssistantReplyText(owner, human, body, ownerOnline), { aiAssistant: true });
-    broadcastMessage(reply);
-    return reply;
+    if (burst + pending >= 12) return null;
+    // Fast reply: typing turant dikhao, jawab aadhe second ke andar.
+    const typingPayload = (isTyping) => ({
+      chatId: chat.id, userId: owner.id, username: owner.username,
+      isTyping, aiAssistant: true,
+    });
+    emitToUser(human.id, 'typing', typingPayload(true));
+    ownerAssistantPending.set(chat.id, pending + 1);
+    const timer = setTimeout(() => {
+      ownerAssistantPending.set(chat.id, Math.max(0, (ownerAssistantPending.get(chat.id) || 1) - 1));
+      try {
+        // Der ke beech owner ne bot band kar diya ho to jawab na jaye.
+        const modeNow = ownerAssistantMode();
+        const onlineNow = presence.has(owner.id) && presence.get(owner.id).size > 0;
+        if (modeNow !== 'off' && !isBlockedEither(human.id, owner.id)) {
+          const reply = insertMessage(chat.id, owner.id,
+            ownerAssistantReplyText(owner, human, body, onlineNow), { aiAssistant: true });
+          broadcastMessage(reply);
+        }
+      } catch (e) {
+        console.error('owner assistant reply fail', e);
+      } finally {
+        emitToUser(human.id, 'typing', typingPayload(false));
+      }
+    }, OWNER_ASSISTANT_REPLY_MS);
+    if (timer.unref) timer.unref();
+    return { scheduled: true };
   } catch (e) {
     console.error('owner assistant reply fail', e);
     return null;
@@ -12764,10 +12792,10 @@ app.post('/api/owner/assistant', requireAuth, requireProfile, requireAdmin, writ
   auditAdmin(req, 'owner_assistant_mode', 'owner', req.user.id, mode);
   res.json({ ok: true, mode, user: meUser(req.user),
     message: mode === 'on'
-      ? 'AI Assistant is on. It will reply even while you are online.'
+      ? 'AI Assistant is on. It will handle replies whether you are online or offline.'
       : mode === 'off'
         ? 'AI Assistant is off. You will reply yourself.'
-        : 'AI Assistant is on Auto. It replies only while you are offline.' });
+        : 'AI Assistant is on Auto. It handles replies whether you are online or offline. Only Off stops it.' });
 });
 // Owner kisi bhi asal user ko coin de sakta hai. Owner ke coin nahi katte
 // (unlimited), dusre ke balance me asal me judte hain aur history me dikhta hai.
@@ -13230,7 +13258,12 @@ io.on('connection', (socket) => {
     const replyCheck = validateReplyTo(chatId, payload && payload.replyToId, user.id);
     if (!replyCheck.ok) return reply({ ok: false, error: replyCheck.error });
     const m = insertMessage(chatId, user.id, body, { replyToId: replyCheck.id, clientMsgId: clientMsg.id });
-    if (!m.duplicateClientMsg) broadcastMessage(m);
+    if (!m.duplicateClientMsg) {
+      broadcastMessage(m);
+      // Normal chat socket se jata hai: bot ko yahi se turant bulana hai,
+      // warna reply sirf HTTP fallback par aata tha aur der lagti thi.
+      maybeOwnerAssistantReply(check.chat, user, body);
+    }
     reply({ ok: true, duplicate: !!m.duplicateClientMsg, message: messageView(m, user.id) });
   });
 
