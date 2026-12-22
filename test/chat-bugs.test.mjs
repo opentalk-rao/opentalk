@@ -178,8 +178,8 @@ test('UI: fake nahi, chat saaf, room screenshot jaisa, effects + setting, cache-
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222x/);
-  assert.match(html, /style\.css\?v=20261222x/);
+  assert.match(html, /app\.js\?v=20261222y/);
+  assert.match(html, /style\.css\?v=20261222y/);
   assert.match(html, /No chats yet/);
   assert.ok(!html.includes('id="btn-chat-search"'), 'header duplicate search nahi');
   assert.ok(!html.includes('id="btn-composer-photo"'), 'composer duplicate photo nahi');
