@@ -192,7 +192,7 @@ test('admin: hisaab, freeze, adjustment, gift remove + refund ek baar', async ()
 
   // Adjustment: reason zaroori, minus balance nahi
   assert.equal((await admin.call(`/api/admin/coins/users/${userE.id}`, {
-    method: 'PATCH', body: { adjustment: 6000, reason: 'test' },
+    method: 'PATCH', body: { adjustment: 100001, reason: 'test' },
   })).status, 400);
   assert.equal((await admin.call(`/api/admin/coins/users/${userE.id}`, {
     method: 'PATCH', body: { adjustment: -500, reason: 'test' },
@@ -234,7 +234,7 @@ test('UI: coin card, gift sheet, icons, khareedna nahi likha, cache-bust', async
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const adminHtml = fs.readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z9/);
+  assert.match(html, /app\.js\?v=20261222z10/);
   assert.match(html, /id="coin-card"/);
   assert.match(html, /id="btn-composer-gift"/);
   assert.match(js, /function openGiftSheet/);

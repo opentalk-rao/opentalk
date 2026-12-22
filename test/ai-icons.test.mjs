@@ -33,7 +33,7 @@ test('AI neon icons: 72 alag icon, halki file, SVG fallback', () => {
   assert.ok(appJs.includes("node.innerHTML = iconSvg(name)"), 'SVG fallback hai');
   assert.ok(datingJs.includes('fillIcon(s, name)'), 'find icons bhi AI wale');
   assert.ok(css.includes('.icon .ai-icon'), 'icon size CSS');
-  assert.match(html, /app\.js\?v=20261222z9/);
+  assert.match(html, /app\.js\?v=20261222z10/);
 });
 
 test('AI banner aur fx template, fake avatar nahi', () => {
