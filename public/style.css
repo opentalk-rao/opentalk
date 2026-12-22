@@ -3169,19 +3169,6 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
   .room-seat, .room-seat-empty { min-height: 86px; }
   .sheet.room-sheet .room-comment-send { padding: 0 16px; }
 }
-/* AI generated neon icons (public/ui-icons) — kaale gol dabbe me chamak */
-.icon .ai-icon{width:24px;height:24px;display:block;object-fit:cover;border-radius:28%;box-shadow:0 2px 10px rgba(124,58,237,.35)}
-.tab-icon.icon .ai-icon{width:27px;height:27px}
-.icon-btn .icon .ai-icon{width:26px;height:26px}
-.fab .icon .ai-icon{width:30px;height:30px}
-.send-btn .icon .ai-icon{width:24px;height:24px}
-.big-icon .icon .ai-icon{width:56px;height:56px}
-.icon-label .icon .ai-icon,.icon-heading .icon .ai-icon{width:23px;height:23px}
-.dropdown button .icon .ai-icon{width:22px;height:22px}
-.search-icon .ai-icon{width:22px;height:22px}
-.call-btn .icon .ai-icon{width:30px;height:30px}
-.avatar.mini .icon .ai-icon{width:18px;height:18px}
-.avatar-camera-badge .icon .ai-icon{width:16px;height:16px}
 .avatar img{object-fit:cover}
 .profile-hero.ai-banner{background-size:cover;background-position:center;color:#fff;border-radius:0 0 22px 22px}
 .profile-hero.ai-banner .muted{color:rgba(255,255,255,.85)}
@@ -3189,7 +3176,6 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
 .banner-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
 .banner-choice{border:0;padding:0;border-radius:14px;overflow:hidden;cursor:pointer;background:none;min-height:44px}
 .banner-choice img{width:100%;height:84px;object-fit:cover;display:block}
-.fx-ai-icon{display:block;object-fit:cover;border-radius:30%;filter:drop-shadow(0 0 10px rgba(236,72,153,.65))}
 
 /* ===== Premium UI (AI design reference: rang/layout only, data asal) ===== */
 :root{--premium-gradient:linear-gradient(90deg,#7c3aed,#2563eb,#22d3ee);--premium-pink:#ec4899;--premium-border:rgba(139,124,255,.28)}
@@ -3233,43 +3219,22 @@ html[data-theme="light"] .profile-counts,html[data-theme="light"] .you-stats-car
 .room-gift-text { display: inline-flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .room-gift-line.me { border-color: var(--lav); }
 
-/* Message bubble size fix: AI icon kabhi natural size par bubble bada na kare */
-.ai-icon{width:24px;height:24px;display:block;object-fit:cover;border-radius:28%}
+/* Message bubble size fix: bubble text jitna hi bada ho */
 .tick-icon{display:inline-flex;vertical-align:-2px}
-.tick-icon .ai-icon,.tick-icon svg{width:15px;height:15px;max-width:15px;max-height:15px}
+.tick-icon svg{width:15px;height:15px;max-width:15px;max-height:15px}
 .msg{width:fit-content;max-width:74%}
 .msg-body{font-size:inherit}
 .gift-icon.has-gift-img .icon{display:none}
 .gift-message-card .gift-icon-large{width:54px;height:54px;flex:0 0 54px}
-.call-kind-icon .ai-icon{width:15px;height:15px}
-.grid-play .ai-icon{width:20px;height:20px}
-.grid-carousel-badge .ai-icon{width:19px;height:19px}
-.room-seat-mic .ai-icon{width:13px;height:13px}
-.room-seat-hand .ai-icon{width:16px;height:16px}
-.room-seat-empty-icon .ai-icon{width:28px;height:28px}
-.double-tap-heart .ai-icon{width:100%;height:100%}
 .room-request-row{display:flex;align-items:center;gap:10px;padding:10px 12px;margin:6px 0;background:rgba(18,20,38,.72);border:1px solid var(--premium-border,rgba(124,58,237,.35));border-radius:18px}
 .room-request-name{flex:1;font-size:14px}
 
-/* ===== Design image match v2 (Rao: app design jaisa dikhe, icon khaas) =====
-   Design me icon patle neon gole me hain, kaala dabba nahi. AI icon ka
-   kaala hissa gol kaat kar glass ring + glow diya, har jagah ek size. */
-.ai-icon{border-radius:50%!important;object-fit:cover;background:#05060f;
+/* ===== Design image match v2: rang/layout design jaisa, icon patli line wale ===== */
   box-shadow:0 0 0 1px rgba(139,124,255,.45),0 4px 14px rgba(124,58,237,.35)}
 .icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
-.tab-icon.icon .ai-icon{width:28px;height:28px}
-.tab.active .tab-icon.icon .ai-icon{box-shadow:0 0 0 1.5px rgba(255,255,255,.65),0 0 18px rgba(34,211,238,.75)}
 .icon-btn{width:46px;height:46px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
   background:rgba(139,124,255,.10);border:1px solid rgba(139,124,255,.35)}
 html[data-theme="dark"] .icon-btn{background:rgba(18,20,38,.72);backdrop-filter:blur(10px)}
-.icon-btn .icon .ai-icon{width:30px;height:30px}
-.dropdown button .icon .ai-icon,.search-icon .ai-icon{width:24px;height:24px}
-.tools-grid .tool-tile .ai-icon,.tool-tile .ai-icon{width:52px;height:52px;border-radius:30%!important}
-.big-icon .icon .ai-icon{width:64px;height:64px}
-.fab .icon .ai-icon{width:32px;height:32px}
-.call-btn .icon .ai-icon{width:34px;height:34px}
-.room-ctl .ai-icon,.room-action .ai-icon{width:34px;height:34px}
-.tick-icon .ai-icon{width:15px;height:15px;box-shadow:none}
 /* Background glow design jaisa gehra */
 html[data-theme="dark"] body{background:
   radial-gradient(700px 460px at 115% -8%,rgba(124,58,237,.42),transparent 62%),
@@ -3324,16 +3289,11 @@ html[data-theme="dark"] .tools-grid .tool-tile{background:rgba(18,20,38,.72);
 .feed-chip,.chip{min-height:42px;padding:9px 18px;font-weight:700;
   background:rgba(139,124,255,.10);border:1px solid rgba(139,124,255,.35)}
 
-/* Realistic 3D icons (Rao: icon real lage, design image jaisi style) —
-   asal cheez jaise glossy object, glass ring + neon glow, kaala dabba nahi. */
-.ai-icon{object-position:center;filter:saturate(1.12) contrast(1.05);
   box-shadow:0 0 0 1px rgba(167,139,250,.55),0 0 0 3px rgba(124,58,237,.14),0 6px 18px rgba(124,58,237,.4)}
-.tools-grid .tool-tile .ai-icon,.tool-tile .ai-icon{box-shadow:0 0 0 1px rgba(167,139,250,.5),0 10px 26px rgba(124,58,237,.45)}
-.tick-icon .ai-icon{filter:none;box-shadow:none}
 
 /* Neeche wale tab design image jaise: patli safed line icon, active par
    violet gola glow + neeche chhoti batti, Chat par laal ginti badge.
-   Baaki jagah realistic icon waise hi. */
+   Baaki jagah bhi yahi patli line style hai. */
 .tab-bar .tab{background:transparent;box-shadow:none;color:rgba(245,247,255,.62);position:relative;padding:6px 2px 8px}
 html[data-theme="light"] .tab-bar .tab{color:#6b7280}
 .tab-bar .tab.active{background:transparent;box-shadow:none;color:#fff}
@@ -3393,7 +3353,30 @@ html[data-theme="light"] .tab-bar .tab.active{color:#111827}
 }
 /* Icon professional size cap: koi icon screen par bada/phula na lage */
 .icon-btn{width:42px;height:42px}
-.icon-btn .icon .ai-icon{width:26px;height:26px}
 .tools-grid .tool-tile{min-height:88px}
-.tools-grid .tool-tile .ai-icon,.tool-tile .ai-icon{width:44px;height:44px}
 .tab-panes{padding-bottom:74px}
+
+/* ===== Patli line wale professional icon har jagah (AI icon hata diye) =====
+   Tab jaise hi style, ek saaf size, kaala dabba nahi, screen fit. */
+.icon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;line-height:0}
+.icon svg{width:22px;height:22px;display:block}
+.icon-btn .icon svg{width:23px;height:23px}
+.dropdown button .icon svg,.search-icon svg{width:20px;height:20px}
+.icon-label .icon svg,.icon-heading .icon svg{width:20px;height:20px}
+.fab .icon svg{width:27px;height:27px}
+.send-btn .icon svg{width:21px;height:21px}
+.big-icon .icon svg{width:52px;height:52px}
+.call-btn .icon svg{width:27px;height:27px}
+.room-ctl .icon svg,.room-action .icon svg{width:26px;height:26px}
+.tick-icon svg{width:15px;height:15px;max-width:15px;max-height:15px}
+.call-kind-icon svg{width:15px;height:15px}
+.grid-play svg{width:20px;height:20px}
+.grid-carousel-badge svg{width:19px;height:19px}
+.room-seat-mic svg{width:13px;height:13px}
+.room-seat-hand svg{width:16px;height:16px}
+.room-seat-empty-icon svg{width:28px;height:28px}
+.avatar.mini .icon svg{width:16px;height:16px}
+.avatar-camera-badge .icon svg{width:14px;height:14px}
+.tools-grid .tool-tile .icon svg,.tool-tile .icon svg{width:30px;height:30px}
+.fx-line-icon{color:#f5c542;filter:drop-shadow(0 0 8px rgba(236,72,153,.55))}
+.fx-line-icon svg{width:100%;height:100%}

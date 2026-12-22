@@ -139,28 +139,14 @@ const ICON_PATHS = {
   seat: '<path d="M6 11V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v5"/><path d="M4 13a2 2 0 0 1 4 0v1h8v-1a2 2 0 0 1 4 0v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M6 20v1M18 20v1"/>',
 };
 function iconSvg(name) {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.chat}</svg>`;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.chat}</svg>`;
 }
-// AI generated neon icon (public/ui-icons). Load na ho to purana SVG fallback.
-// Template asal sheet ~/workspace/opentalk-ui-src me save hai.
-const AI_ICONS = new Set(('chat users layers mic user search plus heart bell settings phone video camera image gift smile send attach star flame shield lock moon sun globe book coin hand flag block check close back menu qr home bell-off archive pin bookmark share download copy edit trash clock timer calendar map-pin poll palette gauge type navigation translate pen-check seat user-plus speaker logout file grid play pause reply forward comment status new-chat switch-camera video-off mic-off').split(' '));
-const AI_ICON_ALIAS = { languages: 'translate', sparkles: 'star', megaphone: 'speaker', 'arrow-out': 'forward', 'arrow-in': 'reply', checks: 'check', scan: 'qr' };
-function aiIconName(name) {
-  const n = AI_ICON_ALIAS[name] || name;
-  return AI_ICONS.has(n) ? n : null;
-}
+// Saaf professional patli line wale icon har jagah (tab jaise hi style).
+// AI realistic icon Rao ko bekar lage, isliye hata diye. Gift ke apne
+// icon (public/gifts) waise hi rahe taaki gift pehchan me aaye.
 function fillIcon(node, name) {
   node.textContent = '';
-  const ai = aiIconName(name);
-  if (!ai) { node.innerHTML = iconSvg(name); return node; }
-  const img = document.createElement('img');
-  img.className = 'ai-icon';
-  img.src = `/ui-icons/${ai}.webp`;
-  img.alt = '';
-  img.loading = 'lazy';
-  img.decoding = 'async';
-  img.addEventListener('error', () => { node.innerHTML = iconSvg(name); }, { once: true });
-  node.appendChild(img);
+  node.innerHTML = iconSvg(name);
   return node;
 }
 function iconNode(name, className = 'icon') {
@@ -9898,7 +9884,7 @@ function playGiftEffect(gift) {
     setTimeout(() => hero.remove(), 2600);
   }
 }
-// AI effect icon burst: taara/dil/aag/coin chamak ke saath udte hain.
+// Effect burst: patli line wale taara/dil/aag/coin chamak ke saath udte hain.
 function playEffect(kind) {
   if (!effectsOn()) return;
   const layer = fxLayer();
@@ -9909,13 +9895,10 @@ function playEffect(kind) {
     p.style.top = `${20 + Math.random() * 50}%`;
     p.style.animationDelay = `${(Math.random() * 0.5).toFixed(2)}s`;
     p.style.animationDuration = `${(1.6 + Math.random()).toFixed(2)}s`;
-    const img = document.createElement('img');
-    img.className = 'fx-ai-icon';
-    img.src = `/fx/${name}.webp`;
-    img.alt = '';
-    img.loading = 'lazy';
-    img.style.width = img.style.height = `${24 + Math.random() * 22}px`;
-    p.appendChild(img);
+    const icon = iconNode(name === 'sparkle' ? 'sparkles' : name, 'icon fx-line-icon');
+    const size = `${24 + Math.random() * 22}px`;
+    icon.style.width = icon.style.height = size;
+    p.appendChild(icon);
     layer.appendChild(p);
     setTimeout(() => p.remove(), 3200);
   }
