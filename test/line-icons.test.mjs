@@ -19,14 +19,14 @@ test('AI icon hate: har jagah patli line wale professional icon', () => {
   assert.ok(appJs.includes('stroke-width="1.8"'), 'patli line tab jaisi');
   assert.ok(css.includes('Patli line wale professional icon'), 'saaf size layer hai');
   assert.ok(css.includes('.icon svg{width:22px;height:22px'), 'ek saaf size');
-  assert.match(html, /app\.js\?v=20261222z18/);
+  assert.match(html, /app\.js\?v=20261222z21/);
 });
 
 test('gift icon pehchan ke liye waise hi rahe', () => {
   const gifts = fs.readdirSync(new URL('gifts/', pub)).filter((f) => f.endsWith('.webp'));
   assert.ok(gifts.length >= 26, 'gift icon maujood');
   assert.ok(gifts.includes('palace.webp'), 'palace gift icon hai');
-  assert.ok(appJs.includes('`/gifts/${imageId}.webp?v=1`'), 'gift icon lagta hai');
+  assert.ok(appJs.includes('GIFT_PNG_IDS'), 'gift icon lagta hai');
   assert.ok(appJs.includes('function playEffect('), 'effect burst hai');
   assert.ok(appJs.includes('fx-line-icon'), 'effect me line icon');
 });

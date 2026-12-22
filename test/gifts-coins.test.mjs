@@ -136,11 +136,11 @@ test('gift: chat me katna, receiver gallery, dohra katna rok, balance minus nahi
   });
   assert.equal(conflict.status, 409);
 
-  // Receiver: gallery + notification, spendable balance nahi badhta
+  // Receiver: gallery + notification, gift ke coin ka 40% balance me judta hai
   const gallery = await b.call('/api/users/gift_d/gifts');
   assert.equal(gallery.data.gifts.total, 1);
   assert.equal(gallery.data.gifts.byGift[0].giftId, 'cake');
-  assert.equal((await b.call('/api/me/coins')).data.balance, 100);
+  assert.equal((await b.call('/api/me/coins')).data.balance, 120, 'cake 50 ka 40% = 20 coin mile');
   const notifs = await b.call('/api/notifications');
   assert.ok(notifs.data.notifications.some((n) => n.type === 'gift'));
   const profile = await a.call('/api/users/gift_d/profile');
@@ -173,6 +173,8 @@ test('gift: chat me katna, receiver gallery, dohra katna rok, balance minus nahi
   });
   assert.equal(prof.status, 200, JSON.stringify(prof.data));
   assert.equal(prof.data.balance, 45);
+  assert.equal(prof.data.receiverCoins, 2, 'flower 5 ka 40% = 2');
+  assert.equal((await b.call('/api/me/coins')).data.balance, 122);
   const history = await a.call('/api/me/coins');
   assert.ok(history.data.history.some((t) => t.kind === 'gift_sent' && t.amount === -50));
   assert.equal(history.data.giftsSent.total, 2);
@@ -221,9 +223,11 @@ test('admin: hisaab, freeze, adjustment, gift remove + refund ek baar', async ()
   await admin.call(`/api/admin/coins/users/${userE.id}`, { method: 'PATCH', body: { frozen: false } });
 
   // Remove + refund sirf ek baar
+  assert.equal((await b.call('/api/me/coins')).data.balance, 300, 'crown 500 ka 40% = 200 mile');
   const removed = await admin.call(`/api/admin/gifts/${giftId}`, { method: 'DELETE', body: { refund: true } });
   assert.equal(removed.data.refunded, true);
   assert.equal((await a.call('/api/me/coins')).data.balance, 1100);
+  assert.equal((await b.call('/api/me/coins')).data.balance, 100, 'refund par 40% wapas liye gaye');
   assert.equal((await b.call('/api/users/gift_f/gifts')).data.gifts.total, 0);
   const again = await admin.call(`/api/admin/gifts/${giftId}`, { method: 'DELETE', body: { refund: true } });
   assert.equal(again.data.refunded, false);
@@ -234,7 +238,7 @@ test('UI: coin card, gift sheet, icons, khareedna nahi likha, cache-bust', async
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const adminHtml = fs.readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z18/);
+  assert.match(html, /app\.js\?v=20261222z21/);
   assert.match(html, /id="coin-card"/);
   assert.match(html, /id="btn-composer-gift"/);
   assert.match(js, /function openGiftSheet/);

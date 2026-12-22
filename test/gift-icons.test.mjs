@@ -27,7 +27,8 @@ test('gift icon har jagah image se, SVG fallback ke saath, har gift ka apna effe
   const app = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'public', 'style.css'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
-  assert.match(app, /\/gifts\/\$\{imageId\}\.webp/);
+  assert.match(app, /GIFT_PNG_IDS/);
+  assert.match(app, /\/gifts\/\$\{imageId\}\./);
   assert.match(app, /addEventListener\('error', \(\) => img\.remove\(\)\)/, 'image fail par SVG fallback');
   for (const id of GIFT_IDS) assert.match(app, new RegExp(`${id}: '(fall|float|rise|twinkle)'`), `${id} ka apna effect`);
   assert.match(app, /rocket: 'rise'/);
@@ -36,5 +37,5 @@ test('gift icon har jagah image se, SVG fallback ke saath, har gift ka apna effe
   assert.match(app, /gem: 'twinkle'/);
   assert.match(css, /@keyframes gift-icon-float/);
   assert.match(css, /@keyframes fx-rise/);
-  assert.match(html, /app\.js\?v=20261222z18/);
+  assert.match(html, /app\.js\?v=20261222z21/);
 });

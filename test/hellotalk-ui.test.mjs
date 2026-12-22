@@ -71,5 +71,5 @@ test('Me screen: stats, tools grid, settings list sab asal', () => {
   assert.ok(html.includes('id="you-stats-cards"') && html.includes('id="learning-points-card"'), 'streak/points card');
   assert.ok(appJs.includes('/api/me/learning'), 'points asal data se');
   assert.ok(!html.includes('VIP'), 'koi nakli VIP nahi');
-  assert.match(html, /app\.js\?v=20261222z18/);
+  assert.match(html, /app\.js\?v=20261222z21/);
 });

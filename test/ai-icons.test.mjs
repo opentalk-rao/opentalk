@@ -23,7 +23,7 @@ test('AI icon hate, patli line wale icon har jagah', () => {
   assert.ok(appJs.includes('node.innerHTML = iconSvg(name)'), 'line SVG lagta hai');
   assert.ok(findJs.includes('function lineIcon('), 'find icons patli line wale');
   assert.ok(!css.includes('.ai-icon'), 'CSS me AI icon nahi');
-  assert.match(html, /app\.js\?v=20261222z18/);
+  assert.match(html, /app\.js\?v=20261222z21/);
 });
 
 test('AI banner template, fake avatar nahi', () => {

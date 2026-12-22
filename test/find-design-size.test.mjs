@@ -39,7 +39,7 @@ test('Find online ginti asal presence se, fake naam/count nahi', () => {
   assert.ok(server.includes('const onlineCount = db.prepare('), 'server onlineCount banata hai');
   assert.ok(server.includes('presence.has(u.id) && presence.get(u.id).size > 0'),
     'ginti asal socket presence se');
-  assert.ok(server.includes('res.json({ ok: true, people, onlineCount })'), 'API onlineCount bhejta hai');
+  assert.ok(server.includes('res.json({ ok: true, people, onlineCount, owner })'), 'API onlineCount + owner bhejta hai');
   assert.ok(findJs.includes('setOnlineCount(data.onlineCount)'), 'UI server count dikhata hai');
   assert.ok(!/Maya Rivera|Kenji Tanaka|Amara Okafor|Lucas Meyer|2,418/.test(findJs),
     'design image ka fake data app me nahi');
@@ -50,6 +50,6 @@ test('bottom nav patla professional, active gradient pill, cache-bust z16', () =
   assert.match(style, /\.tab-line-icon svg\{width:23px;height:23px\}/);
   assert.match(style, /\.tab-bar \.tab \.avatar\.mini,\.tab-bar \.tab\.active \.avatar\.mini\{width:28px;height:28px/);
   assert.match(style, /\.tab-bar \.tab\.active \.tab-icon-wrap\{width:54px;max-width:100%;background:linear-gradient\(90deg,#7c3aed,#2563eb,#22d3ee\)/);
-  assert.match(index, /find\.css\?v=20261222z18/);
-  assert.match(index, /find\.js\?v=20261222z18/);
+  assert.match(index, /find\.css\?v=20261222z21/);
+  assert.match(index, /find\.js\?v=20261222z21/);
 });
