@@ -395,6 +395,52 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   );
   CREATE INDEX IF NOT EXISTS idx_msg_corr_msg ON message_corrections(message_id, id);
   `);
+  // --- A-to-Z round: onboarding/profile/learning/settings/rooms ---
+  addCol('users','proficiency',"proficiency TEXT NOT NULL DEFAULT ''");
+  addCol('users','learning_goals',"learning_goals TEXT NOT NULL DEFAULT ''");
+  addCol('users','interests',"interests TEXT NOT NULL DEFAULT ''");
+  addCol('users','date_of_birth',"date_of_birth TEXT NOT NULL DEFAULT ''");
+  addCol('users','cover',"cover TEXT");
+  addCol('users','profile_visibility',"profile_visibility TEXT NOT NULL DEFAULT 'public'");
+  addCol('users','notif_prefs',"notif_prefs TEXT NOT NULL DEFAULT '{}'");
+  addCol('users','daily_goal_minutes','daily_goal_minutes INTEGER NOT NULL DEFAULT 10');
+  addCol('posts','topic',"topic TEXT NOT NULL DEFAULT ''");
+  addCol('posts','edited_at','edited_at INTEGER');
+  addCol('post_comments','parent_id','parent_id INTEGER REFERENCES post_comments(id) ON DELETE CASCADE');
+  addCol('sessions','user_agent',"user_agent TEXT NOT NULL DEFAULT ''");
+  addCol('sessions','ip',"ip TEXT NOT NULL DEFAULT ''");
+  addCol('sessions','last_seen_at','last_seen_at INTEGER');
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS vocabulary (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    word TEXT NOT NULL, meaning TEXT NOT NULL DEFAULT '', example TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
+    UNIQUE(user_id, word, language));
+  CREATE TABLE IF NOT EXISTS learning_activity (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, day TEXT NOT NULL,
+    minutes INTEGER NOT NULL DEFAULT 0, actions INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(user_id, day));
+  CREATE TABLE IF NOT EXISTS search_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    query TEXT NOT NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS voice_rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, host_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'Language practice',
+    language TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'voice' CHECK(kind IN ('voice','live')),
+    is_private INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'open',
+    created_at INTEGER NOT NULL, ended_at INTEGER);
+  CREATE TABLE IF NOT EXISTS voice_room_members (
+    room_id INTEGER NOT NULL REFERENCES voice_rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'listener', muted INTEGER NOT NULL DEFAULT 1,
+    hand_raised INTEGER NOT NULL DEFAULT 0, joined_at INTEGER NOT NULL,
+    PRIMARY KEY(room_id,user_id));
+  CREATE TABLE IF NOT EXISTS voice_room_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER NOT NULL REFERENCES voice_rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS idx_rooms_status ON voice_rooms(status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_vocab_user ON vocabulary(user_id, id DESC);
+  `);
   // Saved Messages ke liye chats.type me 'saved' bhi chahiye: purani CHECK
   // rok ho to table surakshit tareeke se dobara banao, data waisa hi rakho.
   {
@@ -1105,7 +1151,10 @@ function publicUser(u) {
     badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u),
     isBot: isBotUser(u), botCategory: u.bot_category || null,
     nativeLanguage: u.native_language || '', learningLanguage: u.learning_language || '',
-    country: u.country || '', ageGroup: u.age_group || '',
+    country: u.country || '', ageGroup: u.age_group || '', proficiency: u.proficiency || '',
+    interests: u.interests || '', learningGoals: u.learning_goals || '',
+    cover: u.cover ? `/api/users/${encodeURIComponent(u.username || '')}/cover` : null,
+    createdAt: u.created_at || null,
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
     lastSeenAt: u.show_last_seen ? u.last_seen_at : null,
     note: note ? note.body : null,
@@ -1119,7 +1168,9 @@ function meUser(u) {
     profileComplete: !!(u.name && u.username),
     grantedEffects: grantedEffectsOf(u),
     discoverVisible: u.discover_visible === undefined ? true : !!u.discover_visible,
-    strangerMessages: u.stranger_messages || 'everyone',
+    strangerMessages: u.stranger_messages || 'everyone', dateOfBirth: u.date_of_birth || '',
+    profileVisibility: u.profile_visibility || 'public', dailyGoalMinutes: u.daily_goal_minutes || 10,
+    notifPrefs: (()=>{try{return JSON.parse(u.notif_prefs||'{}')}catch{return{}}})(),
   };
 }
 function parseCookies(req) {
@@ -1149,10 +1200,17 @@ function setSessionCookie(res, token) {
   if (IS_PROD) parts.push('Secure');
   res.setHeader('Set-Cookie', parts.join('; '));
 }
-function createSession(res, userId) {
+function createSession(res, userId, req) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
-    .run(sha256(token), userId, now() + SESSION_DAYS * 24 * 3600 * 1000, now());
+  try {
+    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at, user_agent, ip, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(sha256(token), userId, now() + SESSION_DAYS * 24 * 3600 * 1000, now(),
+        String((req && req.headers && req.headers['user-agent']) || '').slice(0, 200),
+        String((req && req.ip) || '').slice(0, 60), now());
+  } catch {
+    db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+      .run(sha256(token), userId, now() + SESSION_DAYS * 24 * 3600 * 1000, now());
+  }
   setSessionCookie(res, token);
   return token;
 }
@@ -1689,7 +1747,7 @@ app.get('/auth/google/callback', authLimiter, async (req, res) => {
     ).run(user.id);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   }
-  createSession(res, user.id);
+  createSession(res, user.id, req);
   // Profile (@username) na ho to app boot par profile banane ko aayega.
   return res.redirect(302, '/');
 });
@@ -1791,7 +1849,7 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
     ).run(user.id);
     user = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
   }
-  createSession(res, user.id);
+  createSession(res, user.id, req);
   res.json({ ok: true, user: meUser(user) });
 });
 
@@ -1862,6 +1920,40 @@ app.patch('/api/me', requireAuth, (req, res) => {
       return res.status(400).json({ ok: false, error: 'Choose who can start a chat with you.' });
     }
     updates.stranger_messages = v;
+  }
+  if (body.proficiency !== undefined) {
+    const v = String(body.proficiency).trim();
+    if (!['', 'Beginner', 'Elementary', 'Intermediate', 'Advanced', 'Fluent'].includes(v)) return res.status(400).json({ ok: false, error: 'Choose your language level.' });
+    updates.proficiency = v;
+  }
+  if (body.interests !== undefined) updates.interests = String(body.interests).trim().slice(0, 200);
+  if (body.learningGoals !== undefined) updates.learning_goals = String(body.learningGoals).trim().slice(0, 200);
+  if (body.dateOfBirth !== undefined) {
+    const v = String(body.dateOfBirth).trim();
+    if (v) {
+      const d = new Date(v + 'T00:00:00Z');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.getTime() > now()) return res.status(400).json({ ok: false, error: 'Enter a correct date of birth.' });
+      const age = Math.floor((now() - d.getTime()) / (365.25 * 24 * 3600 * 1000));
+      if (age < 13) return res.status(400).json({ ok: false, error: 'OpenTalk is for age 13 and above.' });
+      updates.age_group = age < 18 ? 'teen' : 'adult';
+    }
+    updates.date_of_birth = v;
+  }
+  if (body.profileVisibility !== undefined) {
+    const v = String(body.profileVisibility).trim();
+    if (!['public', 'followers', 'private'].includes(v)) return res.status(400).json({ ok: false, error: 'Choose profile visibility.' });
+    updates.profile_visibility = v;
+  }
+  if (body.dailyGoalMinutes !== undefined) {
+    const v = Math.round(Number(body.dailyGoalMinutes));
+    if (!(v >= 1 && v <= 600)) return res.status(400).json({ ok: false, error: 'Daily goal must be 1 to 600 minutes.' });
+    updates.daily_goal_minutes = v;
+  }
+  if (body.notifPrefs !== undefined) {
+    if (!body.notifPrefs || typeof body.notifPrefs !== 'object' || Array.isArray(body.notifPrefs)) return res.status(400).json({ ok: false, error: 'Send notification settings correctly.' });
+    const prefs = {};
+    for (const k of ['messages','followers','likes','comments','mentions','rooms','live','system']) prefs[k] = body.notifPrefs[k] !== false;
+    updates.notif_prefs = JSON.stringify(prefs);
   }
   if (body.showLastSeen !== undefined) updates.show_last_seen = body.showLastSeen ? 1 : 0;
   if (body.readReceipts !== undefined) updates.read_receipts = body.readReceipts ? 1 : 0;
@@ -2000,6 +2092,9 @@ app.get('/api/users/:username/qr.png', requireAuth, requireProfile, async (req, 
 // ---------------------------------------------------------------- users
 app.get('/api/users/search', requireAuth, requireProfile, (req, res) => {
   const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  const interest = String(req.query.interest || '').trim().slice(0, 60);
+  const proficiency = String(req.query.proficiency || '').trim();
+  const onlyNew = req.query.new === '1';
   if (q.length < 1) return res.json({ ok: true, users: [] });
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
   const rows = db.prepare(
@@ -2908,6 +3003,15 @@ const socialLimiter = rateLimit({
 });
 function notify(userId, actorId, type, postId, commentId, body, channelId, channelPostId, reelId, reelCommentId) {
   if (!userId || userId === actorId) return;
+  try {
+    const target = db.prepare('SELECT notif_prefs FROM users WHERE id=?').get(userId);
+    const prefs = target ? JSON.parse(target.notif_prefs || '{}') : {};
+    const cat = type === 'follow' ? 'followers' : type.includes('like') ? 'likes'
+      : type.includes('comment') || type === 'correction' ? 'comments'
+      : type === 'mention' ? 'mentions' : type.includes('room') ? 'rooms'
+      : type.includes('live') ? 'live' : type === 'message' ? 'messages' : 'system';
+    if (prefs[cat] === false) return;
+  } catch { /* prefs na mile to notification jaye */ }
   if (botHiddenFromViewer(actorId, userId)) return; // chhupa bot aam user ko kahin na dikhe
   try {
     const info = db.prepare(
@@ -3013,7 +3117,8 @@ function postView(p, userId) {
     }));
   return {
     id: p.id, type: p.type, caption: p.caption || '',
-    language: p.language || '', isMoment: !!p.is_moment,
+    language: p.language || '', isMoment: !!p.is_moment, topic: p.topic || '', editedAt: p.edited_at || null,
+    hashtags: [...String(p.caption || '').matchAll(/#([\p{L}\p{N}_]{1,40})/gu)].map((m) => m[1].toLowerCase()),
     correctionCount: db.prepare('SELECT COUNT(*) AS c FROM moment_corrections WHERE post_id=?').get(p.id).c,
     mediaUrl: p.media_path ? `/api/posts/${p.id}/media` : null,
     mediaMime: p.media_mime || null,
@@ -3401,7 +3506,7 @@ function commentView(c, userId) {
       citizenLabel: c.is_bot ? 'AI Citizen' : null,
     },
     isAiCitizen: !!c.is_bot, citizenLabel: c.is_bot ? 'AI Citizen' : null,
-    mine: c.user_id === userId,
+    mine: c.user_id === userId, parentId: c.parent_id || null,
     likeCount: db.prepare('SELECT COUNT(*) AS c FROM comment_likes WHERE comment_id=?').get(c.id).c,
     liked: !!db.prepare('SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?').get(c.id, userId),
   };
@@ -3432,9 +3537,14 @@ app.post('/api/posts/:id/comments', requireAuth, requireProfile, socialLimiter, 
   const body = String((req.body && req.body.body) || '').trim();
   if (!body || body.length > 1000) return res.status(400).json({ ok: false, error: 'Keep the comment between 1 and 1000 characters.' });
   if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
+  let parentId = Number(req.body && req.body.parentId) || null;
+  if (parentId) {
+    const parent = db.prepare('SELECT id FROM post_comments WHERE id=? AND post_id=?').get(parentId, row.id);
+    if (!parent) return res.status(400).json({ ok: false, error: 'The comment you are replying to was not found.' });
+  }
   const info = db.prepare(
-    'INSERT INTO post_comments (post_id, user_id, body, created_at) VALUES (?, ?, ?, ?)'
-  ).run(row.id, req.user.id, body, now());
+    'INSERT INTO post_comments (post_id, user_id, body, parent_id, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(row.id, req.user.id, body, parentId, now());
   const comment = db.prepare(`${COMMENT_SELECT} WHERE c.id = ?`).get(Number(info.lastInsertRowid));
   notify(row.user_id, req.user.id, 'comment', row.id, comment.id, `commented: ${body.slice(0, 120)}`);
   notifyMentions(req.user.id, body, row.id, comment.id, 'comment');
@@ -4646,6 +4756,10 @@ app.get('/api/discover', requireAuth, requireProfile, (req, res) => {
   const learning = String(req.query.learning || '').trim();
   const country = String(req.query.country || '').trim();
   const q = String(req.query.q || '').trim().toLowerCase().replace(/^@/, '');
+  const interest = String(req.query.interest || '').trim().slice(0, 60);
+  const proficiency = String(req.query.proficiency || '').trim();
+  const onlyNew = req.query.new === '1';
+  if (proficiency && !['Beginner','Elementary','Intermediate','Advanced','Fluent'].includes(proficiency)) return res.status(400).json({ ok: false, error: 'Choose a level from the list.' });
   if (native && !LANGUAGES.includes(native)) return res.status(400).json({ ok: false, error: 'Choose a native language from the list.' });
   if (learning && !LANGUAGES.includes(learning)) return res.status(400).json({ ok: false, error: 'Choose a learning language from the list.' });
   if (country && !COUNTRIES.includes(country)) return res.status(400).json({ ok: false, error: 'Choose a country from the list.' });
@@ -4660,6 +4774,9 @@ app.get('/api/discover', requireAuth, requireProfile, (req, res) => {
        ${native ? 'AND u.native_language = ?' : ''}
        ${learning ? 'AND u.learning_language = ?' : ''}
        ${country ? 'AND u.country = ?' : ''}
+       ${interest ? "AND lower(COALESCE(u.interests,'')) LIKE ? ESCAPE '\\'" : ''}
+       ${proficiency ? 'AND u.proficiency = ?' : ''}
+       ${onlyNew ? 'AND u.created_at > ?' : ''}
        ${q ? "AND (u.username LIKE ? ESCAPE '\\' OR lower(COALESCE(u.name,'')) LIKE ? ESCAPE '\\')" : ''}
      ORDER BY
        (u.native_language != '' AND u.native_language = ?) DESC,
@@ -4668,7 +4785,10 @@ app.get('/api/discover', requireAuth, requireProfile, (req, res) => {
      LIMIT 60`
   ).all(req.user.id, isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id,
     ...(native ? [native] : []), ...(learning ? [learning] : []),
-    ...(country ? [country] : []), ...(q ? [like, like] : []),
+    ...(country ? [country] : []),
+    ...(interest ? [`%${interest.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`] : []),
+    ...(proficiency ? [proficiency] : []), ...(onlyNew ? [now() - 30*24*3600*1000] : []),
+    ...(q ? [like, like] : []),
     req.user.learning_language || '', req.user.native_language || '');
   const users = rows
     .filter((u) => !ageGroupMismatch(req.user, u))
@@ -4698,8 +4818,8 @@ app.post('/api/moments', requireAuth, requireProfile, postLimiter, (req, res) =>
   }
   if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   const info = db.prepare(
-    "INSERT INTO posts (user_id, type, caption, language, is_moment, created_at) VALUES (?, 'text', ?, ?, 1, ?)"
-  ).run(req.user.id, body, language, now());
+    "INSERT INTO posts (user_id, type, caption, language, is_moment, topic, created_at) VALUES (?, 'text', ?, ?, 1, ?, ?)"
+  ).run(req.user.id, body, language, String((req.body && req.body.topic) || '').trim().slice(0, 60), now());
   const postId = Number(info.lastInsertRowid);
   notifyMentions(req.user.id, body, postId, null, 'moment');
   res.json({ ok: true, post: postView(getPostRow(postId), req.user.id), message: 'Moment posted.' });
@@ -4712,12 +4832,17 @@ app.get('/api/moments', requireAuth, requireProfile, (req, res) => {
   }
   const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 50);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const topic = String(req.query.topic || '').trim().slice(0, 60);
+  const hashtag = String(req.query.hashtag || '').trim().replace(/^#/, '').slice(0, 40);
   const rows = db.prepare(
     `${POST_SELECT} WHERE p.is_moment = 1 AND ${POST_VISIBLE_SQL}
        ${language ? 'AND p.language = ?' : ''}
+       ${topic ? 'AND lower(p.topic) = lower(?)' : ''}
+       ${hashtag ? "AND lower(p.caption) LIKE ? ESCAPE '\\'" : ''}
      ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`
   ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id,
-    ...(language ? [language] : []), limit, offset);
+    ...(language ? [language] : []), ...(topic ? [topic] : []),
+    ...(hashtag ? [`%#${hashtag.replace(/[\\%_]/g, '\\$&').toLowerCase()}%`] : []), limit, offset);
   res.json({ ok: true, posts: rows.map((row) => postView(row, req.user.id)), hasMore: rows.length === limit });
 });
 
@@ -11513,6 +11638,382 @@ app.get('/api/admin/audit', requireAuth, requireAdmin, (req, res) => {
   });
 });
 
+
+// ---------------------------------------------------------------- A-to-Z round
+// Onboarding/profile extra, learning tools, search, settings, voice rooms/live.
+const PROFICIENCY_LEVELS = ['Beginner','Elementary','Intermediate','Advanced','Fluent'];
+function todayKey(ts = now()) { return new Date(ts).toISOString().slice(0, 10); }
+function recordLearning(userId, minutes = 0, actions = 1) {
+  try {
+    db.prepare(`INSERT INTO learning_activity (user_id, day, minutes, actions) VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id, day) DO UPDATE SET minutes = minutes + excluded.minutes, actions = actions + excluded.actions`)
+      .run(userId, todayKey(), Math.max(0, Math.min(600, Math.round(minutes) || 0)), Math.max(0, actions));
+  } catch { /* activity fail se main kaam na ruke */ }
+}
+// Cover photo (avatar jaisa chhota data URL)
+app.post('/api/me/cover', requireAuth, requireProfile, (req, res) => {
+  const cover = req.body ? req.body.cover : undefined;
+  if (cover === null || cover === '') {
+    db.prepare('UPDATE users SET cover = NULL WHERE id = ?').run(req.user.id);
+    return res.json({ ok: true, message: 'Cover photo removed.' });
+  }
+  if (typeof cover !== 'string' || !AVATAR_RE.test(cover) || cover.length > 400000) {
+    return res.status(400).json({ ok: false, error: 'Send a small cover photo (JPEG, PNG or WebP).' });
+  }
+  db.prepare('UPDATE users SET cover = ? WHERE id = ?').run(cover, req.user.id);
+  res.json({ ok: true, message: 'Cover photo saved.' });
+});
+app.get('/api/users/:username/cover', requireAuth, requireProfile, (req, res) => {
+  const u = findUserByUsername(req.params.username);
+  if (!u || !u.cover) return res.status(404).json({ ok: false, error: 'No cover photo.' });
+  const m = AVATAR_RE.exec(u.cover);
+  if (!m) return res.status(404).json({ ok: false, error: 'No cover photo.' });
+  res.type(m[1]).send(Buffer.from(m[2], 'base64'));
+});
+// Post edit (caption/topic)
+app.patch('/api/posts/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const row = getPostRow(Number(req.params.id));
+  if (!row || row.user_id !== req.user.id) return res.status(404).json({ ok: false, error: 'Post not found.' });
+  const caption = String((req.body && req.body.caption) ?? row.caption ?? '').trim();
+  if (caption.length > 2200) return res.status(400).json({ ok: false, error: 'Keep the caption under 2200 characters.' });
+  if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  const topic = String((req.body && req.body.topic) ?? row.topic ?? '').trim().slice(0, 60);
+  db.prepare('UPDATE posts SET caption = ?, topic = ?, edited_at = ? WHERE id = ?').run(caption, topic, now(), row.id);
+  res.json({ ok: true, post: postView(getPostRow(row.id), req.user.id), message: 'Post updated.' });
+});
+// Vocabulary
+app.get('/api/me/vocabulary', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare('SELECT * FROM vocabulary WHERE user_id=? ORDER BY id DESC LIMIT 500').all(req.user.id);
+  res.json({ ok: true, words: rows.map((r) => ({ id: r.id, word: r.word, meaning: r.meaning, example: r.example, language: r.language, createdAt: r.created_at })) });
+});
+app.post('/api/me/vocabulary', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const word = String((req.body && req.body.word) || '').trim().slice(0, 80);
+  if (!word) return res.status(400).json({ ok: false, error: 'Write the word first.' });
+  const meaning = String((req.body && req.body.meaning) || '').trim().slice(0, 300);
+  const example = String((req.body && req.body.example) || '').trim().slice(0, 300);
+  const language = String((req.body && req.body.language) || '').trim().slice(0, 40);
+  db.prepare(`INSERT INTO vocabulary (user_id, word, meaning, example, language, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, word, language) DO UPDATE SET meaning=excluded.meaning, example=excluded.example`)
+    .run(req.user.id, word, meaning, example, language, now());
+  recordLearning(req.user.id, 0, 1);
+  const saved = db.prepare('SELECT * FROM vocabulary WHERE user_id=? AND word=? AND language=?').get(req.user.id, word, language);
+  res.json({ ok: true, message: 'Word saved to your vocabulary.', word: saved ? { id: saved.id, word: saved.word, meaning: saved.meaning } : null });
+});
+app.delete('/api/me/vocabulary/:id', requireAuth, requireProfile, (req, res) => {
+  const info = db.prepare('DELETE FROM vocabulary WHERE id=? AND user_id=?').run(Number(req.params.id), req.user.id);
+  if (!info.changes) return res.status(404).json({ ok: false, error: 'Word not found.' });
+  res.json({ ok: true, message: 'Word removed.' });
+});
+// Saved corrections (mere moments/messages par mili corrections)
+app.get('/api/me/corrections', requireAuth, requireProfile, (req, res) => {
+  const moments = db.prepare(
+    `SELECT c.id, c.corrected_text, c.note, c.created_at, p.caption AS original, u.username, u.name
+     FROM moment_corrections c JOIN posts p ON p.id=c.post_id JOIN users u ON u.id=c.user_id
+     WHERE p.user_id=? ORDER BY c.id DESC LIMIT 100`).all(req.user.id);
+  const messages = db.prepare(
+    `SELECT c.id, c.corrected_text, c.note, c.created_at, m.body AS original, u.username, u.name
+     FROM message_corrections c JOIN messages m ON m.id=c.message_id JOIN users u ON u.id=c.user_id
+     WHERE m.sender_id=? ORDER BY c.id DESC LIMIT 100`).all(req.user.id);
+  const map = (r, kind) => ({ id: r.id, kind, original: r.original || '', correctedText: r.corrected_text, note: r.note || '', createdAt: r.created_at, by: { username: r.username, name: r.name } });
+  res.json({ ok: true, corrections: [...moments.map((r) => map(r, 'moment')), ...messages.map((r) => map(r, 'message'))].sort((a, b) => b.createdAt - a.createdAt) });
+});
+// Learning dashboard: streak, goal, activity, badges (asal data se)
+app.post('/api/me/learning/activity', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  recordLearning(req.user.id, Number(req.body && req.body.minutes) || 0, 1);
+  res.json({ ok: true });
+});
+app.get('/api/me/learning', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare('SELECT * FROM learning_activity WHERE user_id=? ORDER BY day DESC LIMIT 60').all(req.user.id);
+  const byDay = new Map(rows.map((r) => [r.day, r]));
+  let streak = 0;
+  for (let i = 0; i < 60; i++) {
+    const key = todayKey(now() - i * 24 * 3600 * 1000);
+    if (byDay.has(key)) streak++;
+    else if (i === 0) continue;
+    else break;
+  }
+  const today = byDay.get(todayKey()) || { minutes: 0, actions: 0 };
+  const vocabCount = db.prepare('SELECT COUNT(*) AS c FROM vocabulary WHERE user_id=?').get(req.user.id).c;
+  const corrections = db.prepare('SELECT COUNT(*) AS c FROM moment_corrections c JOIN posts p ON p.id=c.post_id WHERE p.user_id=?').get(req.user.id).c;
+  const badges = [];
+  if (streak >= 3) badges.push({ id: 'streak3', label: '3-day streak' });
+  if (streak >= 7) badges.push({ id: 'streak7', label: '7-day streak' });
+  if (vocabCount >= 10) badges.push({ id: 'vocab10', label: '10 words saved' });
+  if (vocabCount >= 50) badges.push({ id: 'vocab50', label: '50 words saved' });
+  if (corrections >= 5) badges.push({ id: 'corr5', label: '5 corrections received' });
+  res.json({ ok: true, streak, todayMinutes: today.minutes, todayActions: today.actions,
+    dailyGoalMinutes: req.user.daily_goal_minutes || 10, vocabCount, correctionsReceived: corrections,
+    badges, lastDays: rows.slice(0, 14).map((r) => ({ day: r.day, minutes: r.minutes, actions: r.actions })) });
+});
+// Dictionary: free public API (dictionaryapi.dev), English words
+app.get('/api/dictionary', requireAuth, requireProfile, async (req, res) => {
+  const word = String(req.query.word || '').trim().toLowerCase();
+  if (!/^[a-z][a-z'-]{0,40}$/.test(word)) return res.status(400).json({ ok: false, error: 'Write one English word.' });
+  try {
+    const resp = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`);
+    if (resp.status === 404) return res.status(404).json({ ok: false, error: 'This word was not found in the dictionary.' });
+    if (!resp.ok) return res.status(502).json({ ok: false, error: 'Dictionary is not reachable right now. Try again later.' });
+    const data = await resp.json();
+    const entry = Array.isArray(data) ? data[0] : null;
+    if (!entry) return res.status(404).json({ ok: false, error: 'This word was not found in the dictionary.' });
+    const meanings = (entry.meanings || []).slice(0, 4).map((m) => ({
+      partOfSpeech: m.partOfSpeech || '',
+      definitions: (m.definitions || []).slice(0, 3).map((d) => ({ definition: d.definition || '', example: d.example || '' })),
+    }));
+    const audio = (entry.phonetics || []).find((p) => p.audio);
+    recordLearning(req.user.id, 0, 1);
+    res.json({ ok: true, word: entry.word || word, phonetic: entry.phonetic || '', audio: audio ? audio.audio : null, meanings });
+  } catch {
+    res.status(502).json({ ok: false, error: 'Dictionary is not reachable right now. Try again later.' });
+  }
+});
+// Global search: people/posts/hashtags/topics + recent searches
+app.get('/api/search/all', requireAuth, requireProfile, (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (q.length < 2) return res.status(400).json({ ok: false, error: 'Write at least 2 characters to search.' });
+  db.prepare('INSERT INTO search_history (user_id, query, created_at) VALUES (?, ?, ?)').run(req.user.id, q, now());
+  db.prepare('DELETE FROM search_history WHERE user_id=? AND id NOT IN (SELECT id FROM search_history WHERE user_id=? ORDER BY id DESC LIMIT 30)').run(req.user.id, req.user.id);
+  const like = `%${q.toLowerCase().replace(/[\\%_]/g, '\\$&')}%`;
+  const tag = q.replace(/^#/, '').toLowerCase();
+  const posts = db.prepare(
+    `${POST_SELECT} WHERE ${POST_VISIBLE_SQL}
+       AND (lower(COALESCE(p.caption,'')) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.topic,'')) LIKE ? ESCAPE '\\')
+     ORDER BY p.created_at DESC LIMIT 30`
+  ).all(isAdminUser(req.user) ? 1 : 0, req.user.id, req.user.id, req.user.id, like, like);
+  const topics = db.prepare(
+    "SELECT topic, COUNT(*) AS c FROM posts WHERE topic != '' AND lower(topic) LIKE ? ESCAPE '\\' GROUP BY lower(topic) ORDER BY c DESC LIMIT 10"
+  ).all(like);
+  res.json({ ok: true, hashtag: tag, posts: posts.map((r) => postView(r, req.user.id)),
+    topics: topics.map((t) => ({ topic: t.topic, count: t.c })) });
+});
+app.get('/api/me/search-history', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare('SELECT query, MAX(created_at) AS at FROM search_history WHERE user_id=? GROUP BY lower(query) ORDER BY at DESC LIMIT 15').all(req.user.id);
+  res.json({ ok: true, searches: rows.map((r) => r.query) });
+});
+app.delete('/api/me/search-history', requireAuth, requireProfile, (req, res) => {
+  db.prepare('DELETE FROM search_history WHERE user_id=?').run(req.user.id);
+  res.json({ ok: true, message: 'Search history cleared.' });
+});
+// Settings: blocked list, sessions/devices, export, storage
+app.get('/api/me/blocked', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT u.* FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=? ORDER BY b.rowid DESC`).all(req.user.id);
+  res.json({ ok: true, users: rows.map((u) => publicUser(u)) });
+});
+app.get('/api/me/sessions', requireAuth, requireProfile, (req, res) => {
+  const current = sha256(parseCookies(req).ot_session || '');
+  const rows = db.prepare('SELECT token_hash, created_at, expires_at, user_agent, ip, last_seen_at FROM sessions WHERE user_id=? AND expires_at>? ORDER BY created_at DESC').all(req.user.id, now());
+  res.json({ ok: true, sessions: rows.map((r) => ({
+    current: r.token_hash === current, createdAt: r.created_at, expiresAt: r.expires_at,
+    device: (r.user_agent || 'Unknown device').slice(0, 120), ip: r.ip || '', lastSeenAt: r.last_seen_at || r.created_at,
+  })) });
+});
+app.delete('/api/me/sessions/others', requireAuth, requireProfile, (req, res) => {
+  const current = sha256(parseCookies(req).ot_session || '');
+  const info = db.prepare('DELETE FROM sessions WHERE user_id=? AND token_hash != ?').run(req.user.id, current);
+  res.json({ ok: true, removed: info.changes, message: 'Logged out from all other devices.' });
+});
+app.get('/api/me/export', requireAuth, requireProfile, (req, res) => {
+  const u = req.user;
+  const data = {
+    exportedAt: new Date(now()).toISOString(),
+    profile: { name: u.name, username: u.username, email: u.email, about: u.about, nativeLanguage: u.native_language, learningLanguage: u.learning_language, country: u.country, proficiency: u.proficiency, interests: u.interests, learningGoals: u.learning_goals, createdAt: u.created_at },
+    posts: db.prepare('SELECT id, type, caption, language, topic, created_at FROM posts WHERE user_id=? ORDER BY id').all(u.id),
+    messagesSent: db.prepare('SELECT id, chat_id, type, body, created_at FROM messages WHERE sender_id=? ORDER BY id LIMIT 5000').all(u.id),
+    vocabulary: db.prepare('SELECT word, meaning, example, language, created_at FROM vocabulary WHERE user_id=? ORDER BY id').all(u.id),
+    following: db.prepare('SELECT u.username FROM follows f JOIN users u ON u.id=f.following_id WHERE f.follower_id=?').all(u.id).map((r) => r.username),
+    followers: db.prepare('SELECT u.username FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.following_id=?').all(u.id).map((r) => r.username),
+  };
+  res.setHeader('Content-Disposition', 'attachment; filename="opentalk-my-data.json"');
+  res.json(data);
+});
+app.get('/api/me/storage', requireAuth, requireProfile, (req, res) => {
+  const q = (sql) => db.prepare(sql).get(req.user.id).c;
+  res.json({ ok: true,
+    posts: q('SELECT COUNT(*) AS c FROM posts WHERE user_id=?'),
+    messagesSent: q('SELECT COUNT(*) AS c FROM messages WHERE sender_id=?'),
+    vocabulary: q('SELECT COUNT(*) AS c FROM vocabulary WHERE user_id=?'),
+    savedPosts: q('SELECT COUNT(*) AS c FROM saved_posts WHERE user_id=?'),
+  });
+});
+// Stickers: bundled original sticker set (no external GIF service/key)
+const STICKERS = [
+  { id: 'hello', label: 'Hello!', emoji: '👋' }, { id: 'thanks', label: 'Thank you', emoji: '🙏' },
+  { id: 'great', label: 'Great job!', emoji: '🌟' }, { id: 'learn', label: 'Let us learn', emoji: '📚' },
+  { id: 'coffee', label: 'Coffee break', emoji: '☕' }, { id: 'laugh', label: 'Ha ha!', emoji: '😂' },
+  { id: 'love', label: 'Love it', emoji: '❤️' }, { id: 'ok', label: 'Okay', emoji: '👌' },
+  { id: 'bye', label: 'See you', emoji: '👋' }, { id: 'wow', label: 'Wow!', emoji: '😮' },
+  { id: 'practice', label: 'Practice time', emoji: '🎯' }, { id: 'friend', label: 'Friends', emoji: '🤝' },
+];
+app.get('/api/stickers', requireAuth, requireProfile, (req, res) => res.json({ ok: true, stickers: STICKERS }));
+app.post('/api/chats/:id/sticker', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const chatId = Number(req.params.id);
+  const sticker = STICKERS.find((s) => s.id === String((req.body && req.body.stickerId) || ''));
+  if (!sticker) return res.status(400).json({ ok: false, error: 'Choose a sticker from the list.' });
+  const check = canSend(chatId, req.user.id);
+  if (!check.ok) return res.status(403).json({ ok: false, error: check.error });
+  const m = insertMessage(chatId, req.user.id, `${sticker.emoji} ${sticker.label}`, { type: 'sticker' });
+  broadcastMessage(m);
+  res.json({ ok: true, message: messageView(m, req.user.id) });
+});
+// Voice rooms + small live (WebRTC mesh, max 8 speakers; real media peer-to-peer)
+function roomView(r, userId) {
+  const members = db.prepare(
+    `SELECT m.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title,
+       u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim
+     FROM voice_room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.joined_at`).all(r.id);
+  return {
+    id: r.id, title: r.title, description: r.description, category: r.category,
+    language: r.language, kind: r.kind, isPrivate: !!r.is_private, status: r.status,
+    hostId: r.host_id, createdAt: r.created_at, memberCount: members.length,
+    members: members.map((m) => ({
+      id: m.user_id, name: m.name, username: m.username, avatar: avatarUrl(m),
+      role: m.role, muted: !!m.muted, handRaised: !!m.hand_raised,
+      online: presence.has(m.user_id) && presence.get(m.user_id).size > 0,
+    })),
+    myRole: (members.find((m) => m.user_id === userId) || {}).role || null,
+  };
+}
+function getRoom(id) { return db.prepare('SELECT * FROM voice_rooms WHERE id=?').get(Number(id)); }
+app.get('/api/rooms', requireAuth, requireProfile, (req, res) => {
+  const kind = String(req.query.kind || '').trim();
+  const rows = db.prepare(
+    `SELECT * FROM voice_rooms WHERE status='open' AND is_private=0
+       ${kind ? 'AND kind=?' : ''} ORDER BY created_at DESC LIMIT 50`
+  ).all(...(kind ? [kind] : []));
+  res.json({ ok: true, rooms: rows.filter((r) => {
+    const host = db.prepare('SELECT * FROM users WHERE id=?').get(r.host_id);
+    return host && !ageGroupMismatch(req.user, host) && !isBlockedEither(req.user.id, r.host_id);
+  }).map((r) => roomView(r, req.user.id)) });
+});
+app.post('/api/rooms', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 80);
+  if (title.length < 3) return res.status(400).json({ ok: false, error: 'Give the room a title (3 to 80 characters).' });
+  if (wordFilterHit(title)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  const kind = req.body && req.body.kind === 'live' ? 'live' : 'voice';
+  const language = String((req.body && req.body.language) || '').trim();
+  if (language && !LANGUAGES.includes(language)) return res.status(400).json({ ok: false, error: 'Choose a language from the list.' });
+  const info = db.prepare(
+    `INSERT INTO voice_rooms (host_id, title, description, category, language, kind, is_private, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(req.user.id, title, String((req.body && req.body.description) || '').trim().slice(0, 300),
+    String((req.body && req.body.category) || 'Language practice').trim().slice(0, 40),
+    language, kind, req.body && req.body.isPrivate ? 1 : 0, now());
+  const roomId = Number(info.lastInsertRowid);
+  db.prepare("INSERT INTO voice_room_members (room_id, user_id, role, muted, joined_at) VALUES (?, ?, 'host', 0, ?)")
+    .run(roomId, req.user.id, now());
+  res.json({ ok: true, room: roomView(getRoom(roomId), req.user.id) });
+});
+app.get('/api/rooms/:id', requireAuth, requireProfile, (req, res) => {
+  const room = getRoom(req.params.id);
+  if (!room || room.status !== 'open') return res.status(404).json({ ok: false, error: 'Room not found or it has ended.' });
+  const messages = db.prepare(
+    `SELECT m.*, u.username, u.name FROM voice_room_messages m JOIN users u ON u.id=m.user_id
+     WHERE m.room_id=? ORDER BY m.id DESC LIMIT 50`).all(room.id).reverse();
+  res.json({ ok: true, room: roomView(room, req.user.id),
+    messages: messages.map((m) => ({ id: m.id, body: m.body, createdAt: m.created_at, username: m.username, name: m.name })) });
+});
+app.post('/api/rooms/:id/join', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const room = getRoom(req.params.id);
+  if (!room || room.status !== 'open') return res.status(404).json({ ok: false, error: 'Room not found or it has ended.' });
+  const host = db.prepare('SELECT * FROM users WHERE id=?').get(room.host_id);
+  if (host && ageGroupMismatch(req.user, host)) return res.status(403).json({ ok: false, error: 'This room is for a different age group.' });
+  if (isBlockedEither(req.user.id, room.host_id)) return res.status(403).json({ ok: false, error: 'You cannot join this room.' });
+  const count = db.prepare('SELECT COUNT(*) AS c FROM voice_room_members WHERE room_id=?').get(room.id).c;
+  const existing = db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
+  if (!existing && count >= 50) return res.status(400).json({ ok: false, error: 'This room is full.' });
+  if (!existing) {
+    db.prepare("INSERT INTO voice_room_members (room_id, user_id, role, muted, joined_at) VALUES (?, ?, 'listener', 1, ?)")
+      .run(room.id, req.user.id, now());
+  }
+  const view = roomView(getRoom(room.id), req.user.id);
+  for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
+  res.json({ ok: true, room: view });
+});
+app.post('/api/rooms/:id/leave', requireAuth, requireProfile, (req, res) => {
+  const room = getRoom(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, error: 'Room not found.' });
+  if (room.host_id === req.user.id) {
+    db.prepare("UPDATE voice_rooms SET status='ended', ended_at=? WHERE id=?").run(now(), room.id);
+    const view = roomView(getRoom(room.id), req.user.id);
+    for (const m of view.members) emitToUser(m.id, 'room:ended', { roomId: room.id });
+    db.prepare('DELETE FROM voice_room_members WHERE room_id=?').run(room.id);
+    return res.json({ ok: true, ended: true, message: 'Room ended.' });
+  }
+  db.prepare('DELETE FROM voice_room_members WHERE room_id=? AND user_id=?').run(room.id, req.user.id);
+  const view = roomView(getRoom(room.id), req.user.id);
+  for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
+  res.json({ ok: true, room: view });
+});
+app.post('/api/rooms/:id/hand', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const room = getRoom(req.params.id);
+  const member = room && db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
+  if (!room || !member) return res.status(404).json({ ok: false, error: 'Join the room first.' });
+  db.prepare('UPDATE voice_room_members SET hand_raised=? WHERE room_id=? AND user_id=?')
+    .run(req.body && req.body.raised ? 1 : 0, room.id, req.user.id);
+  const view = roomView(getRoom(room.id), req.user.id);
+  for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
+  res.json({ ok: true, room: view });
+});
+app.post('/api/rooms/:id/moderate', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const room = getRoom(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, error: 'Room not found.' });
+  const me = db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
+  if (!me || !['host', 'cohost', 'moderator'].includes(me.role)) return res.status(403).json({ ok: false, error: 'Only the host or a moderator can do this.' });
+  const targetId = Number(req.body && req.body.userId);
+  const action = String((req.body && req.body.action) || '');
+  const target = db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, targetId);
+  if (!target || targetId === room.host_id) return res.status(404).json({ ok: false, error: 'Member not found.' });
+  if (action === 'speaker') {
+    const speakers = db.prepare("SELECT COUNT(*) AS c FROM voice_room_members WHERE room_id=? AND role IN ('host','cohost','speaker')").get(room.id).c;
+    if (speakers >= 8) return res.status(400).json({ ok: false, error: 'Only 8 speakers can speak at one time in a small room.' });
+    db.prepare("UPDATE voice_room_members SET role='speaker', muted=0, hand_raised=0 WHERE room_id=? AND user_id=?").run(room.id, targetId);
+  } else if (action === 'listener') {
+    db.prepare("UPDATE voice_room_members SET role='listener', muted=1 WHERE room_id=? AND user_id=?").run(room.id, targetId);
+  } else if (action === 'cohost') {
+    if (me.role !== 'host') return res.status(403).json({ ok: false, error: 'Only the host can make a co-host.' });
+    db.prepare("UPDATE voice_room_members SET role='cohost', muted=0 WHERE room_id=? AND user_id=?").run(room.id, targetId);
+  } else if (action === 'mute') {
+    db.prepare('UPDATE voice_room_members SET muted=1 WHERE room_id=? AND user_id=?').run(room.id, targetId);
+  } else if (action === 'remove') {
+    db.prepare('DELETE FROM voice_room_members WHERE room_id=? AND user_id=?').run(room.id, targetId);
+    emitToUser(targetId, 'room:removed', { roomId: room.id });
+  } else return res.status(400).json({ ok: false, error: 'Choose a correct action.' });
+  const view = roomView(getRoom(room.id), req.user.id);
+  for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
+  res.json({ ok: true, room: view });
+});
+app.post('/api/rooms/:id/messages', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const room = getRoom(req.params.id);
+  const member = room && db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
+  if (!room || room.status !== 'open' || !member) return res.status(404).json({ ok: false, error: 'Join the room first.' });
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 500);
+  if (!body) return res.status(400).json({ ok: false, error: 'Write a message first.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  const info = db.prepare('INSERT INTO voice_room_messages (room_id, user_id, body, created_at) VALUES (?, ?, ?, ?)')
+    .run(room.id, req.user.id, body, now());
+  const msg = { id: Number(info.lastInsertRowid), body, createdAt: now(), username: req.user.username, name: req.user.name };
+  for (const m of roomView(room, req.user.id).members) emitToUser(m.id, 'room:message', { roomId: room.id, message: msg });
+  res.json({ ok: true, message: msg });
+});
+app.post('/api/rooms/:id/report', requireAuth, requireProfile, socialLimiter, (req, res) => {
+  const room = getRoom(req.params.id);
+  if (!room) return res.status(404).json({ ok: false, error: 'Room not found.' });
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 500);
+  if (!reason) return res.status(400).json({ ok: false, error: 'Write the reason for the report.' });
+  db.prepare('INSERT INTO reports (reporter_id, reported_id, reason, created_at) VALUES (?, ?, ?, ?)')
+    .run(req.user.id, room.host_id, `Room "${room.title}": ${reason}`, now());
+  res.json({ ok: true, message: 'Report received. Thank you.' });
+});
+app.post('/api/rooms/:id/invite', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const room = getRoom(req.params.id);
+  if (!room || room.status !== 'open') return res.status(404).json({ ok: false, error: 'Room not found.' });
+  const target = findUserByUsername(req.body && req.body.username);
+  if (!target || target.id === req.user.id || isBlockedEither(req.user.id, target.id)) return res.status(404).json({ ok: false, error: 'User not found.' });
+  notify(target.id, req.user.id, room.kind === 'live' ? 'live' : 'room', null, null, `invited you to "${room.title}"`);
+  res.json({ ok: true, message: `Invitation sent to @${target.username}.` });
+});
+
 // ---------------------------------------------------------------- pages
 function servePage(file) {
   return (req, res) => {
@@ -11768,6 +12269,26 @@ io.on('connection', (socket) => {
     const done = finishCall(call);
     emitToUser(peerId, 'call:end', { callId: call.callId, fromUserId: user.id, ...done });
     return ackReply(ack, { ok: true, callId: call.callId, ...done });
+  });
+
+  // Voice room / small live: WebRTC mesh signaling relay (media peer-to-peer)
+  socket.on('room:signal', (payload) => {
+    const roomId = Number(payload && payload.roomId);
+    const toUserId = Number(payload && payload.toUserId);
+    if (!roomId || !toUserId || toUserId === user.id) return;
+    const mine = db.prepare('SELECT role FROM voice_room_members WHERE room_id=? AND user_id=?').get(roomId, user.id);
+    const theirs = db.prepare('SELECT role FROM voice_room_members WHERE room_id=? AND user_id=?').get(roomId, toUserId);
+    if (!mine || !theirs) return;
+    try { if (JSON.stringify(payload.data || {}).length > 70000) return; } catch { return; }
+    emitToUser(toUserId, 'room:signal', { roomId, fromUserId: user.id, data: payload.data });
+  });
+  socket.on('room:reaction', (payload) => {
+    const roomId = Number(payload && payload.roomId);
+    const emoji = String((payload && payload.emoji) || '').slice(0, 8);
+    if (!roomId || !emoji) return;
+    const members = db.prepare('SELECT user_id FROM voice_room_members WHERE room_id=?').all(roomId);
+    if (!members.some((m) => m.user_id === user.id)) return;
+    for (const m of members) emitToUser(m.user_id, 'room:reaction', { roomId, emoji, username: user.username });
   });
 
   socket.on('disconnect', () => {
