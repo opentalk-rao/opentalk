@@ -29,3 +29,14 @@
 .find-empty{color:var(--muted);text-align:center;padding:26px 16px;border:1px dashed rgba(139,124,255,.35);border-radius:20px;margin:0}
 html[data-theme="dark"] .find-card{background:rgba(18,20,38,.72);box-shadow:0 12px 32px rgba(0,0,0,.45),0 0 24px rgba(124,58,237,.14)}
 @media (max-width:420px){.find-card{gap:10px;padding:13px}.find-avatar{width:54px;height:54px}.find-message{padding:10px 13px}}
+
+/* Design image match: card me Message/Follow neeche dayein, chips bayein */
+.find-title{font-size:2rem}
+.find-card{flex-wrap:wrap;border-radius:26px;padding:18px}
+.find-avatar{width:72px;height:72px}
+.find-actions{flex-direction:row;flex-basis:100%;justify-content:flex-end;margin-top:4px}
+.find-message{min-height:48px;padding:12px 24px;font-size:1rem}
+.find-follow{min-height:48px;padding:12px 24px}
+.find-message .icon .ai-icon{width:24px;height:24px}
+.find-search .search-wrap{min-height:58px}
+@media (max-width:420px){.find-avatar{width:60px;height:60px}.find-message{padding:11px 18px}}

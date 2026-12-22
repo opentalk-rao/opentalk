@@ -693,7 +693,7 @@ function applyTheme(dark) {
 }
 function appearanceMode() {
   return localStorage.getItem('ot-appearance')
-    || (localStorage.getItem('ot-theme') === 'dark' ? 'dark' : 'light');
+    || (localStorage.getItem('ot-theme') === 'light' ? 'light' : 'dark');
 }
 function applyAppearance() {
   const mode = appearanceMode();
