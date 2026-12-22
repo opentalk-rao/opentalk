@@ -3210,3 +3210,16 @@ html[data-theme="dark"] .tab-bar{background:rgba(10,12,28,.88)}
 .search-wrap{border-radius:99px;border:1px solid var(--premium-border)}
 .app-title{background:var(--premium-gradient);-webkit-background-clip:text;background-clip:text;color:transparent}
 .fab{background:var(--premium-gradient);box-shadow:0 10px 26px rgba(236,72,153,.45)}
+
+/* Design image jaisi jagah/card/button — data hamesha asal */
+.room-head-title::before{content:"LIVE";display:inline-block;vertical-align:2px;margin-right:8px;padding:2px 8px;border-radius:99px;background:var(--premium-pink);color:#fff;font-size:11px;letter-spacing:.08em;box-shadow:0 4px 14px rgba(236,72,153,.5)}
+.sheet.room-sheet{background:radial-gradient(500px 320px at 110% -5%,rgba(124,58,237,.35),transparent 60%),#070812;border:1px solid var(--premium-border);border-radius:26px 26px 0 0}
+.room-seats,.room-listeners{background:rgba(18,20,38,.72);border:1px solid var(--premium-border);border-radius:24px;padding:14px}
+.chat-row,.people-row,.find-card,.room-card{border-radius:24px}
+html[data-theme="dark"] .chat-row,html[data-theme="dark"] .room-card{background:rgba(18,20,38,.72);border:1px solid var(--premium-border)}
+.you-head,.profile-hero{border-radius:0 0 26px 26px}
+.profile-counts,.you-stats-cards,.coin-card,.learning-points-card{background:rgba(18,20,38,.72);border:1px solid var(--premium-border);border-radius:24px;padding:12px}
+html[data-theme="light"] .profile-counts,html[data-theme="light"] .you-stats-cards,html[data-theme="light"] .coin-card{background:#fff}
+.tools-grid .tool-tile{border-radius:22px;border:1px solid var(--premium-border);min-height:76px}
+.edit-profile-btn{background:var(--premium-gradient);color:#fff;border:0;box-shadow:0 8px 22px rgba(37,99,235,.38)}
+.unread-badge{background:linear-gradient(90deg,#7c3aed,#ec4899);color:#fff}

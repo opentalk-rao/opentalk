@@ -185,9 +185,7 @@ function hashPick(text, count) {
   for (const ch of String(text || 'opentalk')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   return hash % count;
 }
-function defaultAvatarUrl(username) {
-  return `/avatars/avatar-${hashPick(username, 9) + 1}.webp`;
-}
+// Koi fake profile photo nahi: asal photo na ho to naam ka pehla akshar.
 function defaultBannerUrl(username) {
   return `/banners/${AI_BANNERS[hashPick(username, AI_BANNERS.length)]}.webp`;
 }
@@ -233,15 +231,19 @@ function initials(name, username) {
 function fillAvatar(node, name, username, avatar, online, source) {
   applyFrameEffect(node, source);
   node.textContent = '';
-  const img = document.createElement('img');
-  img.src = avatar || defaultAvatarUrl(username || name);
-  img.alt = '';
-  img.loading = 'lazy';
-  img.addEventListener('error', () => {
+  if (avatar) {
+    const img = document.createElement('img');
+    img.src = avatar;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.addEventListener('error', () => {
+      node.textContent = initials(name, username);
+      if (online) node.appendChild(el('span', 'dot'));
+    }, { once: true });
+    node.appendChild(img);
+  } else {
     node.textContent = initials(name, username);
-    if (online) node.appendChild(el('span', 'dot'));
-  }, { once: true });
-  node.appendChild(img);
+  }
   if (online) node.appendChild(el('span', 'dot'));
   return node;
 }
@@ -997,7 +999,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
     if (name === 'you') { loadMySocial(); loadCloseFriends(); loadLearningTools(); loadCoinCard(); }
-    if (name === 'communities') { if (window.loadDating) loadDating(); renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
+    if (name === 'communities') { if (window.loadFindPeople) loadFindPeople(); renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
     if (name === 'updates') loadMoments(true);
     if (name === 'voice') loadRooms();
     if (name === 'reels') loadReels(true);
@@ -1949,6 +1951,25 @@ function stopTyping() {
 }
 $('btn-chat-menu').addEventListener('click', () => {
   $('chat-dropdown').hidden = !$('chat-dropdown').hidden;
+});
+$('chat-scheduled').addEventListener('click', () => {
+  $('chat-dropdown').hidden = true;
+  if ($('btn-you-scheduled')) $('btn-you-scheduled').click();
+});
+$('chat-export').addEventListener('click', async () => {
+  $('chat-dropdown').hidden = true;
+  if (!state.currentChat) { alert('Open a chat first.'); return; }
+  try {
+    const data = await api(`/api/chats/${state.currentChat.id}/messages`);
+    const lines = (data.messages || []).map((m) =>
+      `[${new Date(m.createdAt).toLocaleString('en-IN')}] ${m.senderName || m.senderUsername || ''}: ${m.body || '[media]'}`);
+    const blob = new Blob([lines.join('\n') || 'No messages yet.'], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'opentalk-chat.txt';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) { alert(e.message); }
 });
 $('chat-block').addEventListener('click', async () => {
   $('chat-dropdown').hidden = true;
