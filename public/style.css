@@ -2665,3 +2665,18 @@ html[data-theme="dark"] .messages[data-wallpaper="sand"] { background: linear-gr
 .profile-lang-line{display:flex;align-items:center;gap:6px;margin:6px 0 0;font-size:13.5px;color:var(--muted,#888);flex-wrap:wrap}
 .profile-lang-line .icon{width:16px;height:16px}
 @media (max-width:480px){.discover-filters{grid-template-columns:1fr 1fr}.discover-actions .btn{min-width:82px}}
+
+/* A-to-Z round */
+.learning-card{border:1px solid var(--border,#e5e7eb);border-radius:14px;padding:12px;margin:10px 0}
+.vocab-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border,#e5e7eb);flex-wrap:wrap}
+.sticker-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.sticker-btn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 4px;border:1px solid var(--border,#e5e7eb);border-radius:14px;background:transparent;color:inherit;cursor:pointer}
+.sticker-emoji{font-size:34px;line-height:1}
+.room-stage{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.room-stage video{width:150px;max-width:45%;border-radius:12px;background:#000}
+.room-chat{max-height:180px;overflow-y:auto;border:1px solid var(--border,#e5e7eb);border-radius:12px;padding:8px;margin:10px 0}
+.comment-reply-btn{background:none;border:0;color:var(--accent,#2563eb);cursor:pointer;padding:2px 0;font-size:13px}
+.location-card{display:inline-flex;gap:8px;align-items:center;padding:10px 12px;border-radius:12px;border:1px solid var(--border,#e5e7eb);text-decoration:none;color:inherit}
+.chat-poll{display:flex;flex-direction:column;gap:6px;min-width:200px}
+
+.sticker-msg{font-size:56px;line-height:1.1}

@@ -1,4 +1,9 @@
 'use strict';
+/* Splash failsafe sabse pehle: baad me koi galti ho tab bhi splash hate. */
+setTimeout(function () {
+  var sp = document.getElementById('splash');
+  if (sp) { sp.classList.add('splash-hide'); setTimeout(function () { sp.remove(); }, 500); }
+}, 6000);
 /* OpenTalk frontend. Saara user text textContent se render hota hai (XSS-safe). */
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -96,6 +101,7 @@ const ICON_PATHS = {
   globe: '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>',
   languages: '<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>',
   translate: '<path d="M4 5h9"/><path d="M9 3v2c0 4.4-2.5 8.4-6 10"/><path d="m5 9 3.5 3.5L12 9"/><path d="m13 21 4-9 4 9"/><path d="M14.5 17.5h5"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/>',
   'pen-check': '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/><path d="m9 11 2 2 4-4"/>',
 };
 function iconSvg(name) {
@@ -707,6 +713,10 @@ $('btn-save-profile').addEventListener('click', async () => {
         nativeLanguage: $('profile-native') ? $('profile-native').value : '',
         learningLanguage: $('profile-learning') ? $('profile-learning').value : '',
         country: $('profile-country') ? $('profile-country').value : '',
+        proficiency: $('profile-proficiency') ? $('profile-proficiency').value : '',
+        interests: $('profile-interests') ? $('profile-interests').value.trim() : '',
+        learningGoals: $('profile-goals') ? $('profile-goals').value.trim() : '',
+        dateOfBirth: $('profile-dob') ? $('profile-dob').value : '',
       },
     });
     state.me = data.user;
@@ -1216,7 +1226,7 @@ function messageNode(m) {
     if (m.mediaUrl && m.fileName && m.type !== 'file') node.appendChild(fileBubbleNode(m));
     if (m.type === 'poll' && m.poll) node.appendChild(pollNode(m));
     else if (m.type === 'location' && m.location) node.appendChild(locationNode(m));
-    else if (m.body) node.appendChild(el('div', 'msg-body', m.body));
+    else if (m.body) node.appendChild(el('div', m.type === 'sticker' ? 'msg-body sticker-msg' : 'msg-body', m.body));
   }
   if (m.corrections && m.corrections.length && !m.deletedEveryone) {
     const corrBox = el('div', 'msg-corrections');
@@ -3379,6 +3389,25 @@ function postMenu(post, card) {
       catch { prompt('Copy this link:', `${location.origin}/?p=${post.id}`); }
     }));
     if (post.mine) {
+      body.appendChild(sheetActionBtn('Edit post', 'edit', () => {
+        close();
+        openGenericSheet('Edit post', (b2, close2) => {
+          const input = document.createElement('textarea');
+          input.rows = 4; input.maxLength = 2200; input.value = post.caption || '';
+          const topic = document.createElement('input');
+          topic.maxLength = 60; topic.placeholder = 'Topic (optional)'; topic.value = post.topic || '';
+          const err = el('p', 'error');
+          const save = el('button', 'btn primary block', 'Save changes'); save.type = 'button';
+          save.addEventListener('click', async () => {
+            try {
+              const data = await api(`/api/posts/${post.id}`, { method: 'PATCH', body: { caption: input.value.trim(), topic: topic.value.trim() } });
+              Object.assign(post, data.post);
+              refreshPostCard(post); close2(); showToast('Post updated.');
+            } catch (e) { err.textContent = e.message; }
+          });
+          b2.append(input, topic, err, save);
+        });
+      }));
       body.appendChild(sheetActionBtn('Delete post', 'trash', async () => {
         close();
         if (!confirm('This post will be deleted forever. Are you sure?')) return;
@@ -3541,7 +3570,16 @@ function commentRow(c) {
   appendBadgeTitle(line, c.author);
   line.appendChild(richTextNode(c.body));
   main.appendChild(line);
-  main.appendChild(el('p', 'muted small', fmtRelative(c.createdAt)));
+  const meta = el('p', 'muted small', fmtRelative(c.createdAt) + (c.parentId ? ' · reply' : ''));
+  main.appendChild(meta);
+  if (c.parentId) row.style.marginLeft = '36px';
+  const replyBtn = el('button', 'comment-reply-btn', 'Reply'); replyBtn.type = 'button';
+  replyBtn.addEventListener('click', () => {
+    state.commentReplyTo = c;
+    $('comment-input').placeholder = `Reply to @${c.author.username}…`;
+    $('comment-input').focus();
+  });
+  main.appendChild(replyBtn);
   row.appendChild(main);
   const likeBtn = el('button', `comment-like${c.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
@@ -3583,7 +3621,9 @@ $('comment-form').addEventListener('submit', async (e) => {
   if (!post || !body) return;
   input.value = '';
   try {
-    const data = await api(state.commentsKind === 'reel' ? `/api/reels/${post.id}/comments` : `/api/posts/${post.id}/comments`, { method: 'POST', body: { body } });
+    const data = await api(state.commentsKind === 'reel' ? `/api/reels/${post.id}/comments` : `/api/posts/${post.id}/comments`, { method: 'POST', body: { body, parentId: state.commentReplyTo ? state.commentReplyTo.id : null } });
+    state.commentReplyTo = null;
+    $('comment-input').placeholder = 'Add a comment…';
     $('comments-empty').hidden = true;
     $('comments-list').appendChild(commentRow(data.comment));
     $('comments-list').scrollTop = $('comments-list').scrollHeight;
@@ -4581,6 +4621,9 @@ function openMessageActions(m) {
     }
     if (m.body && m.type !== 'call') {
       body.appendChild(sheetActionBtn('Translate', 'translate', () => openTranslateSheet(m.body)));
+      body.appendChild(sheetActionBtn('Read aloud', 'speaker', () => { close(); readAloud(m.body); }));
+      body.appendChild(sheetActionBtn('Save word', 'book', () => { close(); saveWordSheet(m.body); }));
+      body.appendChild(sheetActionBtn('Show in Roman letters', 'type', () => { close(); openTransliterationSheet(m.body); }));
     }
     if (m.mediaUrl && m.type !== 'audio' && m.type !== 'voice') {
       body.appendChild(sheetActionBtn('Media download', 'download', () => {
@@ -7313,6 +7356,8 @@ function languageLine(u) {
   if (u.learningLanguage) bits.push(`Learning ${u.learningLanguage}`);
   if (u.country) bits.push(u.country);
   if (u.ageGroup) bits.push(u.ageGroup === 'teen' ? '13-17' : '18+');
+  if (u.proficiency) bits.push(u.proficiency);
+  if (u.interests) bits.push(u.interests);
   return bits.join(' · ');
 }
 function discoverCard(u) {
@@ -7387,6 +7432,9 @@ async function loadDiscover() {
   if ($('discover-country').value) params.set('country', $('discover-country').value);
   const q = $('discover-q').value.trim();
   if (q) params.set('q', q);
+  if ($('discover-proficiency') && $('discover-proficiency').value) params.set('proficiency', $('discover-proficiency').value);
+  if ($('discover-interest') && $('discover-interest').value.trim()) params.set('interest', $('discover-interest').value.trim());
+  if ($('discover-new') && $('discover-new').checked) params.set('new', '1');
   list.textContent = '';
   list.appendChild(el('p', 'empty muted', 'Finding language partners…'));
   try {
@@ -7406,7 +7454,7 @@ async function loadDiscover() {
   }
 }
 if ($('btn-discover-search')) $('btn-discover-search').addEventListener('click', loadDiscover);
-for (const id of ['discover-native','discover-learning','discover-country']) {
+for (const id of ['discover-native','discover-learning','discover-country','discover-proficiency','discover-new']) {
   if ($(id)) $(id).addEventListener('change', loadDiscover);
 }
 let discoverTimer = null;
@@ -7444,7 +7492,7 @@ if ($('btn-post-moment')) $('btn-post-moment').addEventListener('click', async (
     || (state.me && (state.me.learningLanguage || state.me.nativeLanguage)) || '';
   if (!body) { $('moment-msg').textContent = 'Write your moment first.'; return; }
   try {
-    const data = await api('/api/moments', { method: 'POST', body: { body, language } });
+    const data = await api('/api/moments', { method: 'POST', body: { body, language, topic: $('moment-topic') ? $('moment-topic').value.trim() : '' } });
     $('moment-body').value = '';
     $('moment-msg').textContent = data.message || 'Moment posted.';
     loadMoments(true);
@@ -7640,6 +7688,566 @@ if ($('btn-save-language')) $('btn-save-language').addEventListener('click', asy
     $('language-msg').textContent = 'Language profile saved.';
   } catch (e) { $('language-msg').textContent = e.message; }
 });
+
+
+// ---------------------------------------------------------------- A-to-Z round UI
+function readAloud(text) {
+  if (!('speechSynthesis' in window)) { alert('Read aloud is not available on this phone/browser.'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(String(text || ''));
+  const code = state.me && LANG_CODES[state.me.learningLanguage];
+  if (code) u.lang = code;
+  speechSynthesis.speak(u);
+}
+function transliterate(text) {
+  const map = {'अ':'a','आ':'aa','इ':'i','ई':'ee','उ':'u','ऊ':'oo','ए':'e','ऐ':'ai','ओ':'o','औ':'au','क':'k','ख':'kh','ग':'g','घ':'gh','ङ':'ng','च':'ch','छ':'chh','ज':'j','झ':'jh','ञ':'ny','ट':'t','ठ':'th','ड':'d','ढ':'dh','ण':'n','त':'t','थ':'th','द':'d','ध':'dh','न':'n','प':'p','फ':'ph','ब':'b','भ':'bh','म':'m','य':'y','र':'r','ल':'l','व':'v','श':'sh','ष':'sh','स':'s','ह':'h','ा':'aa','ि':'i','ी':'ee','ु':'u','ू':'oo','े':'e','ै':'ai','ो':'o','ौ':'au','ं':'n','ः':'h','्':'','़':'','ँ':'n'};
+  return String(text || '').split('').map((c) => map[c] !== undefined ? map[c] : c).join('');
+}
+function openTransliterationSheet(text) {
+  openGenericSheet('Roman letters', (body) => {
+    body.appendChild(el('p', 'muted small', 'Original:'));
+    body.appendChild(el('p', 'correction-original', text || ''));
+    body.appendChild(el('p', 'muted small', 'In Roman letters (Hindi script):'));
+    body.appendChild(el('p', 'translate-out', transliterate(text)));
+  });
+}
+function saveWordSheet(text) {
+  const first = String(text || '').trim().split(/\s+/)[0] || '';
+  openGenericSheet('Save word', (body, close) => {
+    const word = document.createElement('input'); word.value = first; word.maxLength = 80; word.placeholder = 'Word';
+    const meaning = document.createElement('input'); meaning.maxLength = 300; meaning.placeholder = 'Meaning';
+    const err = el('p', 'error');
+    const btn = el('button', 'btn primary block', 'Save word'); btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      try {
+        await api('/api/me/vocabulary', { method: 'POST', body: { word: word.value.trim(), meaning: meaning.value.trim(), example: text, language: (state.me && state.me.learningLanguage) || '' } });
+        close(); showToast('Word saved.'); loadLearningTools();
+      } catch (e) { err.textContent = e.message; }
+    });
+    body.append(word, meaning, err, btn);
+  });
+}
+function pollNode(m) {
+  const box = el('div', 'chat-poll');
+  const poll = m.poll || {};
+  (poll.options || []).forEach((opt, i) => {
+    const votes = (poll.votes || [])[i] || 0;
+    const total = poll.totalVotes || 0;
+    const pct = total ? Math.round((votes / total) * 100) : 0;
+    const btn = el('button', 'poll-option' + (poll.myVote === i ? ' voted' : ''));
+    btn.type = 'button';
+    const fill = el('span', 'poll-fill'); fill.style.width = `${pct}%`;
+    btn.append(fill, el('span', 'poll-label', opt), el('span', 'poll-pct', `${pct}%`));
+    btn.addEventListener('click', async () => {
+      try {
+        const data = await api(`/api/messages/${m.id}/poll-vote`, { method: 'POST', body: { optionIndex: i } });
+        if (data.message) applyMessageUpdate(data.message);
+      } catch (e) { alert(e.message); }
+    });
+    box.appendChild(btn);
+  });
+  box.appendChild(el('p', 'muted small', `${poll.totalVotes || 0} votes`));
+  return box;
+}
+function locationNode(m) {
+  const a = document.createElement('a');
+  a.className = 'location-card';
+  a.href = `https://www.google.com/maps?q=${m.location.lat},${m.location.lng}`;
+  a.target = '_blank'; a.rel = 'noopener';
+  a.append(iconNode('map-pin'), el('span', '', 'Open location in Maps'));
+  return a;
+}
+function openAttachMenu() {
+  if (!state.currentChat) return;
+  openGenericSheet('Attach', (body, close) => {
+    body.appendChild(sheetActionBtn('Photo', 'image', () => { close(); $('chat-photo-file').click(); }));
+    body.appendChild(sheetActionBtn('File', 'file', () => { close(); $('chat-attach-file').click(); }));
+    body.appendChild(sheetActionBtn('Sticker', 'heart', () => openStickerSheet(close)));
+    body.appendChild(sheetActionBtn('Poll', 'poll', () => openPollSheet(close)));
+    body.appendChild(sheetActionBtn('Location', 'map-pin', () => { close(); sendLocation(); }));
+    body.appendChild(sheetActionBtn('Schedule message', 'clock', () => openScheduleSheet(close)));
+  });
+}
+async function openStickerSheet(closePrev) {
+  if (closePrev) closePrev();
+  openGenericSheet('Stickers', async (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Loading stickers…'));
+    try {
+      const data = await api('/api/stickers');
+      body.textContent = '';
+      const grid = el('div', 'sticker-grid');
+      for (const s of data.stickers) {
+        const b = el('button', 'sticker-btn'); b.type = 'button';
+        b.append(el('span', 'sticker-emoji', s.emoji), el('span', 'small', s.label));
+        b.addEventListener('click', async () => {
+          try {
+            await api(`/api/chats/${state.currentChat.id}/sticker`, { method: 'POST', body: { stickerId: s.id } });
+            close();
+          } catch (e) { alert(e.message); }
+        });
+        grid.appendChild(b);
+      }
+      body.appendChild(grid);
+    } catch (e) { body.textContent = e.message; }
+  });
+}
+function openPollSheet(closePrev) {
+  if (closePrev) closePrev();
+  openGenericSheet('Create poll', (body, close) => {
+    const q = document.createElement('input'); q.placeholder = 'Poll question'; q.maxLength = 200;
+    const opts = [0,1,2,3].map((i) => { const inp = document.createElement('input'); inp.placeholder = `Option ${i + 1}${i > 1 ? ' (optional)' : ''}`; inp.maxLength = 80; return inp; });
+    const err = el('p', 'error');
+    const btn = el('button', 'btn primary block', 'Send poll'); btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/chats/${state.currentChat.id}/poll`, { method: 'POST', body: { question: q.value.trim(), options: opts.map((o) => o.value.trim()).filter(Boolean) } });
+        close();
+      } catch (e) { err.textContent = e.message; }
+    });
+    body.append(q, ...opts, err, btn);
+  });
+}
+function sendLocation() {
+  if (!navigator.geolocation) { alert('Location is not available on this phone/browser.'); return; }
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    try {
+      await api(`/api/chats/${state.currentChat.id}/location`, { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } });
+    } catch (e) { alert(e.message); }
+  }, () => alert('Location permission was not given. Allow location to share it.'));
+}
+function openScheduleSheet(closePrev) {
+  if (closePrev) closePrev();
+  openGenericSheet('Schedule message', (body, close) => {
+    const text = document.createElement('textarea'); text.placeholder = 'Write the message'; text.maxLength = 4000; text.rows = 3;
+    text.value = $('composer-input') ? $('composer-input').value : '';
+    const when = document.createElement('input'); when.type = 'datetime-local';
+    const err = el('p', 'error');
+    const btn = el('button', 'btn primary block', 'Schedule'); btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      try {
+        const data = await api(`/api/chats/${state.currentChat.id}/schedule`, { method: 'POST', body: { body: text.value.trim(), sendAt: new Date(when.value).getTime() } });
+        close(); showToast(data.message || 'Message scheduled.');
+      } catch (e) { err.textContent = e.message; }
+    });
+    body.append(text, when, err, btn);
+  });
+}
+// Learning tools
+async function loadLearningTools() {
+  if (!state.me || !$('learning-dashboard')) return;
+  try {
+    const d = await api('/api/me/learning');
+    const box = $('learning-dashboard'); box.textContent = '';
+    box.appendChild(el('p', '', `🔥 ${d.streak} day streak · Today ${d.todayMinutes}/${d.dailyGoalMinutes} minutes · ${d.vocabCount} words saved`));
+    if (d.badges.length) box.appendChild(el('p', 'muted small', `Badges: ${d.badges.map((b) => b.label).join(' · ')}`));
+    else box.appendChild(el('p', 'muted small', 'Save words and practise daily to earn badges.'));
+  } catch { /* chup */ }
+  try {
+    const data = await api('/api/me/vocabulary');
+    const list = $('vocab-list'); if (!list) return;
+    list.textContent = '';
+    for (const w of data.words.slice(0, 30)) {
+      const row = el('div', 'vocab-row');
+      row.append(el('strong', '', w.word), el('span', 'muted small', w.meaning ? ` — ${w.meaning}` : ''));
+      const speak = el('button', 'icon-btn'); speak.type = 'button'; speak.appendChild(iconNode('speaker'));
+      speak.setAttribute('aria-label', 'Hear pronunciation');
+      speak.addEventListener('click', () => readAloud(w.word));
+      const del = el('button', 'icon-btn'); del.type = 'button'; del.appendChild(iconNode('trash'));
+      del.setAttribute('aria-label', 'Delete word');
+      del.addEventListener('click', async () => { try { await api(`/api/me/vocabulary/${w.id}`, { method: 'DELETE' }); loadLearningTools(); } catch (e) { alert(e.message); } });
+      row.append(speak, del);
+      list.appendChild(row);
+    }
+    if (!data.words.length) list.appendChild(el('p', 'muted small', 'No saved words yet.'));
+  } catch { /* chup */ }
+}
+if ($('btn-dict')) $('btn-dict').addEventListener('click', async () => {
+  const word = $('dict-word').value.trim();
+  const box = $('dict-result'); box.hidden = false; box.textContent = 'Searching…';
+  try {
+    const d = await api(`/api/dictionary?word=${encodeURIComponent(word)}`);
+    box.textContent = '';
+    box.appendChild(el('p', '', `${d.word}${d.phonetic ? ` · ${d.phonetic}` : ''}`));
+    for (const m of d.meanings) for (const def of m.definitions) {
+      box.appendChild(el('p', 'small', `${m.partOfSpeech}: ${def.definition}${def.example ? ` — “${def.example}”` : ''}`));
+    }
+    const row = el('div', 'moment-compose-row');
+    const speak = el('button', 'btn ghost small-btn', 'Hear it'); speak.type = 'button';
+    speak.addEventListener('click', () => { if (d.audio) new Audio(d.audio).play().catch(() => readAloud(d.word)); else readAloud(d.word); });
+    const save = el('button', 'btn ghost small-btn', 'Save word'); save.type = 'button';
+    save.addEventListener('click', async () => {
+      const first = d.meanings[0] && d.meanings[0].definitions[0];
+      try { await api('/api/me/vocabulary', { method: 'POST', body: { word: d.word, meaning: first ? first.definition : '', language: 'English' } }); showToast('Word saved.'); loadLearningTools(); }
+      catch (e) { alert(e.message); }
+    });
+    row.append(speak, save); box.appendChild(row);
+  } catch (e) { box.textContent = e.message; }
+});
+if ($('btn-vocab-add')) $('btn-vocab-add').addEventListener('click', async () => {
+  try {
+    await api('/api/me/vocabulary', { method: 'POST', body: { word: $('vocab-word').value.trim(), meaning: $('vocab-meaning').value.trim(), language: (state.me && state.me.learningLanguage) || '' } });
+    $('vocab-word').value = ''; $('vocab-meaning').value = '';
+    showToast('Word saved.'); loadLearningTools();
+  } catch (e) { alert(e.message); }
+});
+if ($('btn-my-corrections')) $('btn-my-corrections').addEventListener('click', async () => {
+  openGenericSheet('My saved corrections', async (body) => {
+    body.appendChild(el('p', 'muted small', 'Loading…'));
+    try {
+      const data = await api('/api/me/corrections');
+      body.textContent = '';
+      if (!data.corrections.length) body.appendChild(el('p', 'muted', 'No corrections yet. Post a moment and others will help you.'));
+      for (const c of data.corrections) {
+        const item = el('div', 'correction-item');
+        item.append(el('p', 'muted small', `You wrote: ${c.original}`),
+          el('p', 'msg-correction-text', c.correctedText),
+          el('p', 'muted small', `by @${c.by.username}${c.note ? ` · ${c.note}` : ''}`));
+        body.appendChild(item);
+      }
+    } catch (e) { body.textContent = e.message; }
+  });
+});
+// Voice rooms / live (WebRTC mesh)
+let roomState = null;
+async function loadRooms() {
+  if (!state.me || !$('rooms-list')) return;
+  try {
+    const data = await api('/api/rooms');
+    const list = $('rooms-list'); list.textContent = '';
+    $('rooms-empty').hidden = data.rooms.length > 0;
+    for (const room of data.rooms) {
+      const card = el('div', 'discover-card');
+      card.appendChild(el('strong', '', `${room.kind === 'live' ? '🔴 Live: ' : ''}${room.title}`));
+      card.appendChild(el('p', 'muted small', `${room.category}${room.language ? ` · ${room.language}` : ''} · ${room.memberCount} people`));
+      const join = el('button', 'btn primary small-btn', room.myRole ? 'Open room' : 'Join'); join.type = 'button';
+      join.addEventListener('click', () => joinRoom(room.id));
+      card.appendChild(join);
+      list.appendChild(card);
+    }
+  } catch (e) { $('rooms-empty').hidden = false; $('rooms-empty').textContent = e.message; }
+}
+if ($('btn-create-room')) $('btn-create-room').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/rooms', { method: 'POST', body: { title: $('room-title').value.trim(), kind: $('room-kind').value, language: (state.me && state.me.learningLanguage) || '' } });
+    $('room-title').value = '';
+    await joinRoom(data.room.id, true);
+  } catch (e) { $('room-msg').textContent = e.message; }
+});
+async function joinRoom(roomId, isHost = false) {
+  try {
+    const data = await api(`/api/rooms/${roomId}/join`, { method: 'POST' });
+    openRoomSheet(data.room);
+  } catch (e) { alert(e.message); }
+}
+function openRoomSheet(room) {
+  roomState = { room, peers: new Map(), stream: null, muted: room.myRole === 'listener' };
+  openGenericSheet(room.title, (body, close) => {
+    roomState.close = close; roomState.body = body;
+    renderRoomSheet();
+    startRoomMedia();
+  });
+}
+function renderRoomSheet() {
+  if (!roomState || !roomState.body) return;
+  const { room, body } = roomState;
+  body.textContent = '';
+  body.appendChild(el('p', 'muted small', `${room.kind === 'live' ? 'Live talk' : 'Voice room'} · ${room.memberCount} people · You are ${room.myRole || 'listener'}`));
+  const stage = el('div', 'room-stage'); stage.id = 'room-stage';
+  const localVideo = document.createElement('video');
+  localVideo.id = 'room-local-video'; localVideo.autoplay = true; localVideo.muted = true; localVideo.playsInline = true;
+  localVideo.hidden = room.kind !== 'live';
+  stage.appendChild(localVideo);
+  body.appendChild(stage);
+  for (const m of room.members) {
+    const row = el('div', 'vocab-row');
+    row.append(el('span', '', `${m.name || '@' + m.username} (@${m.username})`),
+      el('span', 'muted small', ` ${m.role}${m.muted ? ' · muted' : ''}${m.handRaised ? ' · ✋' : ''}${m.online ? ' · online' : ''}`));
+    if (['host','cohost','moderator'].includes(room.myRole) && m.id !== state.me.id && m.role !== 'host') {
+      for (const [label, action] of [['Speaker','speaker'],['Listener','listener'],['Mute','mute'],['Remove','remove']]) {
+        const b = el('button', 'btn ghost small-btn', label); b.type = 'button';
+        b.addEventListener('click', async () => {
+          try { const d = await api(`/api/rooms/${room.id}/moderate`, { method: 'POST', body: { userId: m.id, action } }); roomState.room = d.room; renderRoomSheet(); }
+          catch (e) { alert(e.message); }
+        });
+        row.appendChild(b);
+      }
+    }
+    body.appendChild(row);
+  }
+  const controls = el('div', 'moment-compose-row');
+  const muteBtn = el('button', 'btn ghost small-btn', roomState.muted ? 'Unmute' : 'Mute'); muteBtn.type = 'button';
+  muteBtn.addEventListener('click', () => {
+    roomState.muted = !roomState.muted;
+    if (roomState.stream) roomState.stream.getAudioTracks().forEach((t) => { t.enabled = !roomState.muted; });
+    renderRoomSheet();
+  });
+  const handBtn = el('button', 'btn ghost small-btn', 'Raise hand'); handBtn.type = 'button';
+  handBtn.addEventListener('click', async () => {
+    try { const d = await api(`/api/rooms/${room.id}/hand`, { method: 'POST', body: { raised: true } }); roomState.room = d.room; renderRoomSheet(); }
+    catch (e) { alert(e.message); }
+  });
+  const inviteBtn = el('button', 'btn ghost small-btn', 'Invite'); inviteBtn.type = 'button';
+  inviteBtn.addEventListener('click', async () => {
+    const username = prompt('Invite @username:'); if (!username) return;
+    try { const d = await api(`/api/rooms/${room.id}/invite`, { method: 'POST', body: { username: username.replace(/^@/, '') } }); showToast(d.message); }
+    catch (e) { alert(e.message); }
+  });
+  const reportBtn = el('button', 'btn ghost small-btn', 'Report'); reportBtn.type = 'button';
+  reportBtn.addEventListener('click', async () => {
+    const reason = prompt('Write the reason for the report:'); if (!reason) return;
+    try { const d = await api(`/api/rooms/${room.id}/report`, { method: 'POST', body: { reason } }); showToast(d.message); }
+    catch (e) { alert(e.message); }
+  });
+  const leaveBtn = el('button', 'btn danger small-btn', room.myRole === 'host' ? 'End room' : 'Leave'); leaveBtn.type = 'button';
+  leaveBtn.addEventListener('click', leaveRoom);
+  controls.append(muteBtn, handBtn, inviteBtn, reportBtn, leaveBtn);
+  body.appendChild(controls);
+  const chatBox = el('div', 'room-chat'); chatBox.id = 'room-chat';
+  body.appendChild(chatBox);
+  const row = el('div', 'moment-compose-row');
+  const input = document.createElement('input'); input.placeholder = 'Write in the room…'; input.maxLength = 500;
+  const send = el('button', 'btn primary small-btn', 'Send'); send.type = 'button';
+  send.addEventListener('click', async () => {
+    if (!input.value.trim()) return;
+    try { await api(`/api/rooms/${room.id}/messages`, { method: 'POST', body: { body: input.value.trim() } }); input.value = ''; }
+    catch (e) { alert(e.message); }
+  });
+  row.append(input, send); body.appendChild(row);
+  api(`/api/rooms/${room.id}`).then((d) => {
+    const box = $('room-chat'); if (!box) return;
+    for (const m of d.messages) box.appendChild(el('p', 'small', `@${m.username}: ${m.body}`));
+  }).catch(() => {});
+  if (roomState.stream) {
+    const v = $('room-local-video');
+    if (v) v.srcObject = roomState.stream;
+  }
+}
+async function startRoomMedia() {
+  if (!roomState) return;
+  const canSpeak = ['host','cohost','speaker'].includes(roomState.room.myRole);
+  try {
+    roomState.stream = await navigator.mediaDevices.getUserMedia({
+      audio: true, video: roomState.room.kind === 'live' && canSpeak,
+    });
+    roomState.stream.getAudioTracks().forEach((t) => { t.enabled = canSpeak && !roomState.muted; });
+    const v = $('room-local-video');
+    if (v) v.srcObject = roomState.stream;
+  } catch {
+    showToast('Microphone permission was not given. You can listen and write in the room.');
+    roomState.stream = null;
+  }
+  connectRoomPeers();
+}
+function roomPeer(userId, initiator) {
+  if (!roomState) return null;
+  if (roomState.peers.has(userId)) return roomState.peers.get(userId);
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  roomState.peers.set(userId, pc);
+  if (roomState.stream) roomState.stream.getTracks().forEach((t) => pc.addTrack(t, roomState.stream));
+  pc.onicecandidate = (e) => {
+    if (e.candidate && state.socket) state.socket.emit('room:signal', { roomId: roomState.room.id, toUserId: userId, data: { candidate: e.candidate } });
+  };
+  pc.ontrack = (e) => {
+    const stage = $('room-stage'); if (!stage) return;
+    let media = stage.querySelector(`[data-room-user="${userId}"]`);
+    if (!media) {
+      media = document.createElement(roomState.room.kind === 'live' ? 'video' : 'audio');
+      media.dataset.roomUser = String(userId);
+      media.autoplay = true; media.playsInline = true;
+      stage.appendChild(media);
+    }
+    media.srcObject = e.streams[0];
+  };
+  if (initiator) {
+    pc.createOffer().then((offer) => pc.setLocalDescription(offer)).then(() => {
+      if (state.socket) state.socket.emit('room:signal', { roomId: roomState.room.id, toUserId: userId, data: { sdp: pc.localDescription } });
+    }).catch(() => {});
+  }
+  return pc;
+}
+function connectRoomPeers() {
+  if (!roomState) return;
+  for (const m of roomState.room.members) {
+    if (m.id !== state.me.id && m.online) roomPeer(m.id, state.me.id < m.id);
+  }
+}
+async function leaveRoom() {
+  if (!roomState) return;
+  const roomId = roomState.room.id;
+  try { await api(`/api/rooms/${roomId}/leave`, { method: 'POST' }); } catch { /* ignore */ }
+  cleanupRoom();
+  loadRooms();
+}
+function cleanupRoom() {
+  if (!roomState) return;
+  for (const pc of roomState.peers.values()) { try { pc.close(); } catch { /* ignore */ } }
+  if (roomState.stream) roomState.stream.getTracks().forEach((t) => t.stop());
+  if (roomState.close) roomState.close();
+  roomState = null;
+}
+function bindRoomSocket() {
+  if (!state.socket || state.socket.__roomBound) return;
+  state.socket.__roomBound = true;
+  state.socket.on('room:signal', async ({ roomId, fromUserId, data }) => {
+    if (!roomState || roomState.room.id !== roomId) return;
+    const pc = roomPeer(fromUserId, false);
+    if (!pc || !data) return;
+    try {
+      if (data.sdp && data.sdp.type === 'offer') {
+        await pc.setRemoteDescription(data.sdp);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        state.socket.emit('room:signal', { roomId, toUserId: fromUserId, data: { sdp: pc.localDescription } });
+      } else if (data.sdp && data.sdp.type === 'answer') {
+        await pc.setRemoteDescription(data.sdp);
+      } else if (data.candidate) {
+        await pc.addIceCandidate(data.candidate);
+      }
+    } catch { /* peer fail chup */ }
+  });
+  state.socket.on('room:update', ({ room }) => {
+    if (roomState && roomState.room.id === room.id) {
+      roomState.room = room; renderRoomSheet(); connectRoomPeers();
+    }
+    loadRooms();
+  });
+  state.socket.on('room:message', ({ roomId, message }) => {
+    if (roomState && roomState.room.id === roomId) {
+      const box = $('room-chat');
+      if (box) box.appendChild(el('p', 'small', `@${message.username}: ${message.body}`));
+    }
+  });
+  state.socket.on('room:ended', () => { showToast('Room ended.'); cleanupRoom(); loadRooms(); });
+  state.socket.on('room:removed', () => { showToast('You were removed from the room.'); cleanupRoom(); loadRooms(); });
+}
+// Settings extra
+function fillExtraSettings() {
+  if (!state.me) return;
+  if ($('you-proficiency')) $('you-proficiency').value = state.me.proficiency || '';
+  if ($('you-interests')) $('you-interests').value = state.me.interests || '';
+  if ($('you-goals')) $('you-goals').value = state.me.learningGoals || '';
+  if ($('you-dob')) $('you-dob').value = state.me.dateOfBirth || '';
+  if ($('you-visibility')) $('you-visibility').value = state.me.profileVisibility || 'public';
+  if ($('you-daily-goal')) $('you-daily-goal').value = state.me.dailyGoalMinutes || 10;
+  const prefsBox = $('notif-prefs');
+  if (prefsBox && !prefsBox.childNodes.length) {
+    const prefs = state.me.notifPrefs || {};
+    for (const [key, label] of [['messages','Messages'],['followers','New followers'],['likes','Likes'],['comments','Comments and corrections'],['mentions','Mentions'],['rooms','Voice room invites'],['live','Live invites'],['system','System news']]) {
+      const row = el('label', 'switch-row');
+      row.appendChild(el('span', '', label));
+      const input = document.createElement('input');
+      input.type = 'checkbox'; input.id = `notif-pref-${key}`; input.checked = prefs[key] !== false;
+      row.appendChild(input);
+      prefsBox.appendChild(row);
+    }
+  }
+}
+if ($('btn-save-extra')) $('btn-save-extra').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/me', { method: 'PATCH', body: {
+      proficiency: $('you-proficiency').value, interests: $('you-interests').value.trim(),
+      learningGoals: $('you-goals').value.trim(), dateOfBirth: $('you-dob').value,
+      profileVisibility: $('you-visibility').value, dailyGoalMinutes: Number($('you-daily-goal').value),
+    } });
+    state.me = data.user; $('extra-msg').textContent = 'Settings saved.';
+  } catch (e) { $('extra-msg').textContent = e.message; }
+});
+if ($('btn-save-notif-prefs')) $('btn-save-notif-prefs').addEventListener('click', async () => {
+  const prefs = {};
+  for (const key of ['messages','followers','likes','comments','mentions','rooms','live','system']) {
+    const input = $(`notif-pref-${key}`); prefs[key] = !input || input.checked;
+  }
+  try {
+    const data = await api('/api/me', { method: 'PATCH', body: { notifPrefs: prefs } });
+    state.me = data.user; showToast('Notification choices saved.');
+  } catch (e) { alert(e.message); }
+});
+if ($('btn-change-cover')) $('btn-change-cover').addEventListener('click', () => $('cover-file').click());
+if ($('cover-file')) $('cover-file').addEventListener('change', async () => {
+  const file = $('cover-file').files && $('cover-file').files[0];
+  $('cover-file').value = '';
+  if (!file) return;
+  try {
+    const dataUrl = await fileToStatusImageDataUrl(file);
+    const data = await api('/api/me/cover', { method: 'POST', body: { cover: dataUrl } });
+    showToast(data.message || 'Cover saved.');
+  } catch (e) { alert(e.message); }
+});
+if ($('btn-blocked-list')) $('btn-blocked-list').addEventListener('click', async () => {
+  openGenericSheet('Blocked accounts', async (body) => {
+    try {
+      const data = await api('/api/me/blocked');
+      if (!data.users.length) body.appendChild(el('p', 'muted', 'You have not blocked anyone.'));
+      for (const u of data.users) {
+        const row = el('div', 'vocab-row');
+        row.appendChild(el('span', '', `${u.name || ''} (@${u.username})`));
+        const btn = el('button', 'btn ghost small-btn', 'Unblock'); btn.type = 'button';
+        btn.addEventListener('click', async () => {
+          try { await api(`/api/users/${u.username}/block`, { method: 'DELETE' }); row.remove(); showToast('Unblocked.'); }
+          catch (e) { alert(e.message); }
+        });
+        row.appendChild(btn); body.appendChild(row);
+      }
+    } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
+if ($('btn-sessions')) $('btn-sessions').addEventListener('click', async () => {
+  openGenericSheet('Devices / sessions', async (body) => {
+    try {
+      const data = await api('/api/me/sessions');
+      for (const s of data.sessions) {
+        body.appendChild(el('p', 'small', `${s.current ? 'This device' : 'Other device'} · since ${fmtTime(s.createdAt)} · ${s.device}`));
+      }
+      const btn = el('button', 'btn danger block', 'Log out from all other devices'); btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        try { const d = await api('/api/me/sessions/others', { method: 'DELETE' }); showToast(d.message); }
+        catch (e) { alert(e.message); }
+      });
+      body.appendChild(btn);
+    } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
+if ($('btn-export-data')) $('btn-export-data').addEventListener('click', () => { location.href = '/api/me/export'; });
+if ($('btn-storage')) $('btn-storage').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/me/storage');
+    alert(`Your OpenTalk data:\nPosts: ${d.posts}\nMessages sent: ${d.messagesSent}\nSaved words: ${d.vocabulary}\nSaved posts: ${d.savedPosts}`);
+  } catch (e) { alert(e.message); }
+});
+if ($('btn-clear-cache')) $('btn-clear-cache').addEventListener('click', async () => {
+  try {
+    if ('caches' in window) { const keys = await caches.keys(); await Promise.all(keys.map((k) => caches.delete(k))); }
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('ot-draft') || key.startsWith('ot-cache')) localStorage.removeItem(key);
+    }
+    showToast('Cache cleared. Your account and chats are safe.');
+  } catch { showToast('Cache could not be cleared on this browser.'); }
+});
+if ($('btn-recent-searches')) $('btn-recent-searches').addEventListener('click', async () => {
+  openGenericSheet('Recent searches', async (body) => {
+    try {
+      const data = await api('/api/me/search-history');
+      if (!data.searches.length) body.appendChild(el('p', 'muted', 'No recent searches.'));
+      for (const q of data.searches) body.appendChild(el('p', 'small', q));
+      const btn = el('button', 'btn danger block', 'Clear search history'); btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        try { await api('/api/me/search-history', { method: 'DELETE' }); body.textContent = 'Search history cleared.'; }
+        catch (e) { alert(e.message); }
+      });
+      body.appendChild(btn);
+    } catch (e) { body.appendChild(el('p', 'muted', e.message)); }
+  });
+});
+// Learn tab khulne par tools/rooms bhi load karo
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => {
+    if (tab.dataset.tab === 'communities') { loadRooms(); loadLearningTools(); }
+    if (tab.dataset.tab === 'you') fillExtraSettings();
+    bindRoomSocket();
+  });
+});
+setInterval(() => { bindRoomSocket(); }, 3000);
+
 
 // ---------------------------------------------------------------- boot
 hydrateIcons();
