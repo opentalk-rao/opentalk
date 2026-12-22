@@ -6,7 +6,8 @@
 <title>OpenTalk — Log in with email, chat without a SIM</title>
 <meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222y">
+<link rel="stylesheet" href="/style.css?v=20261222z2">
+<link rel="stylesheet" href="/dating.css?v=20261222z2">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -247,6 +248,8 @@ setTimeout(function () {
         </div>
 
         <div id="pane-communities" class="pane" hidden>
+          <div id="dating-root"></div>
+          <details class="simple-section" id="language-section"><summary>Language partners, channels &amp; groups</summary>
           <h3 class="section-title icon-heading"><span class="icon" data-icon="users"></span>Find Partners</h3>
           <p class="muted small section-note">Practise a language with real people. Never share money or codes with a stranger.</p>
           <details class="simple-section"><summary>Filters</summary>
@@ -289,6 +292,7 @@ setTimeout(function () {
           <button id="btn-new-group" class="btn primary block icon-label"><span class="icon" data-icon="users"></span>Create a new group</button>
           <div id="group-list"></div>
           <p id="groups-empty" class="empty muted" hidden>No groups yet.</p>
+          </details>
           </details>
         </div>
 
@@ -528,7 +532,7 @@ setTimeout(function () {
 
       <nav class="tab-bar">
         <button class="tab active" data-tab="chats"><span class="tab-icon-wrap"><span class="tab-icon icon" data-icon="chat"></span><span id="talks-badge" class="tab-badge" hidden></span></span>Talks</button>
-        <button class="tab" data-tab="communities"><span class="tab-icon icon" data-icon="users"></span>Connect</button>
+        <button class="tab" data-tab="communities"><span class="tab-icon icon" data-icon="heart"></span>Dating</button>
         <button class="tab" data-tab="updates"><span class="tab-icon icon" data-icon="layers"></span>Moments</button>
         <button class="tab" data-tab="voice"><span class="tab-icon icon" data-icon="mic"></span>Voice/Live</button>
         <button class="tab" data-tab="you"><span class="tab-icon avatar mini" id="tab-avatar"><span class="icon" data-icon="user"></span></span>Me</button>
@@ -600,7 +604,7 @@ setTimeout(function () {
       <div id="voice-record-bar" class="voice-record-bar" hidden>
         <span class="voice-rec-dot" aria-hidden="true"></span>
         <span id="voice-record-time">0:00</span>
-        <span class="muted small">Recording voice note</span>
+        <span id="voice-record-label" class="muted small">Recording voice note</span>
         <button id="btn-cancel-voice" class="btn ghost small-btn" type="button">Cancel</button>
         <button id="btn-send-voice" class="btn primary small-btn" type="button">Send</button>
       </div>
@@ -863,6 +867,7 @@ setTimeout(function () {
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222y"></script>
+<script src="/app.js?v=20261222z2"></script>
+<script src="/dating.js?v=20261222z2"></script>
 </body>
 </html>

@@ -1,0 +1,53 @@
+/* OpenTalk Dating (18+) — apna design, phone-first. */
+.dating-safety{display:flex;gap:10px;align-items:flex-start;background:var(--surface-2,#f3f4f8);border:1px solid var(--border,#e3e5ee);border-radius:14px;padding:12px;margin:10px 0}
+.dating-safety .icon{flex:0 0 auto;width:22px;height:22px;color:#e11d63}
+.dating-safety p{margin:0;font-size:.86rem;line-height:1.45}
+.dating-form{display:grid;gap:8px;padding:10px 2px}
+.dating-form input,.dating-form textarea{width:100%;box-sizing:border-box}
+.dating-label{font-size:.85rem;font-weight:600}
+.dating-photo-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dating-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.dating-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 2px}
+.dating-filters input{width:100%;box-sizing:border-box}
+.dating-cards{display:grid;gap:18px;margin:14px 0}
+.dating-card{background:var(--surface,#fff);border:1px solid var(--border,#e3e5ee);border-radius:22px;overflow:hidden;box-shadow:0 10px 28px rgba(20,16,60,.10);touch-action:pan-y;transition:transform .18s ease}
+.dating-card.swipe-like{outline:3px solid #22c55e}
+.dating-card.swipe-pass{outline:3px solid #ef4444}
+.dating-photo{position:relative;aspect-ratio:4/5;max-height:520px;background:linear-gradient(145deg,#7c3aed,#e11d63);overflow:hidden}
+.dating-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.dating-no-photo{height:100%;display:grid;place-items:center;font-size:6rem;font-weight:800;color:#fff}
+.dating-photo-dots{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:5px}
+.dating-photo-dots span{flex:1;height:4px;border-radius:99px;background:rgba(255,255,255,.45)}
+.dating-photo-dots span.on{background:#fff}
+.dating-boost-badge,.dating-super-badge{position:absolute;left:12px;bottom:12px;background:#f59e0b;color:#111827;font-weight:700;font-size:.78rem;padding:5px 10px;border-radius:99px}
+.dating-super-badge{left:auto;right:12px;background:#2563eb;color:#fff}
+.dating-card-body{padding:16px}
+.dating-card-body h3{margin:0 0 4px;font-size:1.45rem}
+.dating-looking{font-weight:700;color:#e11d63}
+.dating-tags{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}
+.dating-tag{background:var(--surface-2,#f3f4f8);border-radius:99px;padding:5px 11px;font-size:.82rem}
+.dating-actions{display:flex;gap:10px;margin-top:14px}
+.dating-actions.small{margin-top:10px;flex-wrap:wrap}
+.dating-action{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:99px;padding:14px 8px;font-weight:800;font-size:1rem;cursor:pointer;min-height:52px}
+.dating-action .icon{width:22px;height:22px}
+.dating-action.pass{background:#fee2e2;color:#b91c1c}
+.dating-action.super{background:#dbeafe;color:#1d4ed8}
+.dating-action.like{background:#e11d63;color:#fff}
+.dating-match-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border,#e3e5ee)}
+.dating-match-mid{flex:1;min-width:0}
+.dating-match-mid p{margin:2px 0 0}
+.dating-match-overlay{position:fixed;inset:0;z-index:120;display:grid;place-items:center;background:rgba(20,8,35,.72);padding:20px}
+.dating-match-box{background:var(--surface,#fff);color:var(--text,#111827);border-radius:26px;padding:30px 24px;text-align:center;max-width:380px;width:100%;animation:dating-pop .35s ease}
+.dating-match-box .icon{width:64px;height:64px;color:#e11d63}
+.dating-match-box h2{font-size:2rem;margin:8px 0}
+@keyframes dating-pop{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-color-scheme:dark){
+  .dating-card{background:#171923;border-color:#2a2e3d}
+  .dating-safety{background:#1d2130;border-color:#2a2e3d}
+  .dating-tag{background:#262b3d}
+  .dating-match-box{background:#171923;color:#f4f5fa}
+}
+html[data-theme="dark"] .dating-card{background:#171923;border-color:#2a2e3d}
+html[data-theme="dark"] .dating-safety{background:#1d2130;border-color:#2a2e3d}
+html[data-theme="dark"] .dating-tag{background:#262b3d}
+html[data-theme="dark"] .dating-match-box{background:#171923;color:#f4f5fa}

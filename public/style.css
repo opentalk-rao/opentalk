@@ -2997,7 +2997,7 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
 }
 .room-comment-row { display: flex; gap: 8px; align-items: center; padding-top: 8px; }
 .room-comment-row input { flex: 1; border-radius: 999px; }
-.room-comment-send { border-radius: 50%; width: 44px; height: 44px; padding: 0; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; }
+.room-comment-send { border-radius: 999px; width: auto; height: 48px; padding: 0 20px; flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 /* Gift bubble chamak */
 .gift-message-card { position: relative; overflow: hidden; border-radius: 14px; }
 .gift-message-card::after {
@@ -3052,4 +3052,106 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
 @keyframes fx-wave-hand { 0%,100% { transform: rotate(0deg); } 20% { transform: rotate(24deg); } 45% { transform: rotate(-16deg); } 70% { transform: rotate(18deg); } }
 @media (prefers-reduced-motion: reduce) {
   .gift-message-card::after { animation: none; }
+}
+
+/* Optimistic send: Sending… / Not sent — Tap to retry */
+.msg.sending { opacity: .72; }
+.msg.failed { outline: 1.5px solid rgba(224, 36, 94, .65); outline-offset: 1px; }
+.msg-send-state { font-style: italic; }
+.msg-send-error { font-size: 12px; margin-top: 4px; color: #ffd7e2; overflow-wrap: anywhere; }
+.msg.them .msg-send-error { color: var(--danger, #e0245e); }
+.msg-retry-btn {
+  display: block; margin-top: 6px; padding: 6px 10px; border: 0; border-radius: 999px;
+  background: rgba(255, 255, 255, .92); color: #c21847; font: inherit;
+  font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.msg-retry-btn:active { transform: scale(.98); }
+
+/* Chat khaali/load/error haal: kaale par bhi saaf dikhe, kabhi kaala khaali nahi */
+.messages { color: var(--ink); width: 100%; }
+.msg { color: var(--ink); }
+.msg.me { color: #fff; }
+.msg.them { color: var(--ink); }
+.messages-state {
+  margin: auto; max-width: 320px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 18px; padding: 22px 20px;
+}
+.messages-state strong { font-size: 16.5px; }
+.messages-state span { color: var(--muted); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.messages-state .btn { margin-top: 6px; min-height: 42px; padding: 0 22px; }
+
+/* Voice room saaf: poori screen, seat kate nahi, comment box + Send naam ke saath.
+   Wajahen: sheet 88dvh thi isliye peeche ka room card kata dikhta tha; title
+   do baar tha; comment input par type na hone se themed CSS nahi lagta tha;
+   .btn.primary ki width:100% Send button ko bada kar deti thi. */
+.sheet-backdrop.room-sheet-backdrop { background: var(--bg); padding-top: 0; align-items: stretch; }
+.sheet.room-sheet {
+  width: 100vw; max-width: 560px; height: 100dvh; max-height: 100dvh;
+  border-radius: 0; overflow: hidden; display: flex; flex-direction: column;
+  padding: calc(14px + env(safe-area-inset-top)) 16px calc(12px + env(safe-area-inset-bottom));
+  background: var(--bg); color: var(--ink);
+}
+.sheet.room-sheet .generic-sheet-title { display: none; }
+.sheet.room-sheet .generic-sheet-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  padding-bottom: 10px; overscroll-behavior: contain;
+}
+.sheet.room-sheet > .btn { flex: 0 0 auto; margin-top: 8px; }
+.room-head { padding: 2px 0 10px; border-bottom: 1px solid var(--border); }
+.room-head-title { font-size: 21px; line-height: 1.25; }
+.sheet.room-sheet .room-follow-btn { width: auto; margin-top: 0; min-height: 42px; }
+.room-stage { margin: 0; }
+.room-stage-live { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.room-seats {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 8px; padding: 16px 2px 8px;
+}
+.room-seat { min-height: 92px; justify-content: flex-start; padding: 0; }
+.room-seat-empty { min-height: 92px; justify-content: flex-start; padding-top: 0; }
+.room-seat .avatar, .room-seat-empty-icon { width: 62px; height: 62px; flex: 0 0 auto; }
+.room-listeners {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 8px; padding: 4px 0 10px;
+}
+.room-card-people { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.room-card-people .avatar {
+  width: 30px; height: 30px; font-size: 13px; margin-left: -8px;
+  border: 2px solid var(--bg); flex: 0 0 auto;
+}
+.room-card-people .avatar:first-child { margin-left: 0; }
+.room-card-foot { flex-wrap: wrap; }
+.room-controls { flex-wrap: nowrap; }
+.room-ctl { min-height: 56px; justify-content: flex-start; }
+.room-chat {
+  display: flex; flex-direction: column; gap: 8px;
+  min-height: 72px; max-height: 230px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 16px; padding: 12px; margin: 10px 0 0;
+  color: var(--ink);
+}
+.room-chat-empty { margin: auto; text-align: center; }
+.room-msg-bubble { color: var(--ink); background: var(--bg); }
+.room-msg-row.me .room-msg-bubble { background: var(--bubble-me); color: var(--ink); }
+.room-comment-row { display: flex; gap: 8px; align-items: center; padding-top: 10px; }
+.room-comment-row .room-comment-input {
+  flex: 1 1 auto; min-width: 0; width: auto; height: 48px;
+  background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 999px;
+  padding: 0 16px; font-size: 16px;
+}
+.room-comment-row .room-comment-input::placeholder { color: var(--muted); }
+.sheet.room-sheet .room-comment-send {
+  width: auto; flex: 0 0 auto; height: 48px; min-height: 48px;
+  margin-top: 0; padding: 0 20px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  color: #fff; font-size: 15.5px;
+}
+.room-comment-send .icon { display: inline-flex; }
+.room-comment-send .icon svg { width: 18px; height: 18px; }
+@media (max-width: 380px) {
+  .room-seat .avatar, .room-seat-empty-icon { width: 56px; height: 56px; }
+  .room-seat, .room-seat-empty { min-height: 86px; }
+  .sheet.room-sheet .room-comment-send { padding: 0 16px; }
 }

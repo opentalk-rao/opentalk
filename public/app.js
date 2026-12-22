@@ -22,6 +22,9 @@ const state = {
   statusViewer: null,
   pendingStatusMedia: null,
   pendingChatFile: null,
+  pendingSends: [],
+  sendTimers: new Map(),
+  pendingVoiceNote: null,
   fileSharingEnabled: true,
   fileMaxMb: 25,
   guest: false,
@@ -171,7 +174,16 @@ async function api(pathName, options = {}) {
   });
   let data = {};
   try { data = await resp.json(); } catch { /* ignore */ }
-  if (!resp.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+  if (resp.status === 401) {
+    const err = new Error('Your login has ended. Please log in again.');
+    err.status = 401;
+    throw err;
+  }
+  if (!resp.ok) {
+    const err = new Error(data.error || 'Something went wrong. Try again.');
+    err.status = resp.status;
+    throw err;
+  }
   return data;
 }
 function fmtTime(ts) {
@@ -957,7 +969,7 @@ document.querySelectorAll('.tab').forEach(tab => {
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
     if (name === 'you') { loadMySocial(); loadCloseFriends(); loadLearningTools(); loadCoinCard(); }
-    if (name === 'communities') { renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
+    if (name === 'communities') { if (window.loadDating) loadDating(); renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
     if (name === 'updates') loadMoments(true);
     if (name === 'voice') loadRooms();
     if (name === 'reels') loadReels(true);
@@ -1105,12 +1117,48 @@ $('btn-create-group').addEventListener('click', async () => {
 });
 
 // ---------------------------------------------------------------- chat view
+function messagesStateNode(kind, title, detail, onRetry) {
+  const box = el('div', `messages-state messages-state-${kind}`);
+  box.appendChild(el('strong', '', title));
+  if (detail) box.appendChild(el('span', '', detail));
+  if (onRetry) {
+    const btn = el('button', 'btn primary small-btn', 'Retry');
+    btn.type = 'button';
+    btn.addEventListener('click', onRetry);
+    box.appendChild(btn);
+  }
+  return box;
+}
+function removeMessagesState() {
+  const node = document.querySelector('#messages .messages-state');
+  if (node) node.remove();
+}
 async function openChat(chatId) {
+  const openSeq = (state.openChatSeq = (state.openChatSeq || 0) + 1);
+  // Load hote hi saaf haal dikhao: purani chat ke message ya kaala khaali
+  // hissa kabhi na dikhe.
+  const known = (state.chats || []).find((c) => c.id === chatId);
+  if (!state.currentChat || state.currentChat.id !== chatId) {
+    state.currentChat = null;
+    state.messages = [];
+    $('chat-view').hidden = false;
+    $('chat-placeholder').style.display = 'none';
+    $('chat-title').textContent = known ? known.title : 'Chat';
+    $('chat-subtitle').textContent = '';
+    const box = $('messages');
+    box.textContent = '';
+    box.appendChild(messagesStateNode('loading', 'Loading messages…'));
+  }
   try {
     const data = await api(`/api/chats/${chatId}/messages`);
+    if (openSeq !== state.openChatSeq) return;
     state.currentChat = data.chat;
     state.currentChatMembers = data.members || [];
     state.messages = data.messages;
+    reconcilePendingSends(data.messages);
+    for (const pending of state.pendingSends) {
+      if (pending.chatId === chatId) state.messages.push(pending);
+    }
     $('chat-view').hidden = false;
     $('chat-placeholder').style.display = 'none';
     setNameWithBadge($('chat-title'), data.chat.title, data.chat.type === 'dm' ? data.chat.other : null);
@@ -1145,7 +1193,23 @@ async function openChat(chatId) {
     renderChatList();
     $('composer-input').focus();
   } catch (e) {
-    alert(e.message);
+    if (openSeq !== state.openChatSeq) return;
+    // Load fail: chat khuli rakho, saaf error + Retry dikhao. currentChat
+    // khaali rakho taaki galti se purani chat me message na chala jaye.
+    state.currentChat = null;
+    state.messages = [];
+    $('chat-view').hidden = false;
+    $('chat-placeholder').style.display = 'none';
+    if (known) $('chat-title').textContent = known.title;
+    $('chat-subtitle').textContent = '';
+    const box = $('messages');
+    box.textContent = '';
+    box.appendChild(messagesStateNode(
+      'error',
+      'Messages could not be loaded.',
+      e.message || 'Please check your internet and try again.',
+      () => openChat(chatId)
+    ));
   }
 }
 function renderGroupMembers(chat, members) {
@@ -1196,7 +1260,28 @@ function tickNode(status) {
 function renderMessages() {
   const box = $('messages');
   box.textContent = '';
-  for (const m of state.messages) box.appendChild(messageNode(m));
+  if (!state.messages.length) {
+    const saved = state.currentChat && state.currentChat.type === 'saved';
+    box.appendChild(messagesStateNode(
+      'empty',
+      'No messages yet',
+      saved ? 'Write a note or send a file to yourself.'
+        : 'Say hello to start the conversation.'
+    ));
+    return;
+  }
+  for (const m of state.messages) {
+    try {
+      box.appendChild(messageNode(m));
+    } catch (err) {
+      // Ek kharab message poori chat kaali na kare: saaf fallback bubble.
+      console.error('message render fail', err);
+      const fallback = el('div', `msg ${m.senderId === state.me.id ? 'me' : 'them'}`,
+        m.body || 'This message could not be shown.');
+      fallback.dataset.messageId = m.id;
+      box.appendChild(fallback);
+    }
+  }
   box.scrollTop = box.scrollHeight;
 }
 function fmtFileSize(bytes) {
@@ -1257,8 +1342,9 @@ function messageNode(m) {
     return node;
   }
   const mine = m.senderId === state.me.id;
-  const node = el('div', `msg ${mine ? 'me' : 'them'}${m.deletedEveryone ? ' deleted' : ''}`);
+  const node = el('div', `msg ${mine ? 'me' : 'them'}${m.deletedEveryone ? ' deleted' : ''}${m.localStatus ? ` ${m.localStatus}` : ''}`);
   node.dataset.messageId = m.id;
+  if (m.clientMsgId) node.dataset.clientMsgId = m.clientMsgId;
   if (!mine && state.currentChat && state.currentChat.type === 'group') {
     const senderRow = el('div', 'sender-row');
     senderRow.appendChild(avatarNode(m.senderName, m.senderUsername, false, m.senderAvatar, m));
@@ -1354,21 +1440,177 @@ function messageNode(m) {
   }
   if (m.editedAt && !m.deletedEveryone) meta.appendChild(document.createTextNode('edited · '));
   meta.appendChild(document.createTextNode(fmtTime(m.createdAt) + ' '));
-  if (mine && !m.deletedEveryone) {
+  if (mine && !m.deletedEveryone && !m.localStatus) {
     const tick = el('span', `tick${m.status === 'read' ? ' read' : ''}`);
     tick.appendChild(tickNode(m.status));
     meta.appendChild(tick);
   }
+  if (m.localStatus === 'sending') {
+    meta.appendChild(el('span', 'msg-send-state', 'Sending…'));
+  }
   node.appendChild(meta);
-  if (!m.deletedEveryone) attachMessageGestures(node, m);
+  if (m.localStatus === 'failed') {
+    if (m.sendError) node.appendChild(el('div', 'msg-send-error', m.sendError));
+    const retryBtn = el('button', 'msg-retry-btn', 'Not sent — Tap to retry');
+    retryBtn.type = 'button';
+    retryBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      retrySendMessage(m.clientMsgId);
+    });
+    node.appendChild(retryBtn);
+  }
+  if (!m.deletedEveryone && !m.localStatus) attachMessageGestures(node, m);
   return node;
 }
 function markRead() {
   if (!state.currentChat || !state.messages.length) return;
-  const lastId = state.messages[state.messages.length - 1].id;
+  const real = state.messages.filter((m) => Number.isInteger(m.id));
+  if (!real.length) return;
+  const lastId = real[real.length - 1].id;
   if (state.socket) state.socket.emit('chat:read', { chatId: state.currentChat.id, messageId: lastId });
   const chat = state.chats.find(c => c.id === state.currentChat.id);
   if (chat) { chat.unread = 0; renderChatList(); }
+}
+
+// ---- optimistic text send: bubble turant, ack par asal message, fail par retry
+const SEND_TIMEOUT_MS = 10000;
+function newClientMsgId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+}
+function clearSendTimer(clientMsgId) {
+  const timer = state.sendTimers.get(clientMsgId);
+  if (timer) { clearTimeout(timer); state.sendTimers.delete(clientMsgId); }
+}
+function replaceBubbleNode(oldId, m) {
+  const node = document.querySelector(`#messages .msg[data-message-id="${oldId}"]`);
+  if (node) node.replaceWith(messageNode(m));
+}
+function refreshPendingBubble(msg) {
+  if (!state.currentChat || state.currentChat.id !== msg.chatId) return;
+  if (!state.messages.includes(msg)) return;
+  replaceBubbleNode(msg.id, msg);
+}
+function reconcilePendingSends(serverMessages) {
+  const confirmed = new Set((serverMessages || []).map((m) => m.clientMsgId).filter(Boolean));
+  if (!confirmed.size) return;
+  state.pendingSends = state.pendingSends.filter((pending) => {
+    if (!confirmed.has(pending.clientMsgId)) return true;
+    clearSendTimer(pending.clientMsgId);
+    return false;
+  });
+}
+function confirmSentMessage(clientMsgId, serverMessage) {
+  if (clientMsgId) clearSendTimer(clientMsgId);
+  state.pendingSends = state.pendingSends.filter((x) => x.clientMsgId !== clientMsgId);
+  if (!serverMessage || !state.currentChat || serverMessage.chatId !== state.currentChat.id) {
+    loadChats();
+    return;
+  }
+  const localIdx = clientMsgId
+    ? state.messages.findIndex((x) => x.clientMsgId === clientMsgId && x.localStatus) : -1;
+  const realIdx = state.messages.findIndex((x) => x.id === serverMessage.id);
+  if (realIdx >= 0 && realIdx !== localIdx) {
+    // Broadcast pehle aa gaya tha: optimistic bubble hatao, dohra na bane.
+    if (localIdx >= 0) {
+      const local = state.messages[localIdx];
+      state.messages.splice(localIdx, 1);
+      const node = document.querySelector(`#messages .msg[data-message-id="${local.id}"]`);
+      if (node) node.remove();
+    }
+    const idx = state.messages.findIndex((x) => x.id === serverMessage.id);
+    state.messages[idx] = serverMessage;
+    replaceBubbleNode(serverMessage.id, serverMessage);
+  } else if (localIdx >= 0) {
+    const localId = state.messages[localIdx].id;
+    state.messages[localIdx] = serverMessage;
+    replaceBubbleNode(localId, serverMessage);
+  } else {
+    upsertMessage(serverMessage);
+  }
+  loadChats();
+}
+function failSentMessage(msg, error) {
+  clearSendTimer(msg.clientMsgId);
+  if (!state.pendingSends.includes(msg)) return; // pehle hi confirm ho chuka
+  msg.localStatus = 'failed';
+  msg.sendError = error && error.message ? error.message : null;
+  refreshPendingBubble(msg);
+}
+function attemptSendMessage(msg) {
+  msg.localStatus = 'sending';
+  msg.sendError = null;
+  refreshPendingBubble(msg);
+  clearSendTimer(msg.clientMsgId);
+  state.sendTimers.set(msg.clientMsgId, setTimeout(() => {
+    if (msg.localStatus === 'sending') failSentMessage(msg, null);
+  }, SEND_TIMEOUT_MS));
+  const payload = {
+    chatId: msg.chatId,
+    body: msg.body,
+    replyToId: msg.replyToId || undefined,
+    clientMsgId: msg.clientMsgId,
+  };
+  if (state.socket && state.socket.connected) {
+    msg.transport = 'socket';
+    state.socket.emit('message:send', payload, (ack) => {
+      if (ack && ack.ok && ack.message) confirmSentMessage(msg.clientMsgId, ack.message);
+      else failSentMessage(msg, new Error((ack && ack.error) || 'Message was not sent.'));
+    });
+  } else {
+    msg.transport = 'http';
+    api(`/api/chats/${msg.chatId}/messages`, { method: 'POST', body: payload })
+      .then((data) => {
+        if (data.message) confirmSentMessage(msg.clientMsgId, data.message);
+        else failSentMessage(msg, new Error('Message was not sent.'));
+      })
+      .catch((err) => failSentMessage(msg, err));
+  }
+}
+function retrySendMessage(clientMsgId) {
+  const msg = state.pendingSends.find((x) => x.clientMsgId === clientMsgId);
+  if (!msg || msg.localStatus === 'sending') return;
+  attemptSendMessage(msg); // wahi clientMsgId: server dohra nahi banayega
+}
+function markStuckSendingAsFailed() {
+  for (const msg of [...state.pendingSends]) {
+    if (msg.localStatus === 'sending' && msg.transport === 'socket') {
+      failSentMessage(msg, null);
+    }
+  }
+}
+function sendTextMessage(chatId, body, replyTo) {
+  const clientMsgId = newClientMsgId();
+  const msg = {
+    id: `local-${clientMsgId}`,
+    clientMsgId,
+    chatId,
+    senderId: state.me.id,
+    senderName: state.me.name,
+    type: 'text',
+    body,
+    replyTo: replyTo ? {
+      id: replyTo.id,
+      body: replyTo.body || (replyTo.type === 'image' ? 'Photo' : replyTo.type === 'audio' ? 'Voice note' : 'Message'),
+      senderName: replyTo.senderName || 'Message',
+      type: replyTo.type || 'text',
+    } : null,
+    replyToId: replyTo ? replyTo.id : null,
+    reactions: [],
+    createdAt: Date.now(),
+    status: 'sending',
+    localStatus: 'sending',
+    sendError: null,
+  };
+  state.pendingSends.push(msg);
+  if (state.currentChat && state.currentChat.id === chatId) {
+    removeMessagesState();
+    state.messages.push(msg);
+    $('messages').appendChild(messageNode(msg));
+    $('messages').scrollTop = $('messages').scrollHeight;
+  }
+  attemptSendMessage(msg);
+  return msg;
 }
 $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1410,7 +1652,9 @@ async function submitComposer(body) {
       if (data.message) upsertMessage(data.message);
       if (data.warning) alert(data.warning);
       loadChats();
-    } catch (err) { alert(err.message); }
+    } catch (err) {
+      alert(`${err.message}\nYour file and caption are still here — tap Send to try again.`);
+    }
     return;
   }
   // Photo pending: caption ke saath media bhejo
@@ -1426,41 +1670,24 @@ async function submitComposer(body) {
       clearComposerContext();
       if (data.message) upsertMessage(data.message);
       loadChats();
-    } catch (err) { alert(err.message); }
+    } catch (err) {
+      alert(`${err.message}\nYour photo and caption are still here — tap Send to try again.`);
+    }
     return;
   }
-  if (!body) return;
+  if (!body) return; // khaali message nahi jayega
+  if (body.length > 4000) {
+    alert('This message is too long. Keep it under 4000 characters.');
+    return;
+  }
   input.value = '';
   clearDraft(chatId);
   stopTyping();
   const replyTo = state.replyTo;
   clearComposerContext();
-  if (replyTo) {
-    try {
-      const data = await api(`/api/chats/${chatId}/messages`, {
-        method: 'POST', body: { body, replyToId: replyTo.id },
-      });
-      if (data.message) upsertMessage(data.message);
-      loadChats();
-    } catch (err) { alert(err.message); input.value = body; }
-    return;
-  }
-  if (state.socket && state.socket.connected) {
-    state.socket.emit('message:send', { chatId, body }, (ack) => {
-      if (ack && !ack.ok) {
-        alert(ack.error || 'Message was not sent.');
-        if (!input.value) { input.value = body; updateComposerButtons(); }
-      }
-    });
-  } else {
-    try {
-      const data = await api(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body } });
-      if (data.message) upsertMessage(data.message);
-    } catch (err) {
-      alert(err.message);
-      if (!input.value) { input.value = body; updateComposerButtons(); }
-    }
-  }
+  // Reply ho ya aam text: bubble turant dikhta hai, fail par retry bubble
+  // par hi milta hai — likha message gayab nahi hota.
+  sendTextMessage(chatId, body, replyTo);
 }
 function updateComposerButtons() {
   const input = $('composer-input');
@@ -2066,12 +2293,11 @@ function connectSocket() {
       }
     }
     if (state.currentChat && message.chatId === state.currentChat.id) {
-      if (!state.messages.some(m => m.id === message.id)) {
-        state.messages.push(message);
-        $('messages').appendChild(messageNode(message));
-        $('messages').scrollTop = $('messages').scrollHeight;
-      }
+      upsertMessage(message);
       if (message.senderId !== state.me.id) markRead();
+    } else if (message.clientMsgId) {
+      // Dusri chat me bheja tha aur wahan se hat gaye: pending saaf karo.
+      confirmSentMessage(message.clientMsgId, message);
     }
     loadChats();
   });
@@ -2162,10 +2388,15 @@ function connectSocket() {
     }
   });
   socket.on('disconnect', () => {
+    markStuckSendingAsFailed();
     if (state.call) {
       cleanupCall(state.call);
       alert('Internet connection was lost, call ended.');
     }
+  });
+  socket.on('connect', () => {
+    // Reconnect par bhi koi purana sending atka ho to retry haal me lao.
+    markStuckSendingAsFailed();
   });
   socket.on('typing', ({ chatId, username, isTyping }) => {
     if (!state.currentChat || chatId !== state.currentChat.id) return;
@@ -2193,7 +2424,7 @@ function connectSocket() {
     if (!state.currentChat || chatId !== state.currentChat.id) return;
     let changed = false;
     for (const m of state.messages) {
-      if (m.senderId === state.me.id && m.id <= upToMessageId && m.status !== 'read') {
+      if (m.senderId === state.me.id && !m.localStatus && m.id <= upToMessageId && m.status !== 'read') {
         m.status = 'read';
         changed = true;
       }
@@ -4101,6 +4332,9 @@ function genericSheet() {
 }
 function openGenericSheet(title, builder) {
   const back = genericSheet();
+  back.classList.remove('room-sheet-backdrop');
+  const sheet = back.querySelector('.generic-sheet');
+  if (sheet) sheet.classList.remove('room-sheet');
   $('generic-sheet-title').textContent = title;
   const body = $('generic-sheet-body');
   body.textContent = '';
@@ -4625,8 +4859,19 @@ function applyMessageUpdate(m) {
 }
 function upsertMessage(m) {
   if (!state.currentChat || (m.chatId && m.chatId !== state.currentChat.id)) return;
-  const idx = state.messages.findIndex((x) => x.id === m.id);
-  if (idx >= 0) { state.messages[idx] = m; replaceMessageNode(m); return; }
+  if (m.clientMsgId && state.pendingSends.some((x) => x.clientMsgId === m.clientMsgId)) {
+    confirmSentMessage(m.clientMsgId, m);
+    return;
+  }
+  const idx = state.messages.findIndex((x) => x.id === m.id
+    || (m.clientMsgId && x.clientMsgId === m.clientMsgId));
+  if (idx >= 0) {
+    const oldId = state.messages[idx].id;
+    state.messages[idx] = m;
+    replaceBubbleNode(oldId, m);
+    return;
+  }
+  removeMessagesState();
   state.messages.push(m);
   $('messages').appendChild(messageNode(m));
   $('messages').scrollTop = $('messages').scrollHeight;
@@ -4812,15 +5057,17 @@ function openForwardPicker(m) {
       main.appendChild(el('span', 'chat-sub', chat.type === 'group' ? `${chat.memberCount} people` : (chat.other ? `@${chat.other.username}` : '')));
       row.appendChild(main);
       row.addEventListener('click', async () => {
+        if (row.disabled) return;
+        row.disabled = true;
         try {
           await api(`/api/chats/${chat.id}/messages`, {
             method: 'POST',
-            body: { body: m.body || '', forwardedFromMessageId: m.id },
+            body: { body: m.body || '', forwardedFromMessageId: m.id, clientMsgId: newClientMsgId() },
           });
           close();
           alert(`Forwarded to "${chat.title}".`);
           loadChats();
-        } catch (e) { alert(e.message); }
+        } catch (e) { row.disabled = false; alert(e.message); }
       });
       body.appendChild(row);
     }
@@ -4981,13 +5228,28 @@ function uploadChatFile(chatId, pending, caption) {
         fill.style.width = `${Math.round((e.loaded / e.total) * 100)}%`;
       }
     });
+    const hideProgress = () => { if (prog) prog.hidden = true; };
+    xhr.timeout = 180000;
     xhr.addEventListener('load', () => {
+      hideProgress();
       let data = {};
       try { data = JSON.parse(xhr.responseText || '{}'); } catch { /* ignore */ }
-      if (xhr.status >= 200 && xhr.status < 300 && data.ok) resolve(data);
+      if (xhr.status === 401) reject(new Error('Your login has ended. Please log in again.'));
+      else if (xhr.status >= 200 && xhr.status < 300 && data.ok) resolve(data);
       else reject(new Error(data.error || 'File was not sent. Try again.'));
     });
-    xhr.addEventListener('error', () => reject(new Error('Network was lost. Send the file again.')));
+    xhr.addEventListener('error', () => {
+      hideProgress();
+      reject(new Error('Network was lost. The file was not sent.'));
+    });
+    xhr.addEventListener('timeout', () => {
+      hideProgress();
+      reject(new Error('Sending the file took too long. The file was not sent.'));
+    });
+    xhr.addEventListener('abort', () => {
+      hideProgress();
+      reject(new Error('File sending was stopped. The file was not sent.'));
+    });
     xhr.send(JSON.stringify({
       fileName: pending.file.name,
       media: pending.dataUrl.startsWith('data:;')
@@ -5037,7 +5299,11 @@ async function startVoiceNote() {
   const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
     .find((t) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) || '';
   const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  const rec = { recorder, stream, chunks: [], startedAt: Date.now(), cancelled: false, timer: null };
+  const rec = {
+    recorder, stream, chunks: [], startedAt: Date.now(), cancelled: false, timer: null,
+    chatId: state.currentChat ? state.currentChat.id : null,
+    replyToId: state.replyTo ? state.replyTo.id : undefined,
+  };
   state.voiceRec = rec;
   recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) rec.chunks.push(e.data); });
   recorder.addEventListener('stop', async () => {
@@ -5046,22 +5312,24 @@ async function startVoiceNote() {
     $('voice-record-bar').hidden = true;
     const durationSeconds = Math.max(1, Math.round((Date.now() - rec.startedAt) / 1000));
     state.voiceRec = null;
-    if (rec.cancelled || !rec.chunks.length || !state.currentChat) return;
+    if (rec.cancelled || !rec.chunks.length || !rec.chatId) return;
     const type = (recorder.mimeType || mime || 'audio/webm').split(';')[0];
     const blob = new Blob(rec.chunks, { type });
     if (blob.size > 8 * 1024 * 1024) { alert('Voice note is too long. Record a shorter one.'); return; }
+    let media;
     try {
-      const media = await readFileAsDataUrl(blob);
-      const data = await api(`/api/chats/${state.currentChat.id}/media`, {
-        method: 'POST',
-        body: { media, caption: '', durationSeconds, replyToId: state.replyTo ? state.replyTo.id : undefined },
-      });
-      clearComposerContext();
-      if (data.message) upsertMessage(data.message);
-      loadChats();
-    } catch (e) { alert(e.message); }
+      media = await readFileAsDataUrl(blob);
+    } catch {
+      alert('Voice note could not be read. Record it again.');
+      return;
+    }
+    await sendVoiceNote({
+      chatId: rec.chatId, media, durationSeconds, replyToId: rec.replyToId,
+    });
   });
   recorder.start();
+  const voiceLabel = $('voice-record-label');
+  if (voiceLabel) voiceLabel.textContent = 'Recording voice note';
   $('voice-record-bar').hidden = false;
   $('voice-record-time').textContent = '0:00';
   rec.timer = setInterval(() => {
@@ -5075,9 +5343,46 @@ function stopVoiceNote(cancelled) {
   rec.cancelled = cancelled;
   if (rec.recorder.state !== 'inactive') rec.recorder.stop();
 }
-$('btn-voice-note').addEventListener('click', startVoiceNote);
-$('btn-cancel-voice').addEventListener('click', () => stopVoiceNote(true));
-$('btn-send-voice').addEventListener('click', () => stopVoiceNote(false));
+function showVoiceRetryBar(pending) {
+  $('voice-record-time').textContent = fmtDuration(pending.durationSeconds || 0);
+  const voiceLabel = $('voice-record-label');
+  if (voiceLabel) voiceLabel.textContent = 'Voice note not sent';
+  $('voice-record-bar').hidden = false;
+}
+async function sendVoiceNote(pending) {
+  try {
+    const data = await api(`/api/chats/${pending.chatId}/media`, {
+      method: 'POST',
+      body: {
+        media: pending.media, caption: '',
+        durationSeconds: pending.durationSeconds, replyToId: pending.replyToId,
+      },
+    });
+    state.pendingVoiceNote = null;
+    $('voice-record-bar').hidden = true;
+    clearComposerContext();
+    if (data.message) upsertMessage(data.message);
+    loadChats();
+  } catch (e) {
+    // Recording yahin rakho: Send dabane se wahi voice note dobara jayega.
+    state.pendingVoiceNote = pending;
+    showVoiceRetryBar(pending);
+    alert(`${e.message}\nYour voice note is still here — tap Send to try again, or Cancel to discard it.`);
+  }
+}
+$('btn-voice-note').addEventListener('click', () => {
+  if (state.pendingVoiceNote) { showVoiceRetryBar(state.pendingVoiceNote); return; }
+  startVoiceNote();
+});
+$('btn-cancel-voice').addEventListener('click', () => {
+  if (state.voiceRec) { stopVoiceNote(true); return; }
+  state.pendingVoiceNote = null;
+  $('voice-record-bar').hidden = true;
+});
+$('btn-send-voice').addEventListener('click', () => {
+  if (state.voiceRec) { stopVoiceNote(false); return; }
+  if (state.pendingVoiceNote) sendVoiceNote(state.pendingVoiceNote);
+});
 
 // ---- channels
 function canCreateChannel() {
@@ -7958,10 +8263,17 @@ async function openStickerSheet(closePrev) {
         const b = el('button', 'sticker-btn'); b.type = 'button';
         b.append(el('span', 'sticker-emoji', s.emoji), el('span', 'small', s.label));
         b.addEventListener('click', async () => {
+          if (!state.currentChat || b.disabled) return;
+          grid.querySelectorAll('button').forEach((x) => { x.disabled = true; });
           try {
-            await api(`/api/chats/${state.currentChat.id}/sticker`, { method: 'POST', body: { stickerId: s.id } });
+            const data = await api(`/api/chats/${state.currentChat.id}/sticker`, { method: 'POST', body: { stickerId: s.id } });
+            if (data.message) upsertMessage(data.message);
+            loadChats();
             close();
-          } catch (e) { alert(e.message); }
+          } catch (e) {
+            grid.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+            alert(e.message);
+          }
         });
         grid.appendChild(b);
       }
@@ -7977,10 +8289,20 @@ function openPollSheet(closePrev) {
     const err = el('p', 'error');
     const btn = el('button', 'btn primary block', 'Send poll'); btn.type = 'button';
     btn.addEventListener('click', async () => {
+      if (!state.currentChat || btn.disabled) return;
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      err.textContent = '';
       try {
-        await api(`/api/chats/${state.currentChat.id}/poll`, { method: 'POST', body: { question: q.value.trim(), options: opts.map((o) => o.value.trim()).filter(Boolean) } });
+        const data = await api(`/api/chats/${state.currentChat.id}/poll`, { method: 'POST', body: { question: q.value.trim(), options: opts.map((o) => o.value.trim()).filter(Boolean) } });
+        if (data.message) upsertMessage(data.message);
+        loadChats();
         close();
-      } catch (e) { err.textContent = e.message; }
+      } catch (e) {
+        err.textContent = e.message;
+        btn.disabled = false;
+        btn.textContent = 'Send poll';
+      }
     });
     body.append(q, ...opts, err, btn);
   });
@@ -7989,7 +8311,9 @@ function sendLocation() {
   if (!navigator.geolocation) { alert('Location is not available on this phone/browser.'); return; }
   navigator.geolocation.getCurrentPosition(async (pos) => {
     try {
-      await api(`/api/chats/${state.currentChat.id}/location`, { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } });
+      const data = await api(`/api/chats/${state.currentChat.id}/location`, { method: 'POST', body: { lat: pos.coords.latitude, lng: pos.coords.longitude } });
+      if (data.message) upsertMessage(data.message);
+      loadChats();
     } catch (e) { alert(e.message); }
   }, () => alert('Location permission was not given. Allow location to share it.'));
 }
@@ -8136,7 +8460,7 @@ async function loadRooms() {
         hostBtn.addEventListener('click', () => openProfile(host.username));
         foot.appendChild(hostBtn);
       }
-      const listeners = el('span', 'room-listeners');
+      const listeners = el('span', 'room-card-people');
       for (const m of room.members.slice(0, 4)) listeners.appendChild(avatarNode(m.name, m.username, m.online, m.avatar, m));
       listeners.appendChild(el('span', 'muted small', `${room.memberCount} in room`));
       foot.appendChild(listeners);
@@ -8205,6 +8529,10 @@ function openRoomMemberActions(m) {
 function renderRoomSheet() {
   if (!roomState || !roomState.body) return;
   const { room, body } = roomState;
+  const sheet = body.closest('.generic-sheet');
+  if (sheet) sheet.classList.add('room-sheet');
+  const back = $('generic-sheet-backdrop');
+  if (back) back.classList.add('room-sheet-backdrop');
   const draft = roomState.commentDraft || '';
   body.textContent = '';
   // Upar: room naam + Follow (host ko)
@@ -8236,7 +8564,7 @@ function renderRoomSheet() {
     head.appendChild(followBtn);
   }
   body.appendChild(head);
-  const stage = el('div', 'room-stage'); stage.id = 'room-stage';
+  const stage = el('div', `room-stage${room.kind === 'live' ? ' room-stage-live' : ''}`); stage.id = 'room-stage';
   const localVideo = document.createElement('video');
   localVideo.id = 'room-local-video'; localVideo.autoplay = true; localVideo.muted = true; localVideo.playsInline = true;
   localVideo.hidden = room.kind !== 'live';
@@ -8332,7 +8660,10 @@ function renderRoomSheet() {
   for (const m of cached) appendRoomMessage(chatBox, m, true);
   const row = el('div', 'room-comment-row');
   const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'room-comment-input';
   input.placeholder = 'Comment…';
+  input.setAttribute('aria-label', 'Write a comment');
   input.maxLength = 500;
   input.value = draft;
   input.addEventListener('input', () => { roomState.commentDraft = input.value; });
@@ -8340,6 +8671,7 @@ function renderRoomSheet() {
   send.type = 'button';
   send.setAttribute('aria-label', 'Send comment');
   send.appendChild(iconNode('send'));
+  send.appendChild(el('span', '', 'Send'));
   const sendComment = async () => {
     const text = input.value.trim();
     if (!text) return;
@@ -8833,6 +9165,7 @@ async function openGiftSheet(options = {}) {
       if (!tierGrid) { tierGrid = el('div', 'gift-grid'); grid.appendChild(tierGrid); }
       const btn = el('button', 'gift-choice');
       btn.type = 'button';
+      btn.dataset.giftCost = gift.cost;
       btn.disabled = wallet.frozen || wallet.balance < gift.cost;
       btn.append(giftIconNode(gift, 'gift-icon gift-icon-large'),
         el('strong', '', gift.name),
@@ -8869,7 +9202,9 @@ async function openGiftSheet(options = {}) {
         } catch (e) {
           err.textContent = e.message;
           sending = false;
-          grid.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+          grid.querySelectorAll('button').forEach((b) => {
+            b.disabled = wallet.frozen || wallet.balance < Number(b.dataset.giftCost || 0);
+          });
           // Network par jawab na mile to wahi key dobara chalegi, coin do baar nahi katega.
           if (/not valid|already used/i.test(e.message)) requestKey = newGiftRequestKey();
         }
