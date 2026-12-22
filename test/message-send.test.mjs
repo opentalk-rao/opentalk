@@ -252,8 +252,8 @@ test('client: optimistic bubble, timeout, retry, disconnect haal, Enter', () => 
   assert.match(js, /xhr\.timeout = 180000/);
 
   // Cache-bust z, purana y kahin nahi
-  assert.match(html, /app\.js\?v=20261222z22/);
-  assert.match(html, /style\.css\?v=20261222z22/);
+  assert.match(html, /app\.js\?v=20261222z23/);
+  assert.match(html, /style\.css\?v=20261222z23/);
   assert.doesNotMatch(html, /20261222y/);
 });
 

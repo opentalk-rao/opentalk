@@ -35,7 +35,7 @@ test('professional icon: emoji UI icon nahi, line icon lage', () => {
   assert.ok(appJs.includes("iconNode('flame')"), 'streak par flame icon');
   assert.ok(html.includes('data-icon="close"'), 'clear search par close icon');
   assert.ok(!html.includes('>✕</button>'), '✕ glyph gaya');
-  assert.match(html, /app\.js\?v=20261222z22/);
+  assert.match(html, /app\.js\?v=20261222z23/);
 });
 
 test('professional icon: har use hua icon naam maujood hai', () => {

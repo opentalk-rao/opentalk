@@ -50,6 +50,6 @@ test('bottom nav patla professional, active gradient pill, cache-bust z16', () =
   assert.match(style, /\.tab-line-icon svg\{width:23px;height:23px\}/);
   assert.match(style, /\.tab-bar \.tab \.avatar\.mini,\.tab-bar \.tab\.active \.avatar\.mini\{width:28px;height:28px/);
   assert.match(style, /\.tab-bar \.tab\.active \.tab-icon-wrap\{width:54px;max-width:100%;background:linear-gradient\(90deg,#7c3aed,#2563eb,#22d3ee\)/);
-  assert.match(index, /find\.css\?v=20261222z22/);
-  assert.match(index, /find\.js\?v=20261222z22/);
+  assert.match(index, /find\.css\?v=20261222z23/);
+  assert.match(index, /find\.js\?v=20261222z23/);
 });

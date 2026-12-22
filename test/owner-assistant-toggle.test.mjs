@@ -44,7 +44,7 @@ async function loginUser(email, name, username) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('Owner bot icon mode: On par online bhi reply, Off par band, Auto par offline hi', async () => {
+test('Owner bot mode: Auto par online/offline bot hi sambhale, owner dekhe to bhi na ruke, sirf Off band', async () => {
   const owner = await loginUser('kishan-owner@example.com', 'Kishan', 'kishan_owner');
   const user = await loginUser('visitor2@example.com', 'Visitor', 'visitor_two');
 
@@ -68,10 +68,25 @@ test('Owner bot icon mode: On par online bhi reply, Off par band, Auto par offli
   });
   await sleep(200);
 
-  // Auto + online: bot chup.
+  // Auto + owner online: bot hi sambhalega, owner chup-chaap live dekhega.
+  const ownerSawReply = new Promise((resolve) => {
+    socket.on('message:new', ({ message }) => {
+      if (message.chatId === chatId && message.aiAssistant) resolve(message);
+    });
+  });
   await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Hello' } });
-  await sleep(200);
-  assert.equal(await aiCount(), 0, 'Auto me owner online par bot chup');
+  const seen = await Promise.race([ownerSawReply,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('owner ko bot reply live nahi dikha')), 3000))]);
+  assert.match(seen.body, /customer care/, 'customer care andaz');
+  assert.equal(await aiCount(), 1, 'Auto me owner online par bhi bot reply');
+
+  // Owner chat khole/dekhe, profile/user par click kare — bot nahi rukega.
+  await owner.call(`/api/chats/${chatId}/messages`);
+  await owner.call(`/api/chats/${chatId}/read`, { method: 'POST', body: {} });
+  await owner.call('/api/users/visitor_two/profile');
+  await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Login kaise karu?' } });
+  await sleep(900);
+  assert.equal(await aiCount(), 2, 'owner ke dekhne/click se bot nahi ruka');
 
   // Owner bot icon se On kare: online par bhi AI Assistant reply sambhalega.
   const on = await owner.call('/api/owner/assistant', { method: 'POST', body: { mode: 'on' } });
@@ -83,40 +98,40 @@ test('Owner bot icon mode: On par online bhi reply, Off par band, Auto par offli
   assert.equal(people.data.owner.assistantMode, 'on');
   assert.equal(people.data.owner.assistantWillReply, true);
   await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Hello, gift coin kaise milta hai?' } });
-  await sleep(200);
+  await sleep(900);
   let msgs = (await user.call(`/api/chats/${chatId}/messages`)).data.messages;
   let ai = msgs.filter((m) => m.aiAssistant);
-  assert.equal(ai.length, 1, 'On me owner online par bhi reply');
-  assert.match(ai[0].body, /^🤖 AI Assistant: /, 'label saaf, Rao ban kar jhooth nahi');
-  assert.match(ai[0].body, /40%/);
+  assert.equal(ai.length, 3, 'On me owner online par bhi reply');
+  assert.match(ai[2].body, /^🤖 AI Assistant: /, 'label saaf, Rao ban kar jhooth nahi');
+  assert.match(ai[2].body, /40%/);
 
   // On me greeting jhooth nahi bolegi ki owner online nahi hai.
   await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Hello' } });
-  await sleep(200);
+  await sleep(900);
   msgs = (await user.call(`/api/chats/${chatId}/messages`)).data.messages;
   ai = msgs.filter((m) => m.aiAssistant);
-  assert.equal(ai.length, 2);
-  assert.match(ai[1].body, /reply sambhalne ko kaha hai/);
-  assert.doesNotMatch(ai[1].body, /online nahi hai/);
+  assert.equal(ai.length, 4);
+  assert.match(ai[3].body, /reply sambhalne ko kaha hai/);
+  assert.doesNotMatch(ai[3].body, /online nahi hai/);
 
   // Off: bot bilkul band, owner khud reply karega.
   assert.equal((await owner.call('/api/owner/assistant', { method: 'POST', body: { mode: 'off' } })).status, 200);
   await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Hello phir se' } });
   await sleep(200);
-  assert.equal(await aiCount(), 2, 'Off me bot band');
+  assert.equal(await aiCount(), 4, 'Off me bot band');
 
   // Off owner offline par bhi band rahega.
   socket.close();
   await sleep(300);
   await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Hello offline' } });
   await sleep(200);
-  assert.equal(await aiCount(), 2, 'Off me offline par bhi bot band');
+  assert.equal(await aiCount(), 4, 'Off me offline par bhi bot band');
 
   // Auto wapas: offline par reply phir chalega.
   assert.equal((await owner.call('/api/owner/assistant', { method: 'POST', body: { mode: 'auto' } })).status, 200);
   await user.call(`/api/chats/${chatId}/messages`, { method: 'POST', body: { body: 'Hello auto' } });
-  await sleep(200);
-  assert.equal(await aiCount(), 3, 'Auto me offline par reply');
+  await sleep(900);
+  assert.equal(await aiCount(), 5, 'Auto me offline par reply');
 });
 
 test('UI: owner bot icon button header + Me me, sheet options, cache-bust', () => {
@@ -124,14 +139,14 @@ test('UI: owner bot icon button header + Me me, sheet options, cache-bust', () =
   const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const find = fs.readFileSync(new URL('../public/find.js', import.meta.url), 'utf8');
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z22/);
+  assert.match(html, /app\.js\?v=20261222z23/);
   assert.match(html, /id="btn-owner-assistant"[^>]*hidden/);
   assert.match(html, /id="btn-owner-assistant-row"[^>]*hidden/);
   assert.match(html, /data-icon="bot"/);
   assert.match(app, /bot: '<rect/);
   assert.match(app, /openOwnerAssistantSheet/);
-  assert.match(app, /On — bot handles replies/);
-  assert.match(app, /Auto — only while offline/);
+  assert.match(app, /Auto — bot handles replies/);
+  assert.match(app, /Online ho ya offline, bot hi reply karega/);
   assert.match(app, /Off — bot is off/);
   assert.match(app, /\/api\/owner\/assistant/);
   assert.match(app, /syncOwnerAssistantUi/);

@@ -44,7 +44,7 @@ async function loginUser(email, name, username) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-test('Contact with Owner: Find me owner ID, offline AI Assistant reply, online chup', async () => {
+test('Contact with Owner: Find me owner ID, Auto par online/offline AI Assistant reply', async () => {
   const owner = await loginUser('kishan-owner@example.com', 'Kishan', 'kishan_owner');
   const user = await loginUser('visitor@example.com', 'Visitor', 'visitor_one');
 
@@ -61,6 +61,7 @@ test('Contact with Owner: Find me owner ID, offline AI Assistant reply, online c
   await user.call(`/api/chats/${chatId}/messages`, {
     method: 'POST', body: { body: 'Hello, gift me coin kaise milta hai?' },
   });
+  await sleep(900); // typing ke baad fast reply
   let msgs = (await user.call(`/api/chats/${chatId}/messages`)).data.messages;
   let ai = msgs.filter((m) => m.aiAssistant);
   assert.equal(ai.length, 1, 'offline par AI Assistant reply');
@@ -71,13 +72,14 @@ test('Contact with Owner: Find me owner ID, offline AI Assistant reply, online c
   await user.call(`/api/chats/${chatId}/messages`, {
     method: 'POST', body: { body: 'Meri personal baat par tumhara kya khayal hai xyz123?' },
   });
+  await sleep(900);
   msgs = (await user.call(`/api/chats/${chatId}/messages`)).data.messages;
   ai = msgs.filter((m) => m.aiAssistant);
   assert.equal(ai.length, 2);
   assert.match(ai[1].body, /Abhi Kishan nahi hai — online aate hi bata dunga/);
   assert.match(ai[1].body, /^🤖 AI Assistant: /, 'Rao ban kar jhooth nahi');
 
-  // Owner online ho jaye to bot reply nahi karega.
+  // Owner online ho jaye to bhi Auto par bot hi sambhalega.
   const socket = io(base, { extraHeaders: { Cookie: owner.cookie() }, transports: ['websocket'] });
   await new Promise((resolve, reject) => {
     socket.on('connect', resolve);
@@ -90,9 +92,10 @@ test('Contact with Owner: Find me owner ID, offline AI Assistant reply, online c
   await user.call(`/api/chats/${chatId}/messages`, {
     method: 'POST', body: { body: 'Hello Kishan, ab online ho?' },
   });
-  await sleep(300);
+  await sleep(900);
   msgs = (await user.call(`/api/chats/${chatId}/messages`)).data.messages;
-  assert.equal(msgs.filter((m) => m.aiAssistant).length, 2, 'owner online par bot chup');
+  assert.equal(msgs.filter((m) => m.aiAssistant).length, 3, 'Auto me owner online par bhi bot reply');
+  assert.doesNotMatch(msgs.filter((m) => m.aiAssistant)[2].body, /online nahi hai/, 'wording sach wali');
   socket.close();
 });
 
@@ -101,7 +104,7 @@ test('UI: Contact with Owner card/row, AI label, privacy saaf, cache-bust', asyn
   const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const find = fs.readFileSync(new URL('../public/find.js', import.meta.url), 'utf8');
   const privacy = fs.readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z22/);
+  assert.match(html, /app\.js\?v=20261222z23/);
   assert.match(html, /id="sheet-owner-contact"/);
   assert.match(find, /Contact with Owner/);
   assert.match(find, /AI Assistant will reply/);
