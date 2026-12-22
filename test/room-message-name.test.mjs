@@ -89,5 +89,5 @@ test('room chat UI: har message par photo/akshar + naam + @username, apna You al
   assert.match(css, /\.room-msg-row\.me \.room-msg-bubble \{/, 'apna bubble alag rang');
   assert.match(server, /userId: req\.user\.id, avatar: avatarUrl\(req\.user\) \};/,
     'gift room message par bhi userId + avatar');
-  assert.match(html, /app\.js\?v=20261222z13/, 'cache-bust badha');
+  assert.match(html, /app\.js\?v=20261222z14/, 'cache-bust badha');
 });
