@@ -35,6 +35,6 @@ test('guest: script crash se guest button na atke', () => {
 });
 
 test('guest: cache-bust badha', () => {
-  assert.match(html, /app\.js\?v=20261222z14/);
-  assert.match(html, /style\.css\?v=20261222z14/);
+  assert.match(html, /app\.js\?v=20261222z15/);
+  assert.match(html, /style\.css\?v=20261222z15/);
 });

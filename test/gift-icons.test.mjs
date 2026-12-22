@@ -36,5 +36,5 @@ test('gift icon har jagah image se, SVG fallback ke saath, har gift ka apna effe
   assert.match(app, /gem: 'twinkle'/);
   assert.match(css, /@keyframes gift-icon-float/);
   assert.match(css, /@keyframes fx-rise/);
-  assert.match(html, /app\.js\?v=20261222z14/);
+  assert.match(html, /app\.js\?v=20261222z15/);
 });

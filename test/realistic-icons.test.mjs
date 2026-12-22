@@ -22,7 +22,7 @@ test('realistic 3D icons: 72 alag, bade saaf, design style', () => {
   assert.ok(total < 400 * 1024, 'kul size seema me');
   assert.ok(css.includes('Realistic 3D icons'), 'glass ring style');
   assert.ok(css.includes('border-radius:50%!important'), 'gola, kaala dabba nahi');
-  assert.match(html, /app\.js\?v=20261222z14/);
+  assert.match(html, /app\.js\?v=20261222z15/);
   assert.ok(readme.includes('3317e2a8'), 'nayi sheet template me save');
   assert.ok(readme.includes('2324a3f3'), 'dusri sheet template me save');
 });

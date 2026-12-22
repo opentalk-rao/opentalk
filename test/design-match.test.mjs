@@ -28,5 +28,5 @@ test('design match: Find card Message/Follow neeche, bada title', () => {
 
 test('design match: pehli baar dark premium theme, cache-bust z13', () => {
   assert.match(app, /ot-theme'\) === 'light' \? 'light' : 'dark'/);
-  assert.match(index, /20261222z14/);
+  assert.match(index, /20261222z15/);
 });
