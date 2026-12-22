@@ -3169,3 +3169,24 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
   .room-seat, .room-seat-empty { min-height: 86px; }
   .sheet.room-sheet .room-comment-send { padding: 0 16px; }
 }
+/* AI generated neon icons (public/ui-icons) — kaale gol dabbe me chamak */
+.icon .ai-icon{width:24px;height:24px;display:block;object-fit:cover;border-radius:28%;box-shadow:0 2px 10px rgba(124,58,237,.35)}
+.tab-icon.icon .ai-icon{width:27px;height:27px}
+.icon-btn .icon .ai-icon{width:26px;height:26px}
+.fab .icon .ai-icon{width:30px;height:30px}
+.send-btn .icon .ai-icon{width:24px;height:24px}
+.big-icon .icon .ai-icon{width:56px;height:56px}
+.icon-label .icon .ai-icon,.icon-heading .icon .ai-icon{width:23px;height:23px}
+.dropdown button .icon .ai-icon{width:22px;height:22px}
+.search-icon .ai-icon{width:22px;height:22px}
+.call-btn .icon .ai-icon{width:30px;height:30px}
+.avatar.mini .icon .ai-icon{width:18px;height:18px}
+.avatar-camera-badge .icon .ai-icon{width:16px;height:16px}
+.avatar img{object-fit:cover}
+.profile-hero.ai-banner{background-size:cover;background-position:center;color:#fff;border-radius:0 0 22px 22px}
+.profile-hero.ai-banner .muted{color:rgba(255,255,255,.85)}
+.profile-hero.ai-banner .count-item{color:#fff}
+.banner-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.banner-choice{border:0;padding:0;border-radius:14px;overflow:hidden;cursor:pointer;background:none;min-height:44px}
+.banner-choice img{width:100%;height:84px;object-fit:cover;display:block}
+.fx-ai-icon{display:block;object-fit:cover;border-radius:30%;filter:drop-shadow(0 0 10px rgba(236,72,153,.65))}

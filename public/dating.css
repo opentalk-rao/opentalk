@@ -51,3 +51,17 @@ html[data-theme="dark"] .dating-card{background:#171923;border-color:#2a2e3d}
 html[data-theme="dark"] .dating-safety{background:#1d2130;border-color:#2a2e3d}
 html[data-theme="dark"] .dating-tag{background:#262b3d}
 html[data-theme="dark"] .dating-match-box{background:#171923;color:#f4f5fa}
+/* Chat tab: sabki ID list */
+.people-search{margin:10px 0}
+.people-list{display:grid;gap:4px;margin:8px 0 16px}
+.people-row{display:flex;align-items:center;gap:12px;padding:10px 6px;border-bottom:1px solid var(--border,#e3e5ee)}
+.people-row .avatar{flex:0 0 auto;width:52px;height:52px}
+.people-mid{flex:1;min-width:0}
+.people-mid p{margin:1px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.people-name{font-weight:700;display:flex;align-items:center;gap:5px}
+.people-name .icon{width:16px;height:16px;color:#2563eb;flex:0 0 auto}
+.people-message{flex:0 0 auto;min-height:42px;border-radius:99px;padding:0 18px}
+.dating-section{margin-top:14px}
+.dating-section summary{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;min-height:44px}
+.dating-section summary .icon{width:20px;height:20px;color:#e11d63}
+html[data-theme="dark"] .people-row{border-color:#2a2e3d}

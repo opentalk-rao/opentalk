@@ -141,10 +141,30 @@ const ICON_PATHS = {
 function iconSvg(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ICON_PATHS.chat}</svg>`;
 }
-function iconNode(name, className = 'icon') {
-  const node = el('span', className);
-  node.innerHTML = iconSvg(name);
+// AI generated neon icon (public/ui-icons). Load na ho to purana SVG fallback.
+// Template asal sheet ~/workspace/opentalk-ui-src me save hai.
+const AI_ICONS = new Set(('chat users layers mic user search plus heart bell settings phone video camera image gift smile send attach star flame shield lock moon sun globe book coin hand flag block check close back menu qr home bell-off archive pin bookmark share download copy edit trash clock timer calendar map-pin poll palette gauge type navigation translate pen-check seat user-plus speaker logout file grid play pause reply forward comment status new-chat switch-camera video-off mic-off').split(' '));
+const AI_ICON_ALIAS = { languages: 'translate', sparkles: 'star', megaphone: 'speaker', 'arrow-out': 'forward', 'arrow-in': 'reply', checks: 'check', scan: 'qr' };
+function aiIconName(name) {
+  const n = AI_ICON_ALIAS[name] || name;
+  return AI_ICONS.has(n) ? n : null;
+}
+function fillIcon(node, name) {
+  node.textContent = '';
+  const ai = aiIconName(name);
+  if (!ai) { node.innerHTML = iconSvg(name); return node; }
+  const img = document.createElement('img');
+  img.className = 'ai-icon';
+  img.src = `/ui-icons/${ai}.webp`;
+  img.alt = '';
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  img.addEventListener('error', () => { node.innerHTML = iconSvg(name); }, { once: true });
+  node.appendChild(img);
   return node;
+}
+function iconNode(name, className = 'icon') {
+  return fillIcon(el('span', className), name);
 }
 function setIcon(node, name) {
   if (!node) return;
@@ -154,10 +174,22 @@ function setIcon(node, name) {
 function hydrateIcons(root = document) {
   root.querySelectorAll('[data-icon]').forEach((node) => {
     if (!node.dataset.iconDone) {
-      node.innerHTML = iconSvg(node.dataset.icon);
+      fillIcon(node, node.dataset.icon);
       node.dataset.iconDone = '1';
     }
   });
+}
+const AI_BANNERS = ['nebula', 'ocean', 'city', 'aurora', 'hearts', 'rocket'];
+function hashPick(text, count) {
+  let hash = 0;
+  for (const ch of String(text || 'opentalk')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return hash % count;
+}
+function defaultAvatarUrl(username) {
+  return `/avatars/avatar-${hashPick(username, 9) + 1}.webp`;
+}
+function defaultBannerUrl(username) {
+  return `/banners/${AI_BANNERS[hashPick(username, AI_BANNERS.length)]}.webp`;
 }
 
 function el(tag, className, text) {
@@ -201,19 +233,15 @@ function initials(name, username) {
 function fillAvatar(node, name, username, avatar, online, source) {
   applyFrameEffect(node, source);
   node.textContent = '';
-  if (avatar) {
-    const img = document.createElement('img');
-    img.src = avatar;
-    img.alt = '';
-    img.loading = 'lazy';
-    img.addEventListener('error', () => {
-      node.textContent = initials(name, username);
-      if (online) node.appendChild(el('span', 'dot'));
-    }, { once: true });
-    node.appendChild(img);
-  } else {
+  const img = document.createElement('img');
+  img.src = avatar || defaultAvatarUrl(username || name);
+  img.alt = '';
+  img.loading = 'lazy';
+  img.addEventListener('error', () => {
     node.textContent = initials(name, username);
-  }
+    if (online) node.appendChild(el('span', 'dot'));
+  }, { once: true });
+  node.appendChild(img);
   if (online) node.appendChild(el('span', 'dot'));
   return node;
 }
@@ -1133,6 +1161,198 @@ function removeMessagesState() {
   const node = document.querySelector('#messages .messages-state');
   if (node) node.remove();
 }
+// Chat draft: likha hua message localStorage me, chat list me "Draft:" dikhta hai.
+const CHAT_DRAFT_KEY = 'ot-chat-drafts-v1';
+function loadChatDrafts() {
+  try { return JSON.parse(localStorage.getItem(CHAT_DRAFT_KEY) || '{}') || {}; }
+  catch { return {}; }
+}
+function chatDraft(chatId) {
+  return String(loadChatDrafts()[chatId] || '');
+}
+function saveChatDraft() {
+  if (!state.currentChat) return;
+  const drafts = loadChatDrafts();
+  const text = $('composer-input') ? $('composer-input').value : '';
+  if (text.trim()) drafts[state.currentChat.id] = text;
+  else delete drafts[state.currentChat.id];
+  try { localStorage.setItem(CHAT_DRAFT_KEY, JSON.stringify(drafts)); } catch { /* ignore */ }
+}
+function restoreDraft(chatId) {
+  const input = $('composer-input');
+  if (input) input.value = chatDraft(chatId);
+}
+function clearDraft(chatId) {
+  const drafts = loadChatDrafts();
+  delete drafts[chatId];
+  try { localStorage.setItem(CHAT_DRAFT_KEY, JSON.stringify(drafts)); } catch { /* ignore */ }
+}
+const CHAT_WALLPAPERS = [
+  ['default', 'Default'], ['blue', 'Blue'], ['green', 'Green'], ['pink', 'Pink'],
+  ['sand', 'Sand'], ['night', 'Night'], ['dots', 'Dots'], ['waves', 'Waves'],
+];
+function applyChatWallpaper(wallpaper) {
+  const box = $('messages');
+  if (!box) return;
+  const name = CHAT_WALLPAPERS.some(([id]) => id === wallpaper) ? wallpaper : 'default';
+  if (name === 'default') box.removeAttribute('data-wallpaper');
+  else box.dataset.wallpaper = name;
+}
+function openWallpaperSheet() {
+  if (!state.currentChat) return;
+  const chatId = state.currentChat.id;
+  const current = state.currentChat.wallpaper || 'default';
+  openGenericSheet('Chat wallpaper', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Only you will see this wallpaper in this chat.'));
+    const grid = el('div', 'wallpaper-grid');
+    for (const [id, label] of CHAT_WALLPAPERS) {
+      const btn = el('button', `wallpaper-choice${id === current ? ' active' : ''}`);
+      btn.type = 'button';
+      const swatch = el('span', 'wallpaper-swatch');
+      swatch.dataset.wallpaper = id;
+      btn.append(swatch, el('span', '', label));
+      if (id === current) {
+        const check = el('span', 'wallpaper-check');
+        check.appendChild(iconNode('check'));
+        btn.appendChild(check);
+      }
+      btn.addEventListener('click', async () => {
+        try {
+          const data = await api(`/api/chats/${chatId}/prefs`, {
+            method: 'PATCH', body: { wallpaper: id },
+          });
+          if (state.currentChat && state.currentChat.id === chatId) {
+            state.currentChat.wallpaper = data.prefs.wallpaper;
+          }
+          applyChatWallpaper(data.prefs.wallpaper);
+          showToast('Wallpaper saved.');
+          close();
+        } catch (e) { showToast(e.message); }
+      });
+      grid.appendChild(btn);
+    }
+    body.appendChild(grid);
+  });
+}
+if ($('chat-wallpaper')) $('chat-wallpaper').addEventListener('click', openWallpaperSheet);
+function renderPinnedBar(chat) {
+  const bar = $('pinned-bar');
+  if (!bar) return;
+  const pinned = chat && chat.pinnedMessage;
+  bar.hidden = !pinned;
+  if (pinned) {
+    $('pinned-bar-text').textContent =
+      `${pinned.senderName ? `${pinned.senderName}: ` : ''}${pinned.body || 'Message'}`;
+    bar.dataset.messageId = pinned.id;
+  } else {
+    delete bar.dataset.messageId;
+  }
+}
+if ($('pinned-bar-main')) $('pinned-bar-main').addEventListener('click', () => {
+  const id = $('pinned-bar') && $('pinned-bar').dataset.messageId;
+  const node = id && document.querySelector(`#messages .msg[data-message-id="${id}"]`);
+  if (node) {
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    popEffect(node);
+  } else showToast('Pinned message is not loaded in this chat yet.');
+});
+if ($('btn-unpin-message')) $('btn-unpin-message').addEventListener('click', async () => {
+  if (!state.currentChat) return;
+  try {
+    const data = await api(`/api/chats/${state.currentChat.id}/pin-message`, {
+      method: 'POST', body: { messageId: null },
+    });
+    state.currentChat.pinnedMessage = data.chat.pinnedMessage;
+    renderPinnedBar(state.currentChat);
+    showToast('Message unpinned.');
+  } catch (e) { showToast(e.message); }
+});
+function disappearingLabel(seconds) {
+  if (!seconds) return '';
+  if (seconds === 86400) return '24 hours';
+  if (seconds === 604800) return '7 days';
+  if (seconds === 7776000) return '90 days';
+  return `${Math.round(seconds / 3600)} hours`;
+}
+function renderDisappearingBanner(chat) {
+  const banner = $('disappearing-banner');
+  if (!banner) return;
+  const seconds = chat ? Number(chat.disappearingSeconds) || 0 : 0;
+  banner.hidden = !seconds;
+  if (seconds) {
+    $('disappearing-banner-text').textContent =
+      `Disappearing messages are on. New messages delete themselves after ${disappearingLabel(seconds)}.`;
+  }
+}
+function openDisappearingSheet() {
+  if (!state.currentChat) return;
+  const chatId = state.currentChat.id;
+  const current = Number(state.currentChat.disappearingSeconds) || 0;
+  openGenericSheet('Disappearing messages', (body, close) => {
+    body.appendChild(el('p', 'muted small',
+      'New messages in this chat will delete themselves after the chosen time.'));
+    for (const [seconds, label] of [[0, 'Off'], [86400, '24 hours'], [604800, '7 days'], [7776000, '90 days']]) {
+      const btn = el('button', `btn ${seconds === current ? 'primary' : 'ghost'} block`, label);
+      btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        try {
+          const data = await api(`/api/chats/${chatId}/disappearing`, {
+            method: 'POST', body: { seconds },
+          });
+          if (state.currentChat && state.currentChat.id === chatId) {
+            state.currentChat.disappearingSeconds = data.chat.disappearingSeconds;
+            renderDisappearingBanner(state.currentChat);
+          }
+          showToast(seconds ? `Disappearing messages on: ${label}.` : 'Disappearing messages off.');
+          close();
+        } catch (e) { showToast(e.message); }
+      });
+      body.appendChild(btn);
+    }
+  });
+}
+if ($('chat-disappearing')) $('chat-disappearing').addEventListener('click', openDisappearingSheet);
+function openReminderSheet(message) {
+  if (!message || !message.id) return;
+  openGenericSheet('Remind me', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'OpenTalk will remind you about this message.'));
+    const choices = [
+      ['In 1 hour', Date.now() + 3600 * 1000],
+      ['Tomorrow morning', (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); })()],
+    ];
+    for (const [label, remindAt] of choices) {
+      const btn = el('button', 'btn ghost block', label);
+      btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        try {
+          await api(`/api/messages/${message.id}/remind`, {
+            method: 'POST', body: { remindAt },
+          });
+          showToast('Reminder set.');
+          close();
+        } catch (e) { showToast(e.message); }
+      });
+      body.appendChild(btn);
+    }
+    const label = el('label', '', 'Or choose a time');
+    const input = document.createElement('input');
+    input.type = 'datetime-local';
+    const save = el('button', 'btn primary block', 'Set reminder');
+    save.type = 'button';
+    save.addEventListener('click', async () => {
+      const remindAt = input.value ? new Date(input.value).getTime() : NaN;
+      if (!Number.isFinite(remindAt)) { showToast('Choose a reminder time.'); return; }
+      try {
+        await api(`/api/messages/${message.id}/remind`, {
+          method: 'POST', body: { remindAt },
+        });
+        showToast('Reminder set.');
+        close();
+      } catch (e) { showToast(e.message); }
+    });
+    body.append(label, input, save);
+  });
+}
 async function openChat(chatId) {
   const openSeq = (state.openChatSeq = (state.openChatSeq || 0) + 1);
   // Load hote hi saaf haal dikhao: purani chat ke message ya kaala khaali
@@ -1699,7 +1919,7 @@ function updateComposerButtons() {
   micBtn.hidden = hasText;
 }
 $('composer-input').addEventListener('input', () => {
-  saveDraft();
+  saveChatDraft();
   updateComposerButtons();
   if (!state.socket || !state.currentChat) return;
   const isTyping = !!$('composer-input').value.trim();
@@ -3340,7 +3560,8 @@ function renderProfile(profile, posts) {
     countItem(profile.following, 'Following', () => openFollowList(profile.username, 'following'))
   );
   head.appendChild(counts);
-  const hero = el('div', 'profile-hero');
+  const hero = el('div', 'profile-hero ai-banner');
+  hero.style.backgroundImage = `linear-gradient(rgba(8,8,20,.45), rgba(8,8,20,.72)), url("${profile.cover || defaultBannerUrl(profile.username)}")`;
   applyBgEffect(hero, profile);
   if (profile.badge === 'owner') hero.classList.add('effect-owner');
   hero.appendChild(head);
@@ -8845,7 +9066,38 @@ if ($('btn-save-notif-prefs')) $('btn-save-notif-prefs').addEventListener('click
     state.me = data.user; showToast('Notification choices saved.');
   } catch (e) { alert(e.message); }
 });
-if ($('btn-change-cover')) $('btn-change-cover').addEventListener('click', () => $('cover-file').click());
+if ($('btn-change-cover')) $('btn-change-cover').addEventListener('click', () => {
+  openGenericSheet('Cover photo', (body, close) => {
+    body.appendChild(el('p', 'muted small', 'Choose a ready banner, or upload your own photo.'));
+    const grid = el('div', 'banner-choices');
+    for (const name of AI_BANNERS) {
+      const btn = el('button', 'banner-choice'); btn.type = 'button';
+      const img = document.createElement('img');
+      img.src = `/banners/${name}.webp`; img.alt = `${name} banner`; img.loading = 'lazy';
+      btn.appendChild(img);
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const blob = await (await fetch(`/banners/${name}.webp`)).blob();
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          const data = await api('/api/me/cover', { method: 'POST', body: { cover: dataUrl } });
+          showToast(data.message || 'Banner saved.');
+          close();
+        } catch (e) { alert(e.message); btn.disabled = false; }
+      });
+      grid.appendChild(btn);
+    }
+    body.appendChild(grid);
+    const upload = el('button', 'btn primary block', 'Upload my photo'); upload.type = 'button';
+    upload.addEventListener('click', () => { close(); $('cover-file').click(); });
+    body.appendChild(upload);
+  });
+});
 if ($('cover-file')) $('cover-file').addEventListener('change', async () => {
   const file = $('cover-file').files && $('cover-file').files[0];
   $('cover-file').value = '';
@@ -9460,6 +9712,29 @@ function playGiftEffect(gift) {
     setTimeout(() => hero.remove(), 2600);
   }
 }
+// AI effect icon burst: taara/dil/aag/coin chamak ke saath udte hain.
+function playEffect(kind) {
+  if (!effectsOn()) return;
+  const layer = fxLayer();
+  const name = ['heart', 'flame', 'coin', 'hand', 'gift'].includes(kind) ? kind : 'sparkle';
+  for (let i = 0; i < 14; i += 1) {
+    const p = el('span', 'fx-particle fx-twinkle');
+    p.style.left = `${8 + Math.random() * 84}%`;
+    p.style.top = `${20 + Math.random() * 50}%`;
+    p.style.animationDelay = `${(Math.random() * 0.5).toFixed(2)}s`;
+    p.style.animationDuration = `${(1.6 + Math.random()).toFixed(2)}s`;
+    const img = document.createElement('img');
+    img.className = 'fx-ai-icon';
+    img.src = `/fx/${name}.webp`;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.style.width = img.style.height = `${24 + Math.random() * 22}px`;
+    p.appendChild(img);
+    layer.appendChild(p);
+    setTimeout(() => p.remove(), 3200);
+  }
+}
+window.playEffect = playEffect;
 function popEffect(node) {
   if (!effectsOn() || !node) return;
   node.classList.remove('fx-pop');

@@ -17,7 +17,8 @@
   }
   function icon(name) {
     const s = h('span', 'icon');
-    if (typeof iconSvg === 'function') s.innerHTML = iconSvg(name);
+    if (typeof fillIcon === 'function') fillIcon(s, name);
+    else if (typeof iconSvg === 'function') s.innerHTML = iconSvg(name);
     return s;
   }
   function btn(cls, label, iconName) {
@@ -390,29 +391,30 @@
     }
   }
 
+  let datingBox = null;
   async function loadDating() {
-    root.textContent = '';
-    root.appendChild(h('h3', 'section-title', 'Dating (18+)'));
-    root.appendChild(safetyBox());
+    const box = datingBox || root;
+    box.textContent = '';
+    box.appendChild(safetyBox());
     let data;
     try {
       data = await call('/api/dating/me');
     } catch (e) {
-      root.appendChild(h('p', 'empty muted', e.message));
+      box.appendChild(h('p', 'empty muted', e.message));
       return;
     }
     me = data;
     if (!data.eligible) {
-      root.appendChild(h('p', 'empty',
+      box.appendChild(h('p', 'empty',
         data.needsDateOfBirth
           ? 'Add your date of birth to use Dating. Dating is only for age 18+.'
           : 'Dating is only for age 18+. This part is hidden for under-18 accounts.'));
-      if (data.needsDateOfBirth) root.appendChild(profileForm(data.profile));
+      if (data.needsDateOfBirth) box.appendChild(profileForm(data.profile));
       return;
     }
-    root.appendChild(profileForm(data.profile));
+    box.appendChild(profileForm(data.profile));
     if (!data.profile.enabled) {
-      root.appendChild(h('p', 'empty muted',
+      box.appendChild(h('p', 'empty muted',
         'Turn on "Show me in Dating" in your dating profile to see people and be seen.'));
       return;
     }
@@ -437,19 +439,107 @@
     tools.append(rewind, boost);
     tools.appendChild(h('span', 'muted small',
       `Super Likes today: ${data.superLikesUsedToday}/1 free, then 50 coins`));
-    root.appendChild(tools);
-    root.appendChild(filtersBar());
+    box.appendChild(tools);
+    box.appendChild(filtersBar());
     const cardsBox = h('div', 'dating-cards');
     cardsBox.id = 'dating-cards';
-    root.appendChild(cardsBox);
+    box.appendChild(cardsBox);
     const matchHead = h('h3', 'section-title', 'Your matches');
-    root.appendChild(matchHead);
+    box.appendChild(matchHead);
     const matches = h('div', 'dating-matches');
     matches.id = 'dating-matches';
-    root.appendChild(matches);
+    box.appendChild(matches);
     loadCards();
     loadMatches();
   }
 
-  window.loadDating = loadDating;
+  /* Chat tab: pehle sabki ID list, Message button har ID par.
+     Dating swipe iske andar band section me hai. */
+  function personRow(person) {
+    const row = h('div', 'people-row');
+    const av = h('div', 'avatar');
+    if (typeof fillAvatar === 'function') {
+      fillAvatar(av, person.name, person.username, person.avatar, person.online, person);
+    } else av.textContent = (person.name || '?').charAt(0).toUpperCase();
+    row.appendChild(av);
+    const mid = h('div', 'people-mid');
+    const nameLine = h('p', 'people-name', person.name || person.username);
+    if (person.verified) nameLine.appendChild(icon('check'));
+    mid.appendChild(nameLine);
+    mid.appendChild(h('p', 'muted small', `@${person.username}`));
+    const place = [person.city, person.country].filter(Boolean).join(', ');
+    mid.appendChild(h('p', 'muted small',
+      `${person.online ? 'Active now' : 'Not active now'}${place ? ` · ${place}` : ''}`));
+    row.appendChild(mid);
+    const msg = btn('btn primary small-btn people-message', 'Message', 'chat');
+    msg.addEventListener('click', () => messageUser(person));
+    row.appendChild(msg);
+    return row;
+  }
+
+  async function loadPeople(query) {
+    const list = document.getElementById('people-list');
+    if (!list) return;
+    list.textContent = '';
+    list.appendChild(h('p', 'muted small', 'Loading people…'));
+    try {
+      const data = await call(`/api/people${query ? `?q=${encodeURIComponent(query)}` : ''}`);
+      list.textContent = '';
+      if (!data.people.length) {
+        list.appendChild(h('p', 'empty muted',
+          query ? 'No one found. Try another name or @username.'
+            : 'No people yet. When real people join OpenTalk, their ID will show here.'));
+        return;
+      }
+      data.people.forEach((person) => list.appendChild(personRow(person)));
+    } catch (e) {
+      list.textContent = '';
+      list.appendChild(h('p', 'empty muted', e.message));
+    }
+  }
+
+  function loadPeopleTab() {
+    root.textContent = '';
+    root.appendChild(h('h3', 'section-title', 'Chat'));
+    root.appendChild(h('p', 'muted small section-note',
+      'Everyone on OpenTalk. Tap Message to start a chat. Never send money or codes to a stranger.'));
+    const searchWrap = h('div', 'search-wrap people-search');
+    const searchIcon = icon('search');
+    searchIcon.classList.add('search-icon');
+    searchWrap.appendChild(searchIcon);
+    const search = h('input');
+    search.type = 'search';
+    search.id = 'people-q';
+    search.placeholder = 'Search name, @username, city or country';
+    let timer = null;
+    search.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => loadPeople(search.value.trim()), 300);
+    });
+    searchWrap.appendChild(search);
+    root.appendChild(searchWrap);
+    const list = h('div', 'people-list');
+    list.id = 'people-list';
+    root.appendChild(list);
+
+    const datingSection = h('details', 'simple-section dating-section');
+    const summary = h('summary', '');
+    summary.appendChild(icon('heart'));
+    summary.appendChild(h('span', '', 'Dating (18+)'));
+    datingSection.appendChild(summary);
+    datingBox = h('div', 'dating-box');
+    datingSection.appendChild(datingBox);
+    let datingStarted = false;
+    datingSection.addEventListener('toggle', () => {
+      if (datingSection.open && !datingStarted) {
+        datingStarted = true;
+        loadDating();
+      }
+    });
+    root.appendChild(datingSection);
+    loadPeople('');
+  }
+
+  window.loadDating = loadPeopleTab;
+  window.loadPeopleTab = loadPeopleTab;
 })();
