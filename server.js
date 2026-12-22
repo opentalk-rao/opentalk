@@ -444,6 +444,10 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   CREATE TABLE IF NOT EXISTS voice_room_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT, room_id INTEGER NOT NULL REFERENCES voice_rooms(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, body TEXT NOT NULL, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS voice_room_bans (
+    room_id INTEGER NOT NULL REFERENCES voice_rooms(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL, PRIMARY KEY(room_id,user_id));
   CREATE INDEX IF NOT EXISTS idx_rooms_status ON voice_rooms(status, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_vocab_user ON vocabulary(user_id, id DESC);
   `);
@@ -12107,7 +12111,67 @@ function roomView(r, userId) {
   };
 }
 function getRoom(id) { return db.prepare('SELECT * FROM voice_rooms WHERE id=?').get(Number(id)); }
+function promoteNextHand(roomId) {
+  const speakers = db.prepare(
+    "SELECT COUNT(*) AS c FROM voice_room_members WHERE room_id=? AND role IN ('host','cohost','speaker')").get(roomId).c;
+  if (speakers >= 8) return;
+  const next = db.prepare(
+    "SELECT * FROM voice_room_members WHERE room_id=? AND role='listener' AND hand_raised=1 ORDER BY joined_at LIMIT 1").get(roomId);
+  if (!next) return;
+  db.prepare("UPDATE voice_room_members SET role='speaker', muted=0, hand_raised=0 WHERE room_id=? AND user_id=?")
+    .run(roomId, next.user_id);
+  emitToUser(next.user_id, 'room:stage', { roomId });
+}
+function endRoomNow(room, exceptUserId) {
+  db.prepare("UPDATE voice_rooms SET status='ended', ended_at=? WHERE id=?").run(now(), room.id);
+  const view = roomView(getRoom(room.id), exceptUserId);
+  for (const m of view.members) if (m.id !== exceptUserId) emitToUser(m.id, 'room:ended', { roomId: room.id });
+  db.prepare('DELETE FROM voice_room_members WHERE room_id=?').run(room.id);
+}
+function leaveRoomNow(room, userId, endRoom) {
+  const wasSpeaker = db.prepare(
+    "SELECT role FROM voice_room_members WHERE room_id=? AND user_id=?").get(room.id, userId);
+  if (room.host_id === userId && endRoom) { endRoomNow(room, userId); return { ended: true }; }
+  db.prepare('DELETE FROM voice_room_members WHERE room_id=? AND user_id=?').run(room.id, userId);
+  const rest = db.prepare(
+    `SELECT * FROM voice_room_members WHERE room_id=?
+     ORDER BY CASE role WHEN 'cohost' THEN 0 WHEN 'speaker' THEN 1 ELSE 2 END, joined_at`).all(room.id);
+  if (!rest.length) {
+    db.prepare("UPDATE voice_rooms SET status='ended', ended_at=? WHERE id=?").run(now(), room.id);
+    return { ended: true };
+  }
+  let newHostId = null;
+  if (room.host_id === userId) {
+    newHostId = rest[0].user_id;
+    db.prepare('UPDATE voice_rooms SET host_id=? WHERE id=?').run(newHostId, room.id);
+    db.prepare("UPDATE voice_room_members SET role='host', muted=0, hand_raised=0 WHERE room_id=? AND user_id=?")
+      .run(room.id, newHostId);
+    emitToUser(newHostId, 'room:host', { roomId: room.id });
+  }
+  if (wasSpeaker && ['host', 'cohost', 'speaker'].includes(wasSpeaker.role)) promoteNextHand(room.id);
+  const view = roomView(getRoom(room.id), userId);
+  for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
+  return { ended: false, newHostId, room: view };
+}
+function leaveOtherRooms(userId, exceptRoomId) {
+  const mine = db.prepare(
+    `SELECT r.* FROM voice_rooms r JOIN voice_room_members m ON m.room_id=r.id
+     WHERE m.user_id=? AND r.id<>? AND r.status='open'`).all(userId, Number(exceptRoomId) || 0);
+  for (const r of mine) leaveRoomNow(r, userId, false);
+}
+function otherOpenRooms(user, excludeId) {
+  const rows = db.prepare(
+    "SELECT * FROM voice_rooms WHERE status='open' AND is_private=0 AND id<>? ORDER BY created_at DESC LIMIT 50"
+  ).all(Number(excludeId) || 0);
+  return rows.filter((r) => {
+    const host = db.prepare('SELECT * FROM users WHERE id=?').get(r.host_id);
+    return host && !ageGroupMismatch(user, host) && !isBlockedEither(user.id, r.host_id)
+      && !db.prepare('SELECT 1 FROM voice_room_bans WHERE room_id=? AND user_id=?').get(r.id, user.id);
+  }).map((r) => roomView(r, user.id));
+}
 app.get('/api/rooms', requireAuth, requireProfile, (req, res) => {
+  db.prepare(`UPDATE voice_rooms SET status='ended', ended_at=?
+    WHERE status='open' AND id NOT IN (SELECT room_id FROM voice_room_members)`).run(now());
   const kind = String(req.query.kind || '').trim();
   const rows = db.prepare(
     `SELECT * FROM voice_rooms WHERE status='open' AND is_private=0
@@ -12125,6 +12189,7 @@ app.post('/api/rooms', requireAuth, requireProfile, writeLimiter, (req, res) => 
   const kind = req.body && req.body.kind === 'live' ? 'live' : 'voice';
   const language = String((req.body && req.body.language) || '').trim();
   if (language && !LANGUAGES.includes(language)) return res.status(400).json({ ok: false, error: 'Choose a language from the list.' });
+  leaveOtherRooms(req.user.id, 0);
   const info = db.prepare(
     `INSERT INTO voice_rooms (host_id, title, description, category, language, kind, is_private, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -12153,9 +12218,13 @@ app.post('/api/rooms/:id/join', requireAuth, requireProfile, writeLimiter, (req,
   const host = db.prepare('SELECT * FROM users WHERE id=?').get(room.host_id);
   if (host && ageGroupMismatch(req.user, host)) return res.status(403).json({ ok: false, error: 'This room is for a different age group.' });
   if (isBlockedEither(req.user.id, room.host_id)) return res.status(403).json({ ok: false, error: 'You cannot join this room.' });
+  if (db.prepare('SELECT 1 FROM voice_room_bans WHERE room_id=? AND user_id=?').get(room.id, req.user.id)) {
+    return res.status(403).json({ ok: false, error: 'The host removed you from this room.' });
+  }
   const count = db.prepare('SELECT COUNT(*) AS c FROM voice_room_members WHERE room_id=?').get(room.id).c;
   const existing = db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
   if (!existing && count >= 50) return res.status(400).json({ ok: false, error: 'This room is full.' });
+  leaveOtherRooms(req.user.id, room.id);
   if (!existing) {
     db.prepare("INSERT INTO voice_room_members (room_id, user_id, role, muted, joined_at) VALUES (?, ?, 'listener', 1, ?)")
       .run(room.id, req.user.id, now());
@@ -12170,22 +12239,18 @@ app.post('/api/rooms/:id/join', requireAuth, requireProfile, writeLimiter, (req,
 app.post('/api/rooms/:id/leave', requireAuth, requireProfile, (req, res) => {
   const room = getRoom(req.params.id);
   if (!room) return res.status(404).json({ ok: false, error: 'Room not found.' });
-  if (room.host_id === req.user.id) {
-    db.prepare("UPDATE voice_rooms SET status='ended', ended_at=? WHERE id=?").run(now(), room.id);
-    const view = roomView(getRoom(room.id), req.user.id);
-    for (const m of view.members) emitToUser(m.id, 'room:ended', { roomId: room.id });
-    db.prepare('DELETE FROM voice_room_members WHERE room_id=?').run(room.id);
-    return res.json({ ok: true, ended: true, message: 'Room ended.' });
-  }
-  db.prepare('DELETE FROM voice_room_members WHERE room_id=? AND user_id=?').run(room.id, req.user.id);
-  const view = roomView(getRoom(room.id), req.user.id);
-  for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
-  res.json({ ok: true, room: view });
+  const result = leaveRoomNow(room, req.user.id, !!(req.body && req.body.end));
+  res.json({ ok: true, ended: result.ended, newHostId: result.newHostId || null,
+    message: result.ended ? 'Room ended.' : 'You left the room.',
+    room: result.room || null, nextRooms: otherOpenRooms(req.user, room.id) });
 });
 app.post('/api/rooms/:id/hand', requireAuth, requireProfile, writeLimiter, (req, res) => {
   const room = getRoom(req.params.id);
   const member = room && db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
   if (!room || !member) return res.status(404).json({ ok: false, error: 'Join the room first.' });
+  if (req.body && req.body.raised && member.role !== 'listener') {
+    return res.status(400).json({ ok: false, error: 'You are already on the stage.' });
+  }
   db.prepare('UPDATE voice_room_members SET hand_raised=? WHERE room_id=? AND user_id=?')
     .run(req.body && req.body.raised ? 1 : 0, room.id, req.user.id);
   const view = roomView(getRoom(room.id), req.user.id);
@@ -12196,7 +12261,7 @@ app.post('/api/rooms/:id/moderate', requireAuth, requireProfile, writeLimiter, (
   const room = getRoom(req.params.id);
   if (!room) return res.status(404).json({ ok: false, error: 'Room not found.' });
   const me = db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, req.user.id);
-  if (!me || !['host', 'cohost', 'moderator'].includes(me.role)) return res.status(403).json({ ok: false, error: 'Only the host or a moderator can do this.' });
+  if (!me || room.host_id !== req.user.id) return res.status(403).json({ ok: false, error: 'Only the host who made this room can do this.' });
   const targetId = Number(req.body && req.body.userId);
   const action = String((req.body && req.body.action) || '');
   const target = db.prepare('SELECT * FROM voice_room_members WHERE room_id=? AND user_id=?').get(room.id, targetId);
@@ -12206,15 +12271,21 @@ app.post('/api/rooms/:id/moderate', requireAuth, requireProfile, writeLimiter, (
     if (speakers >= 8) return res.status(400).json({ ok: false, error: 'Only 8 speakers can speak at one time in a small room.' });
     db.prepare("UPDATE voice_room_members SET role='speaker', muted=0, hand_raised=0 WHERE room_id=? AND user_id=?").run(room.id, targetId);
   } else if (action === 'listener') {
-    db.prepare("UPDATE voice_room_members SET role='listener', muted=1 WHERE room_id=? AND user_id=?").run(room.id, targetId);
+    db.prepare("UPDATE voice_room_members SET role='listener', muted=1, hand_raised=0 WHERE room_id=? AND user_id=?").run(room.id, targetId);
+    promoteNextHand(room.id);
   } else if (action === 'cohost') {
     if (me.role !== 'host') return res.status(403).json({ ok: false, error: 'Only the host can make a co-host.' });
     db.prepare("UPDATE voice_room_members SET role='cohost', muted=0 WHERE room_id=? AND user_id=?").run(room.id, targetId);
   } else if (action === 'mute') {
     db.prepare('UPDATE voice_room_members SET muted=1 WHERE room_id=? AND user_id=?').run(room.id, targetId);
+  } else if (action === 'decline-hand') {
+    db.prepare('UPDATE voice_room_members SET hand_raised=0 WHERE room_id=? AND user_id=?').run(room.id, targetId);
+    emitToUser(targetId, 'room:hand-declined', { roomId: room.id });
   } else if (action === 'remove') {
     db.prepare('DELETE FROM voice_room_members WHERE room_id=? AND user_id=?').run(room.id, targetId);
+    db.prepare('INSERT OR IGNORE INTO voice_room_bans (room_id, user_id, created_at) VALUES (?, ?, ?)').run(room.id, targetId, now());
     emitToUser(targetId, 'room:removed', { roomId: room.id });
+    promoteNextHand(room.id);
   } else return res.status(400).json({ ok: false, error: 'Choose a correct action.' });
   const view = roomView(getRoom(room.id), req.user.id);
   for (const m of view.members) emitToUser(m.id, 'room:update', { room: view });
