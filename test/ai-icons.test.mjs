@@ -31,9 +31,9 @@ test('AI neon icons: 72 alag icon, halki file, SVG fallback', () => {
   assert.ok(appJs.includes("img.src = `/ui-icons/${ai}.webp`"), 'AI icon lagta hai');
   assert.ok(appJs.includes("img.loading = 'lazy'"), 'lazy load');
   assert.ok(appJs.includes("node.innerHTML = iconSvg(name)"), 'SVG fallback hai');
-  assert.ok(datingJs.includes('fillIcon(s, name)'), 'find icons bhi AI wale');
+  assert.ok(datingJs.includes('function lineIcon('), 'find icons design jaise patli line wale');
   assert.ok(css.includes('.icon .ai-icon'), 'icon size CSS');
-  assert.match(html, /app\.js\?v=20261222z15/);
+  assert.match(html, /app\.js\?v=20261222z16/);
 });
 
 test('AI banner aur fx template, fake avatar nahi', () => {

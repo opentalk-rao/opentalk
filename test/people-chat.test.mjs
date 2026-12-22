@@ -63,6 +63,9 @@ test('Chat tab: sabki ID dikhti hai, bina match message, search, suraksha', asyn
   assert.equal(pb.city, 'Patna');
   assert.equal(pb.country, 'India');
   assert.equal(typeof pb.online, 'boolean');
+  assert.equal(list.data.onlineCount, 0, 'socket bina asal online ginti zero, fake nahi');
+  assert.equal((await a.call('/api/people?q=people_c')).data.onlineCount, 0,
+    'search se online ginti nahi badalti');
 
   // Search naam/@username/sheher se
   assert.deepEqual(
@@ -116,5 +119,5 @@ test('Chat tab UI: Find People, premium theme, koi dating/fake nahi', () => {
   assert.ok(!/Dating|Super Like/i.test(html), 'page par dating copy nahi');
   assert.ok(findCss.includes('linear-gradient(90deg,#7c3aed,#2563eb,#22d3ee)'), 'premium gradient');
   assert.ok(style.includes('--premium-gradient') && style.includes('#05060f'), 'premium theme tokens');
-  assert.match(html, /find\.js\?v=20261222z15/);
+  assert.match(html, /find\.js\?v=20261222z16/);
 });
