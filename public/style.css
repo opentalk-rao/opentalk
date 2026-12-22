@@ -3190,3 +3190,23 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
 .banner-choice{border:0;padding:0;border-radius:14px;overflow:hidden;cursor:pointer;background:none;min-height:44px}
 .banner-choice img{width:100%;height:84px;object-fit:cover;display:block}
 .fx-ai-icon{display:block;object-fit:cover;border-radius:30%;filter:drop-shadow(0 0 10px rgba(236,72,153,.65))}
+
+/* ===== Premium UI (AI design reference: rang/layout only, data asal) ===== */
+:root{--premium-gradient:linear-gradient(90deg,#7c3aed,#2563eb,#22d3ee);--premium-pink:#ec4899;--premium-border:rgba(139,124,255,.28)}
+html[data-theme="dark"]{--bg:#070812;--surface:rgba(18,20,38,.72);--border:rgba(139,124,255,.28);--ink:#f5f7ff;--muted:#9aa3c7;--chat-bg:#05060f;--bubble-me:#2b2a63;--bubble-them:rgba(18,20,38,.85)}
+html[data-theme="dark"] body{background:radial-gradient(600px 400px at 110% -5%,rgba(124,58,237,.28),transparent 60%),radial-gradient(500px 380px at -10% 105%,rgba(34,211,238,.16),transparent 60%),#05060f}
+.btn.primary{background:var(--premium-gradient);border-radius:99px;box-shadow:0 8px 22px rgba(37,99,235,.38)}
+.btn{border-radius:99px}
+.card,.learning-card,.simple-section{border-radius:24px;border-color:var(--premium-border)}
+html[data-theme="dark"] .card,html[data-theme="dark"] .learning-card{background:rgba(18,20,38,.72);box-shadow:0 12px 32px rgba(0,0,0,.45),0 0 24px rgba(124,58,237,.12)}
+.avatar{box-shadow:0 0 0 2px #7c3aed,0 0 0 4px rgba(34,211,238,.55),0 0 16px rgba(124,58,237,.45)}
+.avatar .dot{background:#22e584}
+.tab-bar{border-top:1px solid var(--premium-border);border-radius:26px 26px 0 0;backdrop-filter:blur(14px)}
+html[data-theme="dark"] .tab-bar{background:rgba(10,12,28,.88)}
+.tab{border-radius:99px;min-height:48px}
+.tab.active{background:var(--premium-gradient);color:#fff;box-shadow:0 8px 20px rgba(124,58,237,.45)}
+.feed-chip,.chip{border-radius:99px}
+.feed-chip.active{background:var(--premium-gradient);color:#fff;border-color:transparent;box-shadow:0 6px 18px rgba(124,58,237,.4)}
+.search-wrap{border-radius:99px;border:1px solid var(--premium-border)}
+.app-title{background:var(--premium-gradient);-webkit-background-clip:text;background-clip:text;color:transparent}
+.fab{background:var(--premium-gradient);box-shadow:0 10px 26px rgba(236,72,153,.45)}
