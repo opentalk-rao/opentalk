@@ -2865,6 +2865,13 @@ html[data-theme="dark"] .partner-tag { background: #3a2c1c; color: #f0c48f; }
 .gift-icon-large svg { width: 31px; height: 31px; }
 .gift-icon-xl { width: 68px; height: 68px; border-radius: 22px; }
 .gift-icon-xl svg { width: 40px; height: 40px; }
+.gift-icon { position: relative; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 6px 18px rgba(0,0,0,.35); }
+.gift-icon-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.gift-choice .gift-icon-img, .gift-message-card .gift-icon-img { animation: gift-icon-float 2.6s ease-in-out infinite; }
+.gift-choice:hover:not(:disabled) .gift-icon { transform: scale(1.07); }
+.gift-choice .gift-icon { transition: transform .18s ease; }
+@keyframes gift-icon-float { 0%,100% { transform: scale(1.02) translateY(0); filter: brightness(1); } 50% { transform: scale(1.1) translateY(-2px); filter: brightness(1.18) saturate(1.15); } }
+@media (prefers-reduced-motion: reduce) { .gift-choice .gift-icon-img, .gift-message-card .gift-icon-img { animation: none; } }
 .coin-balance-line {
   display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
   background: var(--surface); border-radius: 14px; padding: 12px 14px; margin-bottom: 12px;
@@ -3015,6 +3022,13 @@ html[data-theme="dark"] .coin-minus { color: #f97066; }
 .fx-float { top: auto; bottom: -60px; animation-name: fx-float; animation-timing-function: ease-out; animation-fill-mode: forwards; }
 .fx-wave-particle { bottom: auto; }
 .fx-twinkle { top: 12%; animation-name: fx-twinkle; animation-timing-function: ease-in-out; animation-fill-mode: forwards; }
+.fx-rise { top: auto; bottom: -70px; animation-name: fx-rise; animation-timing-function: cubic-bezier(.2,.7,.3,1); animation-fill-mode: forwards; }
+@keyframes fx-rise {
+  0% { transform: translate(0, 60px) rotate(-14deg) scale(.8); opacity: 0; }
+  14% { opacity: 1; }
+  100% { transform: translate(var(--fx-drift, 0px), -104vh) rotate(18deg) scale(1.15); opacity: 0; }
+}
+.fx-particle-icon.has-gift-img, .fx-hero-icon.has-gift-img { border-radius: 26%; overflow: hidden; box-shadow: 0 0 22px rgba(122,90,248,.65), 0 8px 24px rgba(0,0,0,.4); }
 @keyframes fx-fall {
   0% { transform: translate(0, -40px) rotate(0deg); opacity: 0; }
   12% { opacity: 1; }

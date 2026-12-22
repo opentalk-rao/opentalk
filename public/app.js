@@ -9048,10 +9048,23 @@ document.querySelectorAll('[data-settings]').forEach((row) => {
 
 
 // ---- Gifts & Coins (coins kamaye jate hain, khareede nahi jate) ----
+const GIFT_IMAGE_IDS = new Set(['flower','heart','tea','candy','balloon','chocolate','teddy','star','book','coffee','cake','medal','trophy','guitar','camera','bicycle','gem','ring','crown','car','yacht','plane','rocket','island','castle','palace','coin']);
 function giftIconNode(gift, className = 'gift-icon') {
   const wrap = el('span', className);
   wrap.style.background = (gift && gift.color) || '#7a5af8';
   wrap.appendChild(iconNode((gift && gift.icon) || 'gift'));
+  const imageId = gift && (gift.id || (gift.icon === 'bike' ? 'bicycle' : gift.icon));
+  if (imageId && GIFT_IMAGE_IDS.has(imageId)) {
+    const img = document.createElement('img');
+    img.className = 'gift-icon-img';
+    img.src = `/gifts/${imageId}.webp?v=1`;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('error', () => img.remove());
+    wrap.appendChild(img);
+    wrap.classList.add('has-gift-img');
+  }
   return wrap;
 }
 function giftMessageNode(m) {
@@ -9412,15 +9425,21 @@ function fxLayer() {
   }
   return layer;
 }
-const FX_FALL = new Set(['flower', 'candy', 'balloon', 'chocolate', 'tea', 'coffee', 'cake', 'book']);
-const FX_FLOAT = new Set(['heart', 'teddy', 'ring']);
+// Har gift ka apna effect: phool girna, dil udna, rocket udna, heera/taaj chamakna
+const GIFT_FX_MODE = {
+  flower: 'fall', candy: 'fall', chocolate: 'fall', cake: 'fall', book: 'fall', tea: 'fall', coffee: 'fall',
+  heart: 'float', teddy: 'float', balloon: 'float', ring: 'float',
+  rocket: 'rise', plane: 'rise', yacht: 'rise', car: 'rise', bicycle: 'rise', guitar: 'rise', camera: 'rise',
+  star: 'twinkle', gem: 'twinkle', crown: 'twinkle', medal: 'twinkle', trophy: 'twinkle',
+  island: 'twinkle', castle: 'twinkle', palace: 'twinkle', coin: 'twinkle',
+};
 function playGiftEffect(gift) {
   if (!effectsOn() || !gift) return;
   const layer = fxLayer();
   const cost = Number(gift.cost) || 0;
   const big = cost >= 300;
   const count = big ? 26 : cost >= 50 ? 16 : 10;
-  const mode = FX_FALL.has(gift.icon) ? 'fall' : FX_FLOAT.has(gift.icon) ? 'float' : 'twinkle';
+  const mode = GIFT_FX_MODE[gift.id || (gift.icon === 'bike' ? 'bicycle' : gift.icon)] || 'twinkle';
   for (let i = 0; i < count; i += 1) {
     const p = el('span', `fx-particle fx-${mode}`);
     p.style.left = `${4 + Math.random() * 92}%`;
