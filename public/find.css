@@ -103,3 +103,9 @@ html[data-theme="light"] .find-empty{background:#fff}
   .find-message{min-width:110px;padding-inline:13px}
   .find-follow{min-width:72px;padding-inline:12px}
 }
+
+/* Professional icon size Find par bhi baaki app jaisa */
+.find-line-icon svg{width:22px;height:22px}
+.find-search-icon svg{width:22px;height:22px}
+.find-place-icon svg,.find-chip-icon svg{width:16px;height:16px}
+.find-message-icon svg{width:19px;height:19px}

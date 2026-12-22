@@ -73,6 +73,7 @@ const ICON_PATHS = {
   checks: '<path d="m18 6-8.5 8.5L5 10"/><path d="m22 6-8.5 8.5"/>',
   'arrow-out': '<path d="M7 17 17 7M8 7h9v9"/>',
   'arrow-in': '<path d="m17 7-10 10M17 16V7H8"/>',
+  'thumbs-up': '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
   heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
   comment: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
@@ -3929,9 +3930,7 @@ function postCard(post) {
   }
   if (post.commentCount > 0) {
     const view = el('button', 'post-view-comments',
-      post.commentCount > 0
-        ? `View all ${fmtCount(post.commentCount)} comments`
-        : `🤖 View ${fmtCount(post.aiCommentCount)} AI comments`);
+      `View all ${fmtCount(post.commentCount)} comments`);
     view.type = 'button';
     view.dataset.role = 'comment-count';
     view.addEventListener('click', () => openComments(post));
@@ -6616,10 +6615,12 @@ function ytShortShelfCard(video) {
   });
   return card;
 }
-function ytShortsShelf(videos, heading = '📱 Shorts') {
+function ytShortsShelf(videos, heading = 'Shorts') {
   const wrap = el('section', 'yt-shorts-shelf');
   const head = el('div', 'yt-shelf-head');
-  head.appendChild(el('h3', '', heading));
+  const shelfTitle = el('h3', 'icon-heading');
+  shelfTitle.append(iconNode('video'), el('span', '', heading));
+  head.appendChild(shelfTitle);
   const all = el('button', 'yt-shelf-all', 'All Shorts ›');
   all.type = 'button';
   all.addEventListener('click', () => {
@@ -6661,7 +6662,9 @@ function renderYtHome(data) {
   home.textContent = '';
   home.scrollTop = 0;
   const head = el('div', 'yt-home-head');
-  head.appendChild(el('h2', 'yt-home-title', '▶ YouTube — inside OpenTalk'));
+  const ytTitle = el('h2', 'yt-home-title icon-heading');
+  ytTitle.append(iconNode('play'), el('span', '', 'YouTube — inside OpenTalk'));
+  head.appendChild(ytTitle);
   head.appendChild(el('p', 'yt-home-note',
     'Shorts and long videos will all play here. Videos come from YouTube and '
     + 'play in the official player — it will not send you to Chrome or the YouTube app.'));
@@ -6748,9 +6751,10 @@ function renderYtWatch(video, related) {
   chanRow.append(avatar, ytChannelBtn(video, 'yt-channel-name'), ytSubscribeBtn(video));
   home.appendChild(chanRow);
   const actions = el('div', 'yt-watch-actions');
-  for (const [action, label] of [['like', '👍 Like'], ['comment', '💬 Comment'],
-    ['save', '🔖 Save'], ['share', '↗ Share']]) {
-    const btn = el('button', 'yt-action-chip', label);
+  for (const [action, icon, label] of [['like', 'thumbs-up', 'Like'], ['comment', 'comment', 'Comment'],
+    ['save', 'bookmark', 'Save'], ['share', 'share', 'Share']]) {
+    const btn = el('button', 'yt-action-chip icon-label');
+    btn.append(iconNode(icon), el('span', '', label));
     btn.type = 'button';
     btn.addEventListener('click', async () => {
       if (requireLoginFor(action, { mode: 'youtube', view: 'watch', videoId: video.videoId })) return;
@@ -6820,10 +6824,12 @@ function renderYtChannel(data) {
   }));
   home.appendChild(head);
   if (data.shorts && data.shorts.length) {
-    home.appendChild(ytShortsShelf(data.shorts, '📱 Shorts from this channel'));
+    home.appendChild(ytShortsShelf(data.shorts, 'Shorts from this channel'));
   }
   if (data.longs && data.longs.length) {
-    home.appendChild(el('h3', 'yt-related-head', '🎬 Long videos'));
+    const longHead = el('h3', 'yt-related-head icon-heading');
+    longHead.append(iconNode('video'), el('span', '', 'Long videos'));
+    home.appendChild(longHead);
     for (const v of data.longs) home.appendChild(ytLongCard(v));
   }
   if (!(data.shorts || []).length && !(data.longs || []).length) {
@@ -8586,7 +8592,9 @@ async function loadLearningTools() {
   try {
     const d = await api('/api/me/learning');
     const box = $('learning-dashboard'); box.textContent = '';
-    box.appendChild(el('p', '', `🔥 ${d.streak} day streak · Today ${d.todayMinutes}/${d.dailyGoalMinutes} minutes · ${d.vocabCount} words saved`));
+    const streakLine = el('p', 'icon-heading');
+    streakLine.append(iconNode('flame'), el('span', '', `${d.streak} day streak · Today ${d.todayMinutes}/${d.dailyGoalMinutes} minutes · ${d.vocabCount} words saved`));
+    box.appendChild(streakLine);
     if (d.badges.length) box.appendChild(el('p', 'muted small', `Badges: ${d.badges.map((b) => b.label).join(' · ')}`));
     else box.appendChild(el('p', 'muted small', 'Save words and practise daily to earn badges.'));
     const points = (d.lastDays || []).reduce((n, x) => n + (x.actions || 0) * 10 + (x.minutes || 0), 0);
