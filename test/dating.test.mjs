@@ -156,7 +156,7 @@ test('dating 18+, swipe, match, open message, super/rewind/boost, block', async 
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const datingJs = fs.readFileSync(new URL('../public/dating.js', import.meta.url), 'utf8');
   assert.match(html, /dating-root/);
-  assert.match(html, /dating\.js\?v=20261222z3/);
+  assert.match(html, /dating\.js\?v=20261222z5/);
   assert.match(datingJs, /It's a Match/);
   assert.match(datingJs, /Super Like/);
   assert.match(datingJs, /self-declared/);

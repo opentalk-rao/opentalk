@@ -6,8 +6,8 @@ const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), '
 const appJs = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 
-test('tabs: Talks/Dating/Moments/Voice-Live/Me, reels menu se milta hai', () => {
-  for (const label of ['>Talks</button>', '>Dating</button>', '>Moments</button>', '>Voice/Live</button>', '>Me</button>']) {
+test('tabs: Talks/Chat/Moments/Voice-Live/Me, reels menu se milta hai', () => {
+  for (const label of ['>Talks</button>', '>Chat</button>', '>Moments</button>', '>Voice/Live</button>', '>Me</button>']) {
     assert.ok(html.includes(label), label);
   }
   assert.ok(!html.includes('data-tab="reels"'), 'reels tab hata');
@@ -71,5 +71,5 @@ test('Me screen: stats, tools grid, settings list sab asal', () => {
   assert.ok(html.includes('id="you-stats-cards"') && html.includes('id="learning-points-card"'), 'streak/points card');
   assert.ok(appJs.includes('/api/me/learning'), 'points asal data se');
   assert.ok(!html.includes('VIP'), 'koi nakli VIP nahi');
-  assert.match(html, /app\.js\?v=20261222z3/);
+  assert.match(html, /app\.js\?v=20261222z5/);
 });
