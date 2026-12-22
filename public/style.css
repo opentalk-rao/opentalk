@@ -3330,3 +3330,47 @@ html[data-theme="dark"] .tools-grid .tool-tile{background:rgba(18,20,38,.72);
   box-shadow:0 0 0 1px rgba(167,139,250,.55),0 0 0 3px rgba(124,58,237,.14),0 6px 18px rgba(124,58,237,.4)}
 .tools-grid .tool-tile .ai-icon,.tool-tile .ai-icon{box-shadow:0 0 0 1px rgba(167,139,250,.5),0 10px 26px rgba(124,58,237,.45)}
 .tick-icon .ai-icon{filter:none;box-shadow:none}
+
+/* Neeche wale tab design image jaise: patli safed line icon, active par
+   violet gola glow + neeche chhoti batti, Chat par laal ginti badge.
+   Baaki jagah realistic icon waise hi. */
+.tab-bar .tab{background:transparent;box-shadow:none;color:rgba(245,247,255,.62);position:relative;padding:6px 2px 8px}
+html[data-theme="light"] .tab-bar .tab{color:#6b7280}
+.tab-bar .tab.active{background:transparent;box-shadow:none;color:#fff}
+html[data-theme="light"] .tab-bar .tab.active{color:#111827}
+.tab-icon-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%}
+.tab-line-icon{display:inline-flex;align-items:center;justify-content:center;line-height:0}
+.tab-line-icon svg{width:27px;height:27px}
+.tab-bar .tab.active .tab-icon-wrap{background:radial-gradient(circle at 35% 30%,#a78bfa,#7c3aed 55%,#4c1d95);
+  box-shadow:0 0 0 1px rgba(167,139,250,.7),0 0 22px rgba(124,58,237,.85),0 6px 18px rgba(124,58,237,.5);color:#fff}
+.tab-bar .tab.active::after{content:"";position:absolute;left:50%;bottom:2px;width:5px;height:5px;margin-left:-2.5px;
+  border-radius:50%;background:#c4b5fd;box-shadow:0 0 8px 2px rgba(167,139,250,.95)}
+.tab-bar .tab .avatar.mini{width:46px;height:46px;min-width:46px;max-width:46px;min-height:46px;max-height:46px;
+  background:transparent;box-shadow:none;overflow:hidden}
+.tab-bar .tab.active .avatar.mini{box-shadow:none}
+.tab-bar .tab .avatar.mini img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+.tab-badge{top:-2px;right:-2px;background:#ff2e4d;min-width:19px;height:19px;font-size:11px;
+  box-shadow:0 2px 8px rgba(255,46,77,.55);z-index:2}
+
+/* Instagram jaisa like: khaali dil -> bhara laal dil, double-tap par
+   bada safed dil phate. Count hamesha asal server count. */
+.line-icon{display:inline-flex;line-height:0}
+.line-icon svg{width:27px;height:27px}
+.post-action .line-icon svg{width:28px;height:28px}
+.post-action.liked,.comment-like.liked{color:#ff3040}
+.post-action.liked .line-icon svg,.comment-like.liked .line-icon svg{fill:#ff3040;stroke:#ff3040}
+.comment-like .line-icon svg{width:17px;height:17px}
+.reel-action-btn .line-icon svg{width:30px;height:30px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.55))}
+.reel-action-btn.liked{color:#ff3040}
+.reel-action-btn.liked .line-icon svg{fill:#ff3040;stroke:#ff3040}
+.double-tap-heart{width:98px;height:98px;color:#fff;animation:ig-heart-burst .8s cubic-bezier(.17,.89,.32,1.28) forwards}
+.double-tap-heart svg{width:100%;height:100%;fill:#fff;stroke:#fff;stroke-width:1.2;
+  filter:drop-shadow(0 6px 18px rgba(0,0,0,.5))}
+@keyframes ig-heart-burst{
+  0%{transform:scale(0);opacity:0}
+  35%{transform:scale(1.18);opacity:1}
+  55%{transform:scale(.94);opacity:1}
+  75%{transform:scale(1.02);opacity:1}
+  100%{transform:scale(1.08) translateY(-8px);opacity:0}
+}
+@media (prefers-reduced-motion:reduce){.double-tap-heart{animation:none;opacity:0}}

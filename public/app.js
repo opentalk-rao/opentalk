@@ -166,6 +166,17 @@ function fillIcon(node, name) {
 function iconNode(name, className = 'icon') {
   return fillIcon(el('span', className), name);
 }
+// Patli line wale icon (design image jaise tab + Instagram jaisa like dil)
+const LINE_ICON_PATHS = {
+  heart: '<path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>',
+  person: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/>',
+};
+function lineIconNode(name, className = 'icon line-icon') {
+  const node = el('span', className);
+  node.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LINE_ICON_PATHS[name] || LINE_ICON_PATHS.heart}</svg>`;
+  return node;
+}
+function burstHeart() { return lineIconNode('heart', 'double-tap-heart'); }
 function setIcon(node, name) {
   if (!node) return;
   node.textContent = '';
@@ -845,7 +856,7 @@ function renderYou() {
   const me = state.me;
   fillAvatar($('you-avatar'), me.name, me.username, me.avatar, false, me);
   if (me.avatar) fillAvatar($('tab-avatar'), me.name, me.username, me.avatar, false, me);
-  else { $('tab-avatar').textContent = ''; $('tab-avatar').appendChild(iconNode('user')); }
+  else { $('tab-avatar').textContent = ''; $('tab-avatar').appendChild(lineIconNode('person', 'tab-line-icon')); }
   $('btn-remove-photo').hidden = !me.avatar;
   if (me.username) {
     $('you-qr').src = `/api/users/${encodeURIComponent(me.username)}/qr.png`;
@@ -3869,7 +3880,7 @@ function postCard(post) {
   const actions = el('div', 'post-actions');
   const likeBtn = el('button', `post-action${post.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
-  likeBtn.appendChild(iconNode('heart'));
+  likeBtn.appendChild(lineIconNode('heart'));
   likeBtn.setAttribute('aria-label', 'Like');
   likeBtn.addEventListener('click', () => { if (!post.liked) popEffect(likeBtn); toggleLike(post, card); });
   const commentBtn = el('button', 'post-action');
@@ -3978,7 +3989,7 @@ function addDoubleTapLike(node, post, card) {
         }
         img.classList.toggle('zoomed');
       }
-      const heart = iconNode('heart', 'double-tap-heart');
+      const heart = burstHeart();
       node.appendChild(heart);
       setTimeout(() => heart.remove(), 700);
       if (!post.liked) toggleLike(post, card);
@@ -4190,7 +4201,7 @@ function commentRow(c) {
   row.appendChild(main);
   const likeBtn = el('button', `comment-like${c.liked ? ' liked' : ''}`);
   likeBtn.type = 'button';
-  likeBtn.appendChild(iconNode('heart'));
+  likeBtn.appendChild(lineIconNode('heart'));
   likeBtn.appendChild(el('span', '', c.likeCount ? fmtCount(c.likeCount) : ''));
   likeBtn.setAttribute('aria-label', 'Like comment');
   likeBtn.addEventListener('click', async () => {
@@ -6959,7 +6970,7 @@ function reelActionBtn(icon, label, activeClass) {
   const wrap = el('div', 'reel-action');
   const btn = el('button', `reel-action-btn${activeClass ? ` ${activeClass}` : ''}`);
   btn.type = 'button';
-  btn.appendChild(iconNode(icon));
+  btn.appendChild(icon === 'heart' ? lineIconNode('heart') : iconNode(icon));
   btn.setAttribute('aria-label', label);
   const count = el('span', 'reel-action-count');
   wrap.append(btn, count);
@@ -7000,7 +7011,7 @@ function reelNode(reel) {
   video.addEventListener('click', () => {
     const t = Date.now();
     if (t - lastTap < 350) {
-      const heart = iconNode('heart', 'double-tap-heart');
+      const heart = burstHeart();
       item.appendChild(heart);
       setTimeout(() => heart.remove(), 700);
       if (!reel.liked) toggleReelLike(reel);
@@ -7026,7 +7037,7 @@ function reelNode(reel) {
   like.btn.dataset.role = 'reel-like-btn';
   like.count.dataset.role = 'reel-likes';
   like.count.textContent = fmtCount(reel.likeCount || 0);
-  like.btn.addEventListener('click', () => toggleReelLike(reel));
+  like.btn.addEventListener('click', () => { if (!reel.liked) popEffect(like.btn); toggleReelLike(reel); });
   const comment = reelActionBtn('comment', 'View comments');
   comment.count.dataset.role = 'reel-comments';
   comment.count.textContent = fmtCount(reel.commentCount || 0);
