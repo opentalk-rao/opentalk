@@ -138,6 +138,42 @@
     }
   }
 
+  function ownerCard(owner) {
+    const card = h('article', 'find-card find-owner-card');
+    const top = h('div', 'find-card-top');
+    const av = h('button', 'find-avatar avatar');
+    av.type = 'button';
+    av.setAttribute('aria-label', `Open profile of ${owner.name || owner.username}`);
+    if (typeof fillAvatar === 'function') {
+      fillAvatar(av, owner.name, owner.username, owner.avatar, owner.online, owner);
+    } else av.textContent = (owner.name || '?').charAt(0).toUpperCase();
+    av.addEventListener('click', () => { if (typeof openProfile === 'function') openProfile(owner.username); });
+    top.appendChild(av);
+    const mid = h('div', 'find-mid');
+    const nameLine = h('p', 'find-name');
+    nameLine.appendChild(h('span', 'find-name-text', 'Contact with Owner'));
+    nameLine.appendChild(lineIcon('verified', 'find-verified'));
+    mid.appendChild(nameLine);
+    mid.appendChild(h('p', 'find-username', `${owner.name || 'Owner'} · @${owner.username}`));
+    mid.appendChild(h('p', 'find-status', owner.online
+      ? 'Owner is online now'
+      : 'Owner is offline — AI Assistant will reply'));
+    top.appendChild(mid);
+    card.appendChild(top);
+    const bottom = h('div', 'find-card-bottom');
+    bottom.appendChild(h('span', 'find-chip-tag', 'OpenTalk Owner'));
+    const actions = h('div', 'find-actions');
+    const msg = h('button', 'btn find-message');
+    msg.type = 'button';
+    msg.appendChild(lineIcon('chat', 'find-message-icon'));
+    msg.appendChild(h('span', '', 'Message Owner'));
+    msg.addEventListener('click', () => messageUser(owner));
+    actions.appendChild(msg);
+    bottom.appendChild(actions);
+    card.appendChild(bottom);
+    return card;
+  }
+
   async function loadPeople() {
     const list = document.getElementById('find-list');
     if (!list) return;
@@ -147,6 +183,9 @@
       const data = await api(`/api/people${queryString()}`);
       setOnlineCount(data.onlineCount);
       list.textContent = '';
+      if (data.owner && !findState.q && findState.filter === 'all') {
+        list.appendChild(ownerCard(data.owner));
+      }
       if (!data.people.length) {
         list.appendChild(h('p', 'find-empty',
           'No people found. Try another search or filter.'));

@@ -6,8 +6,8 @@
 <title>OpenTalk — Log in with email, chat without a SIM</title>
 <meta name="description" content="OpenTalk: log in with an email code and chat with friends by @username. No need to show your number.">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/style.css?v=20261222z18">
-<link rel="stylesheet" href="/find.css?v=20261222z18">
+<link rel="stylesheet" href="/style.css?v=20261222z21">
+<link rel="stylesheet" href="/find.css?v=20261222z21">
 </head>
 <body>
 <div id="maintenance-banner" class="maintenance-banner" hidden></div>
@@ -848,6 +848,7 @@ setTimeout(function () {
   <div class="sheet">
     <h2 id="sheet-title">New chat</h2>
     <div id="sheet-new-chat">
+      <div id="sheet-owner-contact"></div>
       <label for="sheet-username">Friend @username</label>
       <input id="sheet-username" type="text" placeholder="friend_username">
       <div id="sheet-search-results"></div>
@@ -867,7 +868,7 @@ setTimeout(function () {
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js?v=20261222z18"></script>
-<script src="/find.js?v=20261222z18"></script>
+<script src="/app.js?v=20261222z21"></script>
+<script src="/find.js?v=20261222z21"></script>
 </body>
 </html>

@@ -1089,8 +1089,29 @@ function userRow(u, onClick) {
 }
 
 // ---------------------------------------------------------------- sheet
+async function loadOwnerContactRow() {
+  const box = $('sheet-owner-contact');
+  if (!box) return;
+  box.textContent = '';
+  try {
+    const data = await api('/api/people');
+    if (!data.owner) return;
+    const owner = data.owner;
+    const row = el('button', 'user-row owner-contact-row');
+    row.type = 'button';
+    row.appendChild(avatarNode(owner.name, owner.username, owner.online, owner.avatar, owner));
+    const main = el('div', 'chat-row-main');
+    main.appendChild(el('div', 'chat-name', 'Contact with Owner'));
+    main.appendChild(el('div', 'chat-sub',
+      `${owner.name || 'Owner'} · @${owner.username} · ${owner.online ? 'online now' : 'offline — AI Assistant will reply'}`));
+    row.appendChild(main);
+    row.addEventListener('click', () => startDm(owner.username));
+    box.appendChild(row);
+  } catch { /* owner row na aaye to new chat waise hi chalega */ }
+}
 function openSheet(kind) {
   $('sheet-backdrop').hidden = false;
+  if (kind === 'chat') loadOwnerContactRow();
   $('sheet-error').textContent = '';
   $('sheet-new-chat').hidden = kind !== 'chat';
   $('sheet-new-group').hidden = kind !== 'group';
@@ -1604,7 +1625,13 @@ function messageNode(m) {
       node.appendChild(video);
     }
     if (m.mediaUrl && m.fileName && m.type !== 'file') node.appendChild(fileBubbleNode(m));
-    if (m.type === 'gift') node.appendChild(giftMessageNode(m));
+    if (m.aiAssistant) node.appendChild(el('div', 'ai-assistant-label', 'AI Assistant'));
+    if (m.type === 'gif' && m.gifUrl) {
+      const img = document.createElement('img');
+      img.src = m.gifUrl; img.alt = m.gifLabel || 'GIF'; img.loading = 'lazy';
+      img.className = 'msg-gif';
+      node.appendChild(img);
+    } else if (m.type === 'gift') node.appendChild(giftMessageNode(m));
     else if (m.type === 'poll' && m.poll) node.appendChild(pollNode(m));
     else if (m.type === 'location' && m.location) node.appendChild(locationNode(m));
     else if (m.body) node.appendChild(el('div', m.type === 'sticker' ? 'msg-body sticker-msg' : 'msg-body', m.body));
@@ -8503,34 +8530,101 @@ function openAttachMenu() {
     body.appendChild(sheetActionBtn('Correction help', 'pen-check', () => { close(); correctLastMessage(); }));
   });
 }
+const EMOJI_GROUPS = [
+  ['Smileys', '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 🙃 😉 😌 😍 🥰 😘 😗 😙 😚 😋 😛 😝 😜 🤪 🤨 🧐 🤓 😎 🥸 🤩 🥳 😏 😒 😞 😔 😟 😕 🙁 ☹️ 😣 😖 😫 😩 🥺 😢 😭 😤 😠 😡 🤬 🤯 😳 🥵 🥶 😱 😨 😰 😥 😓 🤗 🤔 🤭 🤫 🤥 😶 😐 😑 😬 🙄 😯 😦 😧 😮 😲 🥱 😴 🤤 😪 😵 🤐 🥴 🤢 🤮 🤧 😷 🤒 🤕 🤑 🤠 😈 👿 👹 👺 🤡 💩 👻 💀 ☠️ 👽 👾 🤖 🎃'],
+  ['Love & hands', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❣️ 💕 💞 💓 💗 💖 💘 💝 💟 ☮️ ✝️ ☪️ 🕉️ ☸️ ✡️ 🔯 🕎 ☯️ ☦️ 🛐 ⛎ ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ 🆔 ⚛️ 🉑 ☢️ ☣️ 📴 📳 🈶 🈚 🈸 🈺 🈷️ ✴️ 🆚 💮 🉐 ㊙️ ㊗️ 🈴 🈵 🈹 🈲 🅰️ 🅱️ 🆎 🆑 🅾️ 🆘 ❌ ⭕ 🛑 ⛔ 📛 🚫 💯 💢 ♨️ 🚷 🚯 🚳 🚱 🔞 📵 🚭 ❗ ❕ ❓ ❔ ‼️ ⁉️ 🔅 🔆 〽️ ⚠️ 🚸 🔱 ⚜️ 🔰 ♻️ ✅ 🈯 💹 ❇️ ✳️ ❎ 🌐 💠 Ⓜ️ 🌀 💤 🏧 🚾 ♿ 🅿️ 🈳 🈂️ 🛂 🛃 🛄 🛅 🚹 🚺 🚼 ⚧️ 🚻 🚮 🎦 📶 🈁 🔣 ℹ️ 🔤 🔡 🔠 🆖 🆗 🆙 🆒 🆕 🆓 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔢 #️⃣ *️⃣ ⏏️ ▶️ ⏸️ ⏯️ ⏹️ ⏺️ ⏭️ ⏮️ ⏩ ⏪ ⏫ ⏬ ◀️ 🔼 🔽 ➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ ↙️ ↖️ ↕️ ↔️ ↪️ ↩️ ⤴️ ⤵️ 🔀 🔁 🔂 🔄 🔃 🎵 🎶 ➕ ➖ ➗ ✖️ ♾️ 💲 💱 ™️ ©️ ®️ 👁️‍🗨️ 🔚 🔙 🔛 🔝 🔜 〰️ ➰ ➿ ✔️ ☑️ 🔘 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪ 🟤 🔺 🔻 🔸 🔹 🔶 🔷 🔳 🔲 ▪️ ▫️ ◾ ◽ ◼️ ◻️ 🟥 🟧 🟨 🟩 🟦 🟪 ⬛ ⬜ 🟫 🔈 🔇 🔉 🔊 🔔 🔕 📣 📢 💬 💭 🗯️ ♠️ ♣️ ♥️ ♦️ 🃏 🀄 🕐 🕑 🕒 🕓 🕔 🕕 🕖 🕗 🕘 🕙 🕚 🕛 🕜 🕝 🕞 🕟 🕠 🕡 🕢 🕣 🕤 🕥 🕦 🕧'],
+  ['People', '👋 🤚 🖐️ ✋ 🖖 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🫀 🫁 🦷 🦴 👀 👁️ 👅 👄 💋 🩸 👶 🧒 👦 👧 🧑 👱 👨 🧔 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🧏 🙇 🤦 🤷 👮 🕵️ 💂 🥷 👷 🤴 👸 👳 👲 🧕 🤵 👰 🤰 🤱 👼 🎅 🤶 🦸 🦹 🧙 🧚 🧛 🧜 🧝 🧞 🧟 🧌 💆 💇 🚶 🧍 🧎 🏃 💃 🕺 🕴️ 👯 🧖 🧗 🤺 🏇 ⛷️ 🏂 🏌️ 🏄 🚣 🏊 ⛹️ 🏋️ 🚴 🚵 🤸 🤼 🤽 🤾 🤹 🧘 🛀 🛌 👭 👫 👬 💏 💑 👪 🗣️ 👤 👥 🫂 👣'],
+  ['Animals & nature', '🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐻‍❄️ 🐨 🐯 🦁 🐮 🐷 🐽 🐸 🐵 🙈 🙉 🙊 🐒 🐔 🐧 🐦 🐤 🐣 🐥 🦆 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🪱 🐛 🦋 🐌 🐞 🐜 🪰 🪲 🪳 🦟 🦗 🕷️ 🕸️ 🦂 🐢 🐍 🦎 🦖 🦕 🐙 🦑 🦐 🦞 🦀 🐡 🐠 🐟 🐬 🐳 🐋 🦈 🐊 🐅 🐆 🦓 🦍 🦧 🐘 🦛 🦏 🐪 🐫 🦒 🦘 🦬 🐃 🐂 🐄 🐎 🐖 🐏 🐑 🦙 🐐 🦌 🐕 🐩 🦮 🐕‍🦺 🐈 🐈‍⬛ 🪶 🐓 🦃 🦤 🦚 🦜 🦢 🦩 🕊️ 🐇 🦝 🦨 🦡 🦫 🦦 🦥 🐁 🐀 🐿️ 🦔 🌵 🎄 🌲 🌳 🌴 🪵 🌱 🌿 ☘️ 🍀 🎍 🪴 🎋 🍃 🍂 🍁 🍄 🐚 🪨 🌾 💐 🌷 🌹 🥀 🌺 🌸 🌼 🌻 🌞 🌝 🌛 🌜 🌚 🌕 🌖 🌗 🌘 🌑 🌒 🌓 🌔 🌙 🌎 🌍 🌏 🪐 💫 ⭐ 🌟 ✨ ⚡ ☄️ 💥 🔥 🌪️ 🌈 ☀️ 🌤️ ⛅ 🌥️ ☁️ 🌦️ 🌧️ ⛈️ 🌩️ 🌨️ ❄️ ☃️ ⛄ 🌬️ 💨 💧 💦 ☔ ☂️ 🌊 🌫️'],
+  ['Food', '🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍈 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🍆 🥑 🥦 🥬 🥒 🌶️ 🫑 🌽 🥕 🫒 🧄 🧅 🥔 🍠 🥐 🥯 🍞 🥖 🥨 🧀 🥚 🍳 🧈 🥞 🧇 🥓 🥩 🍗 🍖 🦴 🌭 🍔 🍟 🍕 🫓 🥪 🥙 🧆 🌮 🌯 🫔 🥗 🥘 🫕 🥫 🍝 🍜 🍲 🍛 🍣 🍱 🥟 🦪 🍤 🍙 🍚 🍘 🍥 🥠 🥮 🍢 🍡 🍧 🍨 🍦 🥧 🧁 🍰 🎂 🍮 🍭 🍬 🍫 🍿 🍩 🍪 🌰 🥜 🍯 🥛 🍼 🫖 ☕ 🍵 🧃 🥤 🧋 🍶 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🧉 🍾 🧊 🥄 🍴 🍽️ 🥣 🥡 🥢 🧂'],
+  ['Activities', '⚽ 🏀 🏈 ⚾ 🥎 🎾 🏐 🏉 🥏 🎱 🪀 🏓 🏸 🏒 🏑 🥍 🏏 🪃 🥅 ⛳ 🪁 🏹 🎣 🤿 🥊 🥋 🎽 🛹 🛼 🛷 ⛸️ 🥌 🎿 ⛷️ 🏂 🪂 🏋️ 🤼 🤸 ⛹️ 🤺 🤾 🏌️ 🏇 🧘 🏄 🏊 🤽 🚣 🧗 🚵 🚴 🏆 🥇 🥈 🥉 🏅 🎖️ 🏵️ 🎗️ 🎫 🎟️ 🎭 🎨 🎬 🎤 🎧 🎼 🎹 🥁 🪘 🎷 🎺 🪗 🎸 🪕 🎻 🎲 ♟️ 🎯 🎳 🎮 🎰 🧩'],
+  ['Travel', '🚗 🚕 🚙 🚌 🚎 🏎️ 🚓 🚑 🚒 🚐 🛻 🚚 🚛 🚜 🦽 🦼 🛴 🚲 🛵 🏍️ 🛺 🚨 🚔 🚍 🚘 🚖 🚡 🚠 🚟 🚃 🚋 🚞 🚝 🚄 🚅 🚈 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 🛩️ 💺 🛰️ 🚀 🛸 🚁 🛶 ⛵ 🚤 🛥️ 🛳️ ⛴️ 🚢 ⚓ 🪝 ⛽ 🚧 🚦 🚥 🗺️ 🗿 🗽 🗼 🏰 🏯 🏟️ 🎡 🎢 🎠 ⛲ ⛱️ 🏖️ 🏝️ 🏜️ 🌋 ⛰️ 🏔️ 🗻 🏕️ ⛺ 🛖 🏠 🏡 🏘️ 🏚️ 🏗️ 🏭 🏢 🏬 🏣 🏤 🏥 🏦 🏨 🏪 🏫 🏩 💒 🏛️ ⛪ 🕌 🕍 🛕 🕋 ⛩️ 🛤️ 🛣️ 🗾 🎑 🏞️ 🌅 🌄 🌠 🎇 🎆 🌇 🌆 🏙️ 🌃 🌌 🌉 🌁'],
+  ['Objects', '⌚ 📱 📲 💻 ⌨️ 🖥️ 🖨️ 🖱️ 🖲️ 🕹️ 🗜️ 💽 💾 💿 📀 📼 📷 📸 📹 🎥 📽️ 🎞️ 📞 ☎️ 📟 📠 📺 📻 🎙️ 🎚️ 🎛️ 🧭 ⏱️ ⏲️ ⏰ 🕰️ ⌛ ⏳ 📡 🔋 🔌 💡 🔦 🕯️ 🪔 🧯 🛢️ 💸 💵 💴 💶 💷 🪙 💰 💳 💎 ⚖️ 🪜 🧰 🔧 🔨 ⚒️ 🛠️ ⛏️ 🪚 🔩 ⚙️ 🪤 🧱 ⛓️ 🧲 🔫 💣 🧨 🪓 🔪 🗡️ ⚔️ 🛡️ 🚬 ⚰️ 🪦 ⚱️ 🏺 🔮 📿 🧿 💈 ⚗️ 🔭 🔬 🕳️ 🩹 🩺 💊 💉 🩸 🧬 🦠 🧫 🧪 🌡️ 🧹 🪠 🧺 🧻 🚽 🚰 🚿 🛁 🛀 🧼 🪥 🪒 🧽 🪣 🧴 🛎️ 🔑 🗝️ 🚪 🪑 🛋️ 🛏️ 🛌 🧸 🪆 🖼️ 🪞 🪟 🛍️ 🛒 🎁 🎈 🎏 🎀 🪄 🪅 🎊 🎉 🎎 🏮 🎐 🧧 ✉️ 📩 📨 📧 💌 📥 📤 📦 🏷️ 🪧 📪 📫 📬 📭 📮 📯 📜 📃 📄 📑 🧾 📊 📈 📉 🗒️ 🗓️ 📆 📅 🗑️ 📇 🗃️ 🗳️ 🗄️ 📋 📁 📂 🗂️ 🗞️ 📰 📓 📔 📒 📕 📗 📘 📙 📚 📖 🔖 🧷 🔗 📎 🖇️ 📐 📏 🧮 📌 📍 ✂️ 🖊️ 🖋️ ✒️ 🖌️ 🖍️ 📝 ✏️ 🔍 🔎 🔏 🔐 🔒 🔓'],
+];
 async function openStickerSheet(closePrev) {
   if (closePrev) closePrev();
-  openGenericSheet('Stickers', async (body, close) => {
-    body.appendChild(el('p', 'muted small', 'Loading stickers…'));
+  openGenericSheet('Emoji, GIF & Stickers', async (body, close) => {
+    const tabs = el('div', 'picker-tabs');
+    const content = el('div', 'picker-content');
+    body.append(tabs, content);
+    let stickers = [];
+    let gifs = [];
     try {
       const data = await api('/api/stickers');
-      body.textContent = '';
-      const grid = el('div', 'sticker-grid');
-      for (const s of data.stickers) {
-        const b = el('button', 'sticker-btn'); b.type = 'button';
-        b.append(el('span', 'sticker-emoji', s.emoji), el('span', 'small', s.label));
-        b.addEventListener('click', async () => {
-          if (!state.currentChat || b.disabled) return;
-          grid.querySelectorAll('button').forEach((x) => { x.disabled = true; });
-          try {
-            const data = await api(`/api/chats/${state.currentChat.id}/sticker`, { method: 'POST', body: { stickerId: s.id } });
-            if (data.message) upsertMessage(data.message);
-            loadChats();
-            close();
-          } catch (e) {
-            grid.querySelectorAll('button').forEach((x) => { x.disabled = false; });
-            alert(e.message);
+      stickers = data.stickers || [];
+      gifs = data.gifs || [];
+    } catch (e) { /* emoji phir bhi chalega */ }
+    function setTab(name) {
+      tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+      content.textContent = '';
+      if (name === 'emoji') {
+        for (const [group, list] of EMOJI_GROUPS) {
+          content.appendChild(el('p', 'picker-group-title', group));
+          const grid = el('div', 'emoji-grid');
+          for (const emoji of list.split(' ')) {
+            const b = el('button', 'emoji-btn', emoji); b.type = 'button';
+            b.setAttribute('aria-label', `Emoji ${emoji}`);
+            b.addEventListener('click', () => {
+              const input = $('composer-input');
+              if (input) { input.value += emoji; input.focus(); input.dispatchEvent(new Event('input', { bubbles: true })); }
+            });
+            grid.appendChild(b);
           }
-        });
-        grid.appendChild(b);
+          content.appendChild(grid);
+        }
+      } else if (name === 'gif') {
+        if (!gifs.length) { content.appendChild(el('p', 'muted small', 'GIF could not load. Try again.')); return; }
+        const grid = el('div', 'gif-grid');
+        for (const g of gifs) {
+          const b = el('button', 'gif-btn'); b.type = 'button';
+          const img = document.createElement('img');
+          img.src = g.url; img.alt = g.label; img.loading = 'lazy';
+          b.append(img, el('span', 'small', g.label));
+          b.addEventListener('click', async () => {
+            if (!state.currentChat || b.disabled) return;
+            grid.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+            try {
+              const data = await api(`/api/chats/${state.currentChat.id}/gif`, { method: 'POST', body: { gifId: g.id } });
+              if (data.message) upsertMessage(data.message);
+              loadChats();
+              close();
+            } catch (e) {
+              grid.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+              alert(e.message);
+            }
+          });
+          grid.appendChild(b);
+        }
+        content.appendChild(grid);
+      } else {
+        if (!stickers.length) { content.appendChild(el('p', 'muted small', 'Stickers could not load. Try again.')); return; }
+        const grid = el('div', 'sticker-grid');
+        for (const s of stickers) {
+          const b = el('button', 'sticker-btn'); b.type = 'button';
+          b.append(el('span', 'sticker-emoji', s.emoji), el('span', 'small', s.label));
+          b.addEventListener('click', async () => {
+            if (!state.currentChat || b.disabled) return;
+            grid.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+            try {
+              const data = await api(`/api/chats/${state.currentChat.id}/sticker`, { method: 'POST', body: { stickerId: s.id } });
+              if (data.message) upsertMessage(data.message);
+              loadChats();
+              close();
+            } catch (e) {
+              grid.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+              alert(e.message);
+            }
+          });
+          grid.appendChild(b);
+        }
+        content.appendChild(grid);
       }
-      body.appendChild(grid);
-    } catch (e) { body.textContent = e.message; }
+    }
+    for (const [name, label] of [['emoji', 'Emoji'], ['gif', 'GIF'], ['sticker', 'Stickers']]) {
+      const b = el('button', 'picker-tab', label); b.type = 'button'; b.dataset.tab = name;
+      b.addEventListener('click', () => setTab(name));
+      tabs.appendChild(b);
+    }
+    setTab('emoji');
   });
 }
 function openPollSheet(closePrev) {
@@ -9458,17 +9552,18 @@ function openGiveCoinsSheet(profile) {
 }
 // ---- Gifts & Coins (coins kamaye jate hain, khareede nahi jate) ----
 const GIFT_IMAGE_IDS = new Set(['flower','heart','tea','candy','balloon','chocolate','teddy','star','book','coffee','cake','medal','trophy','guitar','camera','bicycle','gem','ring','crown','car','yacht','plane','rocket','island','castle','palace','coin']);
+const GIFT_PNG_IDS = new Set(['icecream','donut','pizza','burger','juice','popcorn','cupcake','lollipop','butterfly','rainbow','panda','cat','dog','unicorn','perfume','watch','sunglasses','shoes','handbag','headphones','microphone','piano','violin','skateboard','basketball','football','helicopter','train','hotair','ferris','dragon','phoenix','treasure','throne','station','galaxy']);
 function giftIconNode(gift, className = 'gift-icon') {
   const wrap = el('span', className);
   wrap.style.background = (gift && gift.color) || '#7a5af8';
   wrap.appendChild(iconNode((gift && gift.icon) || 'gift'));
   // gift.id event ki id ho sakti hai; asal gift pehchan giftId/icon hai (Palace -> palace.webp).
   const rawImageId = gift && (gift.giftId || (gift.icon === 'bike' ? 'bicycle' : gift.icon) || gift.id);
-  const imageId = GIFT_IMAGE_IDS.has(rawImageId) ? rawImageId : null;
+  const imageId = (GIFT_IMAGE_IDS.has(rawImageId) || GIFT_PNG_IDS.has(rawImageId)) ? rawImageId : null;
   if (imageId) {
     const img = document.createElement('img');
     img.className = 'gift-icon-img';
-    img.src = `/gifts/${imageId}.webp?v=1`;
+    img.src = `/gifts/${imageId}.${GIFT_PNG_IDS.has(imageId) ? 'png' : 'webp'}?v=2`;
     img.alt = '';
     img.loading = 'lazy';
     img.decoding = 'async';
@@ -9583,7 +9678,7 @@ async function openGiftSheet(options = {}) {
         lastTier = gift.tier;
         const tierHead = el('div', 'gift-tier-head');
         tierHead.append(el('strong', '', lastTier === 'Everyday' ? 'Everyday gifts' : lastTier === 'Special' ? 'Special gifts' : 'Luxury gifts'),
-          el('span', 'muted small', lastTier === 'Everyday' ? '5-20 coins · send daily' : lastTier === 'Special' ? '25-200 coins' : '300-5000 coins · save up'));
+          el('span', 'muted small', lastTier === 'Everyday' ? '5-23 coins · send daily' : lastTier === 'Special' ? '25-275 coins' : '300-5000 coins · save up'));
         grid.appendChild(tierHead);
         tierGrid = el('div', 'gift-grid');
         grid.appendChild(tierGrid);
@@ -9595,13 +9690,13 @@ async function openGiftSheet(options = {}) {
       btn.disabled = !wallet.unlimited && (wallet.frozen || wallet.balance < gift.cost);
       btn.append(giftIconNode(gift, 'gift-icon gift-icon-large'),
         el('strong', '', gift.name),
-        el('span', 'gift-cost', `${gift.cost} coins`));
+        el('span', 'gift-cost', `${gift.cost} coins · they get ${Math.floor(gift.cost * 40 / 100)}`));
       if (!wallet.unlimited && wallet.balance < gift.cost) btn.appendChild(el('span', 'muted small', 'Not enough coins'));
       btn.addEventListener('click', async () => {
         if (sending) return;
         if (!confirm(wallet.unlimited
-          ? `Send ${gift.name} gift to @${recipient.username}? Owner unlimited: no coins will be taken.`
-          : `Send ${gift.name} gift to @${recipient.username} for ${gift.cost} coins?`)) return;
+          ? `Send ${gift.name} gift to @${recipient.username}? Owner unlimited: no coins will be taken. They will receive ${Math.floor(gift.cost * 40 / 100)} coins, 40%.`
+          : `Send ${gift.name} gift to @${recipient.username} for ${gift.cost} coins? They will receive ${Math.floor(gift.cost * 40 / 100)} coins, 40%.`)) return;
         sending = true;
         err.textContent = '';
         grid.querySelectorAll('button').forEach((b) => { b.disabled = true; });
@@ -9655,7 +9750,7 @@ async function openGiftSheet(options = {}) {
       body.appendChild(checkin);
     }
     body.appendChild(el('p', 'muted small coin-note',
-      'Coins cannot be bought with money. Earn them by daily check-in, moments, corrections and voice rooms.'));
+      'Coins cannot be bought with money. Earn them by daily check-in, moments, corrections and voice rooms. When someone receives a gift, 40% of its coins are added to their balance.'));
   });
 }
 function openChatGiftSheet() {
@@ -9864,6 +9959,14 @@ const GIFT_FX_MODE = {
   rocket: 'rise', plane: 'rise', yacht: 'rise', car: 'rise', bicycle: 'rise', guitar: 'rise', camera: 'rise',
   star: 'twinkle', gem: 'twinkle', crown: 'twinkle', medal: 'twinkle', trophy: 'twinkle',
   island: 'twinkle', castle: 'twinkle', palace: 'twinkle', coin: 'twinkle',
+  icecream: 'bounce', donut: 'spin', pizza: 'bounce', burger: 'bounce', juice: 'sway',
+  popcorn: 'fall', cupcake: 'bounce', lollipop: 'spin', butterfly: 'float', rainbow: 'zoom',
+  panda: 'bounce', cat: 'bounce', dog: 'bounce', unicorn: 'float', perfume: 'twinkle',
+  watch: 'twinkle', sunglasses: 'zoom', shoes: 'bounce', handbag: 'sway', headphones: 'zoom',
+  microphone: 'bounce', piano: 'fall', violin: 'sway', skateboard: 'spin', basketball: 'bounce',
+  football: 'spin', helicopter: 'rise', train: 'rise', hotair: 'float', ferris: 'spin',
+  dragon: 'float', phoenix: 'rise', treasure: 'twinkle', throne: 'zoom', station: 'twinkle',
+  galaxy: 'spin',
 };
 function playGiftEffect(gift) {
   if (!effectsOn() || !gift) return;
@@ -9871,7 +9974,7 @@ function playGiftEffect(gift) {
   const cost = Number(gift.cost) || 0;
   const big = cost >= 300;
   const count = big ? 26 : cost >= 50 ? 16 : 10;
-  const mode = GIFT_FX_MODE[gift.id || (gift.icon === 'bike' ? 'bicycle' : gift.icon)] || 'twinkle';
+  const mode = gift.effect || GIFT_FX_MODE[gift.giftId || gift.id || (gift.icon === 'bike' ? 'bicycle' : gift.icon)] || 'twinkle';
   for (let i = 0; i < count; i += 1) {
     const p = el('span', `fx-particle fx-${mode}`);
     p.style.left = `${4 + Math.random() * 92}%`;

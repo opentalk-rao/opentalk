@@ -109,3 +109,4 @@ html[data-theme="light"] .find-empty{background:#fff}
 .find-search-icon svg{width:22px;height:22px}
 .find-place-icon svg,.find-chip-icon svg{width:16px;height:16px}
 .find-message-icon svg{width:19px;height:19px}
+.find-owner-card { border-color: rgba(124,58,237,.65); box-shadow: 0 0 24px rgba(124,58,237,.28); }
