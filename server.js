@@ -1065,6 +1065,12 @@ function isAdminUser(u) { return !!u && !u.is_bot && String(u.email || '').toLow
 // Owner = admin email wala asal account (owner tick bhi usi ko milta hai).
 // Sirf wahi unlimited hai; kisi aur ko owner badge mil jaye to bhi nahi.
 function isOwnerUser(u) { return isAdminUser(u); }
+// Owner AI Assistant mode: auto = sirf owner offline par, on = owner online
+// ho tab bhi bot reply sambhalega, off = bot bilkul band, owner khud reply karega.
+function ownerAssistantMode() {
+  const mode = getSetting('owner_assistant_mode');
+  return ['auto', 'on', 'off'].includes(mode) ? mode : 'auto';
+}
 function isBotUser(u) { return !!u && !!u.is_bot; }
 function isHiddenBotId(userId) {
   if (!userId) return false;
@@ -1282,6 +1288,7 @@ function meUser(u) {
     notifPrefs: (()=>{try{return JSON.parse(u.notif_prefs||'{}')}catch{return{}}})(),
     coinBalance: u.is_bot ? 0 : ensureCoinWallet(u.id).balance,
     coinUnlimited: isOwnerUser(u),
+    ownerAssistantMode: isOwnerUser(u) ? ownerAssistantMode() : null,
     coinsFrozen: u.is_bot || isOwnerUser(u) ? false : !!ensureCoinWallet(u.id).frozen,
   };
 }
@@ -2286,7 +2293,11 @@ app.get('/api/people', requireAuth, requireProfile, (req, res) => {
   ).get(ADMIN_EMAIL);
   const owner = ownerRow && ownerRow.id !== req.user.id && !isBlockedEither(req.user.id, ownerRow.id)
     ? { ...publicUser(ownerRow), isOwner: true,
-        online: presence.has(ownerRow.id) && presence.get(ownerRow.id).size > 0 }
+        online: presence.has(ownerRow.id) && presence.get(ownerRow.id).size > 0,
+        assistantMode: ownerAssistantMode(),
+        assistantWillReply: ownerAssistantMode() === 'on'
+          || (ownerAssistantMode() === 'auto'
+            && !(presence.has(ownerRow.id) && presence.get(ownerRow.id).size > 0)) }
     : null;
   res.json({ ok: true, people, onlineCount, owner });
 });
@@ -9892,16 +9903,18 @@ function citizenReplyText(bot, human, body) {
 }
 
 // ---- Owner AI Assistant ----
-// Owner offline ho to uski DM me saaf "AI Assistant" likh kar jawab aata hai.
+// Owner ki DM me saaf "AI Assistant" likh kar jawab aata hai.
 // Bot Rao/Kishan ban kar jhooth nahi bolta, koi fake vaada nahi karta.
-// Owner online ho to bot bilkul reply nahi karta.
-function ownerAssistantReplyText(owner, human, body) {
+// Auto: sirf owner offline par. On: owner online ho tab bhi. Off: bilkul band.
+function ownerAssistantReplyText(owner, human, body, ownerOnline = false) {
   const ownerName = String(owner.name || 'Kishan').split(' ')[0];
   const firstName = String(human.name || 'friend').split(' ')[0];
   const text = String(body || '').toLowerCase();
   let reply = null;
   if (/^(hi|hii+|hello|hey|namaste|namaskar|ram ram|kaise ho|kaisa hai|kya haal)[\s!.]*$/.test(text.trim())) {
-    reply = `Hello ${firstName}! Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. OpenTalk ke baare me kuch poochhna hai to likhiye.`;
+    reply = ownerOnline
+      ? `Hello ${firstName}! Main ${ownerName} ka AI Assistant hu. ${ownerName} ne mujhe reply sambhalne ko kaha hai, main aapki madad kar sakta hu. OpenTalk ke baare me kuch poochhna hai to likhiye.`
+      : `Hello ${firstName}! Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. OpenTalk ke baare me kuch poochhna hai to likhiye.`;
   } else if (/gift|coin|40%|40 percent/.test(text)) {
     reply = 'OpenTalk me gift bhejne par jisko gift milta hai use gift ke coin ka 40% uske balance me mil jata hai. Jaise 5000 coin ke Palace gift par 2000 coin. Coin kamaye jate hain, khareede nahi jate.';
   } else if (/login|otp|email|account|sign|register|join/.test(text)) {
@@ -9915,16 +9928,20 @@ function ownerAssistantReplyText(owner, human, body) {
   } else if (/report|block|spam|fake|galat|pareshan|harass/.test(text)) {
     reply = 'Koi pareshan kare to uski profile ya chat se Block aur Report kar dijiye. Apna OTP, password ya paise kisi ko mat dijiye — OpenTalk kabhi code nahi maangta.';
   } else if (/owner|kishan|rao|admin|kab aayega|kab ayega|online kab|baat karni|baat karna/.test(text)) {
-    reply = `${ownerName} abhi online nahi hai. Aapka message yahi chat me rahega, ${ownerName} online aate hi padh lega. Tab tak kuch aur poochhna ho to main madad kar sakta hu.`;
+    reply = ownerOnline
+      ? `${ownerName} ne abhi reply mujhe sambhalne ko kaha hai. Aapka message yahi chat me rahega, ${ownerName} khud bhi padh sakta hai. Tab tak kuch aur poochhna ho to main madad kar sakta hu.`
+      : `${ownerName} abhi online nahi hai. Aapka message yahi chat me rahega, ${ownerName} online aate hi padh lega. Tab tak kuch aur poochhna ho to main madad kar sakta hu.`;
   } else if (/thank|dhanyavaad|dhanyavad|shukriya/.test(text)) {
     reply = `Welcome ${firstName}! Aur kuch madad chahiye to likh dijiye.`;
   } else if (/bye|alvida|chalta|chalti/.test(text)) {
-    reply = `Bye ${firstName}! ${ownerName} online aayega to aapka message padh lega.`;
+    reply = ownerOnline ? `Bye ${firstName}! Aapka message yahi chat me rahega.` : `Bye ${firstName}! ${ownerName} online aayega to aapka message padh lega.`;
   } else if (/feature|kya hai|kya kar|app me|opentalk/.test(text)) {
     reply = 'OpenTalk me chat, call, group, post, status, voice room, gift/coin, Find People aur videos — sab ek hi app me hai. Kisi khaas feature ke baare me poochhiye, main bata dunga.';
   }
   if (!reply) {
-    reply = `Samajh gaya ${firstName}, lekin iska pakka jawab mere paas nahi hai. Abhi ${ownerName} nahi hai — online aate hi bata dunga, aapka message yahi chat me rahega aur wo padh lega.`;
+    reply = ownerOnline
+      ? `Samajh gaya ${firstName}, lekin iska pakka jawab mere paas nahi hai. Aapka message yahi chat me rahega, ${ownerName} khud padh kar bata dega.`
+      : `Samajh gaya ${firstName}, lekin iska pakka jawab mere paas nahi hai. Abhi ${ownerName} nahi hai — online aate hi bata dunga, aapka message yahi chat me rahega aur wo padh lega.`;
   }
   return `🤖 AI Assistant: ${reply}`.slice(0, 1000);
 }
@@ -9936,8 +9953,11 @@ function maybeOwnerAssistantReply(chat, human, body) {
     if (!otherId) return null;
     const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(otherId);
     if (!owner || !isOwnerUser(owner) || owner.suspended) return null;
-    // Owner online ho to bot reply nahi karega.
-    if (presence.has(owner.id) && presence.get(owner.id).size > 0) return null;
+    const mode = ownerAssistantMode();
+    if (mode === 'off') return null; // bot band, owner khud reply karega
+    const ownerOnline = presence.has(owner.id) && presence.get(owner.id).size > 0;
+    // Auto me owner online ho to bot chup; On me online par bhi sambhalega.
+    if (mode === 'auto' && ownerOnline) return null;
     if (isBlockedEither(human.id, owner.id)) return null;
     // Spam rok: ek chat me ghante me 30 jawab, 10 second me 4 se zyada nahi.
     const recent = db.prepare(
@@ -9951,7 +9971,7 @@ function maybeOwnerAssistantReply(chat, human, body) {
     ).get(chat.id, now() - 10000).c;
     if (burst >= 4) return null;
     const reply = insertMessage(chat.id, owner.id,
-      ownerAssistantReplyText(owner, human, body), { aiAssistant: true });
+      ownerAssistantReplyText(owner, human, body, ownerOnline), { aiAssistant: true });
     broadcastMessage(reply);
     return reply;
   } catch (e) {
@@ -12730,6 +12750,24 @@ app.get('/api/users/:username/gifts', requireAuth, requireProfile, (req, res) =>
     return res.status(404).json({ ok: false, error: 'User not found.' });
   }
   res.json({ ok: true, gifts: giftSummaryFor(target.id) });
+});
+// Owner bot icon se AI Assistant ka mode badalta hai. Sirf owner/admin.
+app.get('/api/owner/assistant', requireAuth, requireProfile, requireAdmin, (req, res) => {
+  res.json({ ok: true, mode: ownerAssistantMode() });
+});
+app.post('/api/owner/assistant', requireAuth, requireProfile, requireAdmin, writeLimiter, (req, res) => {
+  const mode = String((req.body || {}).mode || '').trim().toLowerCase();
+  if (!['auto', 'on', 'off'].includes(mode)) {
+    return res.status(400).json({ ok: false, error: 'Choose Auto, On or Off for the AI Assistant.' });
+  }
+  setSetting('owner_assistant_mode', mode);
+  auditAdmin(req, 'owner_assistant_mode', 'owner', req.user.id, mode);
+  res.json({ ok: true, mode, user: meUser(req.user),
+    message: mode === 'on'
+      ? 'AI Assistant is on. It will reply even while you are online.'
+      : mode === 'off'
+        ? 'AI Assistant is off. You will reply yourself.'
+        : 'AI Assistant is on Auto. It replies only while you are offline.' });
 });
 // Owner kisi bhi asal user ko coin de sakta hai. Owner ke coin nahi katte
 // (unlimited), dusre ke balance me asal me judte hain aur history me dikhta hai.
