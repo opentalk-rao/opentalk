@@ -1961,9 +1961,10 @@ function renderTypingLine() {
   const names = [...(state.typingUsers || new Map()).keys()];
   line.hidden = !names.length;
   if (names.length) {
+    const shown = names.map((n) => (n === 'AI Assistant' ? n : `@${n}`));
     line.textContent = names.length === 1
-      ? `@${names[0]} is typing…`
-      : `${names.map((n) => `@${n}`).join(', ')} are typing…`;
+      ? `${shown[0]} is typing…`
+      : `${shown.join(', ')} are typing…`;
   }
 }
 function hideTypingLine() {
@@ -2666,15 +2667,17 @@ function connectSocket() {
     // Reconnect par bhi koi purana sending atka ho to retry haal me lao.
     markStuckSendingAsFailed();
   });
-  socket.on('typing', ({ chatId, username, isTyping }) => {
+  socket.on('typing', ({ chatId, username, isTyping, aiAssistant }) => {
     if (!state.currentChat || chatId !== state.currentChat.id) return;
     state.typingUsers = state.typingUsers || new Map();
+    // Bot typing kare to saaf "AI Assistant" dikhe, owner ka naam nahi.
+    const label = aiAssistant ? 'AI Assistant' : username;
     if (isTyping) {
-      state.typingUsers.set(username, Date.now());
+      state.typingUsers.set(label, Date.now());
       clearTimeout(state.typingHideTimer);
       state.typingHideTimer = setTimeout(hideTypingLine, 3500);
     } else {
-      state.typingUsers.delete(username);
+      state.typingUsers.delete(label);
     }
     renderTypingLine();
   });
@@ -9514,10 +9517,11 @@ document.querySelectorAll('[data-settings]').forEach((row) => {
 });
 
 
-// Owner bot icon: Auto (offline par), On (online par bhi), Off (bot band).
+// Owner bot icon: Auto/On par bot hamesha sambhalega (online ho ya offline,
+// owner chup-chaap dekh sakta hai), sirf Off par bot band.
 // Sirf owner ko dikhta hai; bot hamesha "AI Assistant" label ke saath reply karta hai.
 function ownerAssistantModeLabel(mode) {
-  return mode === 'on' ? 'On' : mode === 'off' ? 'Off' : 'Auto';
+  return mode === 'off' ? 'Off' : 'Auto';
 }
 function syncOwnerAssistantUi() {
   const me = state.me;
@@ -9526,12 +9530,12 @@ function syncOwnerAssistantUi() {
   const btn = $('btn-owner-assistant');
   if (btn) {
     btn.hidden = !isOwner;
-    btn.classList.toggle('assistant-on', isOwner && mode === 'on');
+    btn.classList.toggle('assistant-on', isOwner && mode !== 'off');
     btn.title = `AI Assistant: ${ownerAssistantModeLabel(mode)}`;
     btn.setAttribute('aria-label', `AI Assistant settings, currently ${ownerAssistantModeLabel(mode)}`);
   }
   const dot = $('owner-assistant-dot');
-  if (dot) dot.hidden = !(isOwner && mode === 'on');
+  if (dot) dot.hidden = !(isOwner && mode !== 'off');
   const row = $('btn-owner-assistant-row');
   if (row) row.hidden = !isOwner;
   const stateEl = $('owner-assistant-state');
@@ -9544,19 +9548,19 @@ function openOwnerAssistantSheet() {
     body.appendChild(el('p', 'muted small',
       'The bot always replies with a clear "AI Assistant" label. It never pretends to be you.'));
     const options = [
-      ['on', 'On — bot handles replies', 'Replies even while you are online.'],
-      ['auto', 'Auto — only while offline', 'You reply yourself while online.'],
+      ['auto', 'Auto — bot handles replies', 'Online ho ya offline, bot hi reply karega. Aap chup-chaap dekh sakte hain.'],
       ['off', 'Off — bot is off', 'No bot replies. You reply yourself.'],
     ];
     for (const [mode, label, note] of options) {
-      const btn = el('button', `sheet-action-btn owner-assistant-option${mode === current ? ' active' : ''}`);
+      const shownCurrent = current === 'off' ? 'off' : 'auto';
+      const btn = el('button', `sheet-action-btn owner-assistant-option${mode === shownCurrent ? ' active' : ''}`);
       btn.type = 'button';
       btn.appendChild(iconNode('bot'));
       const text = el('span', 'owner-assistant-option-text');
       text.appendChild(el('strong', '', label));
       text.appendChild(el('span', 'muted small', note));
       btn.appendChild(text);
-      if (mode === current) btn.appendChild(iconNode('check'));
+      if (mode === shownCurrent) btn.appendChild(iconNode('check'));
       btn.addEventListener('click', async () => {
         btn.disabled = true;
         try {
