@@ -1534,6 +1534,57 @@ const writeLimiter = rateLimit({
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
+
+// ------------------------------------------------- in-app APK update
+// Naya APK release karte waqt: public/downloads/OpenTalk.apk badlo aur
+// neeche versionCode/versionName/notes badha do. Size aur sha256 asal
+// file se banta hai, isliye endpoint hamesha wahi file batata hai jo
+// download hogi. Purane APK (jisme updater nahi tha) ko ye peeche se
+// nahi mil sakta; v1.11 se aage ke update app ke andar aayenge.
+const APP_UPDATE = {
+  versionCode: 12,
+  versionName: '1.11',
+  notes: 'App ke andar update: naya version aane par app khud bataega aur yahi se update ho jayega. Gallery save, notification aur Browser page pehle jaise.',
+};
+const APP_APK_PATH = path.join(__dirname, 'public', 'downloads', 'OpenTalk.apk');
+let appApkCache = null; // { mtimeMs, size, sha256 }
+function appApkInfo() {
+  const stat = fs.statSync(APP_APK_PATH);
+  if (appApkCache && appApkCache.mtimeMs === stat.mtimeMs
+      && appApkCache.size === stat.size) return appApkCache;
+  const sha256 = crypto.createHash('sha256')
+    .update(fs.readFileSync(APP_APK_PATH)).digest('hex');
+  appApkCache = { mtimeMs: stat.mtimeMs, size: stat.size, sha256 };
+  return appApkCache;
+}
+app.get('/api/app-version', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  let info;
+  try {
+    info = appApkInfo();
+  } catch {
+    return res.status(503).json({ ok: false, error: 'Update file is not ready yet.' });
+  }
+  const origin = `${req.protocol}://${req.get('host')}`;
+  res.json({
+    ok: true,
+    versionCode: APP_UPDATE.versionCode,
+    versionName: APP_UPDATE.versionName,
+    downloadUrl: `${origin}/downloads/OpenTalk.apk`,
+    size: info.size,
+    sha256: info.sha256,
+    notes: APP_UPDATE.notes,
+  });
+});
+app.get('/downloads/OpenTalk.apk', (req, res) => {
+  if (!fs.existsSync(APP_APK_PATH)) {
+    return res.status(404).json({ ok: false, error: 'Update file is not ready yet.' });
+  }
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="OpenTalk.apk"');
+  res.sendFile(APP_APK_PATH);
+});
 app.get('/api/site-status', (req, res) => {
   const settings = siteSettings();
   res.json({
