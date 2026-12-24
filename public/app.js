@@ -635,7 +635,19 @@ async function enterApp() {
   loadCloseFriends();
   await loadChats();
   await openPendingQrUser();
+  if (window.__opentalkPendingChatId) {
+    const pendingChatId = window.__opentalkPendingChatId;
+    window.__opentalkPendingChatId = null;
+    openChat(pendingChatId);
+  }
 }
+// Android notification tap par APK ye bulata hai.
+window.__opentalkOpenChat = (chatId) => {
+  const id = Number(chatId);
+  if (!id) return;
+  if (state.me && state.me.profileComplete) openChatById(id);
+  else window.__opentalkPendingChatId = id;
+};
 function renderYou() {
   const me = state.me;
   fillAvatar($('you-avatar'), me.name, me.username, me.avatar, false, me);
@@ -1776,7 +1788,16 @@ $('chat-export').addEventListener('click', async () => {
     const data = await api(`/api/chats/${state.currentChat.id}/messages`);
     const lines = (data.messages || []).map((m) =>
       `[${new Date(m.createdAt).toLocaleString('en-IN')}] ${m.senderName || m.senderUsername || ''}: ${m.body || '[media]'}`);
-    const blob = new Blob([lines.join('\n') || 'No messages yet.'], { type: 'text/plain' });
+    const exportText = lines.join('\n') || 'No messages yet.';
+    if (window.OpenTalkNative && typeof window.OpenTalkNative.saveBase64 === 'function') {
+      let binary = '';
+      new TextEncoder().encode(exportText).forEach((byte) => {
+        binary += String.fromCharCode(byte);
+      });
+      window.OpenTalkNative.saveBase64('opentalk-chat.txt', 'text/plain', btoa(binary));
+      return;
+    }
+    const blob = new Blob([exportText], { type: 'text/plain' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'opentalk-chat.txt';
@@ -6016,6 +6037,17 @@ function extForMedia(url, blobType) {
 }
 async function downloadMedia(url, baseName) {
   if (!url) { showToast('No media found to download.'); return; }
+  // OpenTalk APK: native bridge login cookie ke saath file laakar
+  // MediaStore se gallery (Movies/Pictures/OpenTalk) me save karta hai.
+  // Browser wala blob download WebView me gallery tak nahi pahunchta tha.
+  if (window.OpenTalkNative && typeof window.OpenTalkNative.downloadUrl === 'function') {
+    const safeName = String(baseName || 'media').replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'media';
+    const ext = extForMedia(url, '');
+    window.OpenTalkNative.downloadUrl(
+      new URL(url, window.location.href).href, `opentalk-${safeName}.${ext}`, '');
+    showToast('Downloading… gallery me save hoga.');
+    return;
+  }
   showToast('Downloading…');
   try {
     const resp = await fetch(url);
