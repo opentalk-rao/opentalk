@@ -107,6 +107,6 @@ test('voice room UI: poori screen, 8 seat, listeners, comment + Send naam ke saa
   assert.doesNotMatch(css, /\.room-comment-send \{ border-radius: 50%; width: 44px/,
     'purana gol bina-naam button gaya ya override hua');
 
-  assert.match(html, /app\.js\?v=20261224a1/);
-  assert.match(html, /style\.css\?v=20261224a1/);
+  assert.match(html, /app\.js\?v=20261224b1/);
+  assert.match(html, /style\.css\?v=20261224b1/);
 });

@@ -14,7 +14,7 @@ test('APK gallery save bridge + notification chat open website me juda hai', () 
     'chat export bhi bridge se save hota hai');
   assert.ok(appJs.includes('window.__opentalkOpenChat'),
     'notification tap se chat khulta hai');
-  assert.match(html, /app\.js\?v=20261224a1/);
+  assert.match(html, /app\.js\?v=20261224b1/);
 });
 
 const tmpDb = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'opentalk-poll-')), 'test.db');

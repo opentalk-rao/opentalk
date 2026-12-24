@@ -80,6 +80,6 @@ test('Bot fast reply: socket message par turant typing, 1.5s ke andar jawab', as
 test('UI: AI Assistant typing label, cache-bust', () => {
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261224a1/);
+  assert.match(html, /app\.js\?v=20261224b1/);
   assert.match(app, /aiAssistant \? 'AI Assistant'/);
 });

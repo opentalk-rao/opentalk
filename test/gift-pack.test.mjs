@@ -102,7 +102,7 @@ test('UI: emoji group, GIF tab, naye effect, template note, cache-bust', async (
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261224a1/);
+  assert.match(html, /app\.js\?v=20261224b1/);
   assert.match(js, /EMOJI_GROUPS/);
   assert.match(js, /Emoji, GIF & Stickers/);
   assert.match(js, /GIFT_PNG_IDS/);

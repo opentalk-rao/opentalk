@@ -21,8 +21,8 @@ test('video/reels/shorts/youtube feature gaya, sirf Moments raha', () => {
   assert.ok(html.includes('id="pane-updates"'), 'Moments pane hai');
   assert.ok(html.includes('>Moments</button>'), 'Moments tab hai');
   assert.ok(html.includes('id="btn-post-moment"'), 'moment post button hai');
-  assert.match(html, /app\.js\?v=20261224a1/);
-  assert.match(html, /style\.css\?v=20261224a1/);
+  assert.match(html, /app\.js\?v=20261224b1/);
+  assert.match(html, /style\.css\?v=20261224b1/);
 });
 
 test('terms/privacy sahi hai: calls available, Google login chalta nahi dikhaya', () => {
