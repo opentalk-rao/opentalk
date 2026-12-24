@@ -8144,6 +8144,24 @@ document.querySelectorAll('[data-tool]').forEach((tile) => {
     }
   });
 });
+// In-app update: APK ke andar native updater check karta hai, download
+// karke Android installer kholta hai. Browser me latest APK ka link deta hai.
+async function checkForAppUpdate() {
+  if (window.OpenTalkNative && typeof window.OpenTalkNative.checkForUpdate === 'function') {
+    window.OpenTalkNative.checkForUpdate();
+    return;
+  }
+  try {
+    showToast('Checking for update…');
+    const resp = await fetch('/api/app-version', { cache: 'no-store' });
+    const data = await resp.json();
+    if (!resp.ok || !data.ok) throw new Error('no update info');
+    showToast(`Latest app version is v${data.versionName}. Downloading the APK…`);
+    location.href = data.downloadUrl;
+  } catch {
+    showToast('Could not check for update. Please try again.');
+  }
+}
 document.querySelectorAll('[data-settings]').forEach((row) => {
   row.addEventListener('click', () => {
     const key = row.dataset.settings;
@@ -8161,7 +8179,8 @@ document.querySelectorAll('[data-settings]').forEach((row) => {
     else if (key === 'dark') {
       setAppearance(document.documentElement.dataset.theme !== 'dark' ? 'dark' : 'light');
       showToast(document.documentElement.dataset.theme === 'dark' ? 'Dark mode on.' : 'Light mode on.');
-    } else if (key === 'about') { location.href = '/privacy'; }
+    } else if (key === 'update') { checkForAppUpdate(); }
+    else if (key === 'about') { location.href = '/privacy'; }
     else if (key === 'help') openSection('you-notif-section');
   });
 });
