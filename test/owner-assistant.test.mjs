@@ -104,7 +104,7 @@ test('UI: Contact with Owner card/row, AI label, privacy saaf, cache-bust', asyn
   const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const find = fs.readFileSync(new URL('../public/find.js', import.meta.url), 'utf8');
   const privacy = fs.readFileSync(new URL('../public/privacy.html', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z24/);
+  assert.match(html, /app\.js\?v=20261224a1/);
   assert.match(html, /id="sheet-owner-contact"/);
   assert.match(find, /Contact with Owner/);
   assert.match(find, /AI Assistant will reply/);

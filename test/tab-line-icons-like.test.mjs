@@ -22,7 +22,7 @@ test('active tab par violet gola glow aur neeche batti', () => {
   assert.match(css, /#7c3aed/);
   assert.match(css, /\.tab-bar \.tab\.active::after/);
   assert.match(css, /\.tab-badge\{[^}]*background:#ff2e4d/);
-  assert.match(index, /20261222z24/);
+  assert.match(index, /20261224a1/);
 });
 
 test('Moments like: khaali dil, bhara laal, double-tap safed dil', () => {

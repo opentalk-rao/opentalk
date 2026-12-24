@@ -37,7 +37,7 @@ test('koi undefined function call nahi (wallpaper/draft samet)', () => {
     + 'Notification Event CustomEvent MutationObserver IntersectionObserver ResizeObserver AbortController '
     + 'RTCPeerConnection RTCSessionDescription RTCIceCandidate MediaStream MediaRecorder AudioContext '
     + 'webkitAudioContext SpeechSynthesisUtterance SpeechRecognition webkitSpeechRecognition '
-    + 'io createImageBitmap BarcodeDetector XMLHttpRequest '
+    + 'io createImageBitmap TextEncoder TextDecoder BarcodeDetector XMLHttpRequest '
     // CSS/template text ke shabd, asal function call nahi:
     + 'gradient rgba translateX translateY rotate Archived Drafts Listeners photo'
   ).split(' '));

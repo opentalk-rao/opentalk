@@ -238,7 +238,7 @@ test('UI: coin card, gift sheet, icons, khareedna nahi likha, cache-bust', async
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const adminHtml = fs.readFileSync(new URL('../public/admin.html', import.meta.url), 'utf8');
-  assert.match(html, /app\.js\?v=20261222z24/);
+  assert.match(html, /app\.js\?v=20261224a1/);
   assert.match(html, /id="coin-card"/);
   assert.match(html, /id="btn-composer-gift"/);
   assert.match(js, /function openGiftSheet/);

@@ -13,5 +13,5 @@ test('koi fake profile photo nahi: asal photo ya naam ka akshar', () => {
   assert.ok(!fs.existsSync(new URL('avatars/', pub)), 'avatars folder gaya');
   assert.ok(appJs.includes('node.textContent = initials(name, username)'), 'photo na ho to akshar');
   assert.ok(appJs.includes('img.src = avatar;'), 'photo sirf asal user ki');
-  assert.match(html, /app\.js\?v=20261222z24/);
+  assert.match(html, /app\.js\?v=20261224a1/);
 });
