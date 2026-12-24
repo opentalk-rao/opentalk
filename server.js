@@ -3930,6 +3930,58 @@ app.get('/api/notifications', requireAuth, requireProfile, (req, res) => {
   ).get(req.user.id, isAdminUser(req.user) ? 1 : 0).c;
   res.json({ ok: true, notifications: rows.map(notificationView), unread });
 });
+
+// APK background notification ke liye halka poll: sirf login user ke apne
+// unread message (since se naye), muted chat chhod kar. latestId hamesha
+// user ke chat ka sabse naya message id hai taaki app dobara wahi na bheje.
+app.get('/api/notifications/poll', requireAuth, requireProfile, (req, res) => {
+  const since = Math.max(0, Math.min(Number(req.query.since) || 0, Number.MAX_SAFE_INTEGER));
+  const latest = db.prepare(
+    `SELECT COALESCE(MAX(m.id), 0) AS id FROM messages m
+     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?`
+  ).get(req.user.id).id;
+  const rows = db.prepare(
+    `SELECT m.id, m.chat_id, m.type, m.body, m.media_name, m.created_at,
+            c.type AS chat_type, c.name AS chat_name,
+            u.name AS sender_name, u.username AS sender_username
+     FROM messages m
+     JOIN chats c ON c.id = m.chat_id
+     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
+     LEFT JOIN users u ON u.id = COALESCE(m.actor_id, m.sender_id)
+     WHERE m.id > ? AND m.id > cm.last_read_message_id
+       AND COALESCE(cm.muted, 0) = 0
+       AND COALESCE(m.deleted_everyone, 0) = 0
+       AND (COALESCE(m.actor_id, m.sender_id) IS NULL
+            OR COALESCE(m.actor_id, m.sender_id) != ?)
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d
+                       WHERE d.message_id = m.id AND d.user_id = ?)
+     ORDER BY m.id ASC LIMIT 20`
+  ).all(req.user.id, since, req.user.id, req.user.id);
+  const unread = db.prepare(
+    `SELECT COUNT(*) AS c FROM messages m
+     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
+     WHERE m.id > cm.last_read_message_id AND COALESCE(cm.muted, 0) = 0
+       AND COALESCE(m.deleted_everyone, 0) = 0
+       AND (COALESCE(m.actor_id, m.sender_id) IS NULL
+            OR COALESCE(m.actor_id, m.sender_id) != ?)
+       AND NOT EXISTS (SELECT 1 FROM message_deletions d
+                       WHERE d.message_id = m.id AND d.user_id = ?)`
+  ).get(req.user.id, req.user.id, req.user.id).c;
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    ok: true, latestId: latest, unread,
+    messages: rows.map((m) => ({
+      id: m.id, chatId: m.chat_id,
+      title: m.chat_type === 'group'
+        ? (m.chat_name || 'Group')
+        : (m.sender_name || (m.sender_username ? `@${m.sender_username}` : 'OpenTalk')),
+      senderName: m.sender_name || m.sender_username || 'OpenTalk',
+      preview: String(messagePreviewBody(m, req.user.id) || 'New message').slice(0, 160),
+      createdAt: m.created_at,
+    })),
+  });
+});
+
 app.post('/api/notifications/read', requireAuth, requireProfile, (req, res) => {
   const ids = Array.isArray(req.body && req.body.ids)
     ? req.body.ids.map(Number).filter(Number.isInteger).slice(0, 100) : [];
