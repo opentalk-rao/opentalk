@@ -1,6 +1,6 @@
 'use strict';
 /*
- * OpenTalk website server.
+ * Learn with Ki website server.
  * Node 24 + Express + Socket.IO + built-in node:sqlite.
  * Koi fake/demo user nahi hai. Saara data asal users ka hai.
  */
@@ -23,7 +23,7 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'opentalk.db
 const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
 const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
 const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || '';
-const OTP_FROM = process.env.OTP_FROM || 'OpenTalk <onboarding@resend.dev>';
+const OTP_FROM = process.env.OTP_FROM || 'Learn with Ki <onboarding@resend.dev>';
 const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'support@example.com';
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'museai.indian@gmail.com').trim().toLowerCase();
 const SESSION_SECRET = process.env.SESSION_SECRET || 'dev-only-change-me';
@@ -615,6 +615,15 @@ CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, id);
   addCol('messages', 'gift_id', 'gift_id TEXT');
   addCol('messages', 'gift_event_id', 'gift_event_id INTEGER');
   addCol('messages', 'ai_assistant', 'ai_assistant INTEGER NOT NULL DEFAULT 0');
+  // Learn with Ki: mentor nishan, practice post par course ka nishan, lesson progress
+  addCol('users', 'is_mentor', 'is_mentor INTEGER NOT NULL DEFAULT 0');
+  addCol('posts', 'course_tag', "course_tag TEXT NOT NULL DEFAULT ''");
+  db.exec(`CREATE TABLE IF NOT EXISTS lesson_progress (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL,
+    completed_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, lesson_id)
+  )`);
   addCol('voice_room_messages', 'gift_event_id', 'gift_event_id INTEGER');
   db.exec(`
   CREATE TABLE IF NOT EXISTS coin_wallets (
@@ -1272,6 +1281,7 @@ function publicUser(u) {
     nativeLanguage: u.native_language || '', learningLanguage: u.learning_language || '',
     country: u.country || '', ageGroup: u.age_group || '', proficiency: u.proficiency || '',
     interests: u.interests || '', learningGoals: u.learning_goals || '',
+    isMentor: !!u.is_mentor || isOwnerUser(u),
     cover: u.cover ? `/api/users/${encodeURIComponent(u.username || '')}/cover` : null,
     createdAt: u.created_at || null,
     showLastSeen: !!u.show_last_seen, readReceipts: !!u.read_receipts,
@@ -1360,10 +1370,10 @@ async function sendViaBrevo(apiKey, { to, subject, text, html }) {
       'api-key': apiKey,
       'Content-Type': 'application/json',
       Accept: 'application/json',
-      'User-Agent': 'OpenTalk/1.0',
+      'User-Agent': 'Learn with Ki/1.0',
     },
     body: JSON.stringify({
-      sender: { name: 'OpenTalk', email: BREVO_SENDER_EMAIL || SUPPORT_EMAIL },
+      sender: { name: 'Learn with Ki', email: BREVO_SENDER_EMAIL || SUPPORT_EMAIL },
       to: [{ email: to }],
       subject,
       textContent: text,
@@ -1376,9 +1386,9 @@ async function sendOtpEmail(email, code) {
     if (NODE_ENV === 'test') testMail.set(email, code);
     return { ok: true };
   }
-  const subject = 'OpenTalk login code';
-  const text = `OpenTalk login code: ${code}\n\nThis code will expire in 5 minutes. Do not share it with anyone.\nIf you did not ask for this code, ignore this email.`;
-  const html = `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">OpenTalk</h2><p>Your login code is:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code will expire in 5 minutes. Do not share it with anyone.</p></div>`;
+  const subject = 'Learn with Ki login code';
+  const text = `Learn with Ki login code: ${code}\n\nThis code will expire in 5 minutes. Do not share it with anyone.\nIf you did not ask for this code, ignore this email.`;
+  const html = `<div style="font-family:sans-serif;max-width:420px;margin:auto"><h2 style="color:#0b84e6">Learn with Ki</h2><p>Your login code is:</p><p style="font-size:34px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code will expire in 5 minutes. Do not share it with anyone.</p></div>`;
   // Brevo key lagi ho to wahi pehle — bina domain sabke email par OTP jayega.
   const brevoKey = getBrevoKey();
   if (brevoKey) {
@@ -1402,7 +1412,7 @@ async function sendOtpEmail(email, code) {
       headers: {
         Authorization: `Bearer ${resendKey}`,
         'Content-Type': 'application/json',
-        'User-Agent': 'OpenTalk/1.0',
+        'User-Agent': 'Learn with Ki/1.0',
       },
       body: JSON.stringify({
         from: OTP_FROM,
@@ -1542,9 +1552,9 @@ app.get('/healthz', (req, res) => res.json({ ok: true, service: 'opentalk' }));
 // download hogi. Purane APK (jisme updater nahi tha) ko ye peeche se
 // nahi mil sakta; v1.11 se aage ke update app ke andar aayenge.
 const APP_UPDATE = {
-  versionCode: 12,
-  versionName: '1.11',
-  notes: 'App ke andar update: naya version aane par app khud bataega aur yahi se update ho jayega. Gallery save, notification aur Browser page pehle jaise.',
+  versionCode: 13,
+  versionName: '1.12',
+  notes: 'Learn with Ki: AI seekho, saath seekho — bilkul free. Seekho tab me AI Video, AI Photo, AI Voice, AI se App aur Prompt ke free lesson, live class aur Mentor. Chat, call, Moments pehle jaise.',
 };
 const APP_APK_PATH = path.join(__dirname, 'public', 'downloads', 'OpenTalk.apk');
 let appApkCache = null; // { mtimeMs, size, sha256 }
@@ -1650,12 +1660,12 @@ app.post('/api/admin/setup-resend', setupLimiter, async (req, res) => {
       // Asli test: owner email par ek test mail bhejo (sending-only key bhi chalegi).
       resp = await fetch('https://api.resend.com/emails', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'User-Agent': 'OpenTalk/1.0' },
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'User-Agent': 'Learn with Ki/1.0' },
         body: JSON.stringify({
           from: OTP_FROM,
           to: [SUPPORT_EMAIL],
-          subject: 'OpenTalk setup test',
-          text: 'Congratulations! The email key is set on the OpenTalk website. OTP will now arrive at login.',
+          subject: 'Learn with Ki setup test',
+          text: 'Congratulations! The email key is set on the Learn with Ki website. OTP will now arrive at login.',
         }),
       });
     } catch {
@@ -1710,8 +1720,8 @@ app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
     try {
       resp = await sendViaBrevo(apiKey, {
         to: SUPPORT_EMAIL,
-        subject: 'OpenTalk setup test',
-        text: 'Congratulations! The Brevo key is set on the OpenTalk website. OTP will now go to everyone by email.',
+        subject: 'Learn with Ki setup test',
+        text: 'Congratulations! The Brevo key is set on the Learn with Ki website. OTP will now go to everyone by email.',
       });
     } catch {
       return res.status(502).json({ ok: false, error: 'Could not connect to Brevo. Check the internet and try again, the key was not saved.' });
@@ -1732,7 +1742,7 @@ app.post('/api/admin/setup-brevo', setupLimiter, async (req, res) => {
 // ---------------------------------------------------------------- auth
 // ---------------------------------------------------------- Google login
 // "Continue with Google": official OAuth 2.0 flow accounts.google.com par.
-// Password kabhi OpenTalk me nahi aata; Google sirf verified email + naam
+// Password kabhi Learn with Ki me nahi aata; Google sirf verified email + naam
 // deta hai. Client ID/secret sirf server env se aate hain, kabhi code,
 // response ya log me nahi jate.
 const GOOGLE_DEFAULT_REDIRECT_URI =
@@ -1924,7 +1934,7 @@ app.post('/api/auth/request-otp', otpLimiter, async (req, res) => {
   if (!email) return res.status(400).json({ ok: false, error: 'Enter a valid email.' });
   const botAccount = db.prepare('SELECT id FROM users WHERE email = ? AND is_bot = 1').get(email);
   if (botAccount || email.endsWith('@bots.opentalk.invalid')) {
-    return res.status(403).json({ ok: false, code: 'bot_account', error: 'This is an OpenTalk bot account. Bots cannot log in.' });
+    return res.status(403).json({ ok: false, code: 'bot_account', error: 'This is an Learn with Ki bot account. Bots cannot log in.' });
   }
   const existing = db.prepare('SELECT * FROM otp_codes WHERE email = ?').get(email);
   const t = now();
@@ -1984,7 +1994,7 @@ app.post('/api/auth/verify-otp', authLimiter, (req, res) => {
   const existingUser = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
   if ((existingUser && existingUser.is_bot) || email.endsWith('@bots.opentalk.invalid')) {
     db.prepare('DELETE FROM otp_codes WHERE email = ?').run(email);
-    return res.status(403).json({ ok: false, code: 'bot_account', error: 'This is an OpenTalk bot account. Bots cannot log in.' });
+    return res.status(403).json({ ok: false, code: 'bot_account', error: 'This is an Learn with Ki bot account. Bots cannot log in.' });
   }
   const settings = siteSettings();
   if (settings.maintenanceMode && email !== ADMIN_EMAIL) {
@@ -2102,7 +2112,7 @@ app.patch('/api/me', requireAuth, (req, res) => {
       const d = new Date(v + 'T00:00:00Z');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(d.getTime()) || d.getTime() > now()) return res.status(400).json({ ok: false, error: 'Enter a correct date of birth.' });
       const age = Math.floor((now() - d.getTime()) / (365.25 * 24 * 3600 * 1000));
-      if (age < 13) return res.status(400).json({ ok: false, error: 'OpenTalk is for age 13 and above.' });
+      if (age < 13) return res.status(400).json({ ok: false, error: 'Learn with Ki is for age 13 and above.' });
       updates.age_group = age < 18 ? 'teen' : 'adult';
     }
     updates.date_of_birth = v;
@@ -2474,7 +2484,7 @@ function chatSummary(chat, userId) {
     const pm = db.prepare('SELECT * FROM messages WHERE id = ? AND chat_id = ?').get(chat.pinned_message_id, chat.id);
     if (pm && !pm.deleted_everyone) {
       const ps = pm.sender_id ? db.prepare('SELECT name FROM users WHERE id = ?').get(pm.sender_id) : null;
-      pinnedMessage = { id: pm.id, body: messagePreviewBody(pm, userId), senderName: ps ? ps.name : 'OpenTalk' };
+      pinnedMessage = { id: pm.id, body: messagePreviewBody(pm, userId), senderName: ps ? ps.name : 'Learn with Ki' };
     }
   }
   return {
@@ -3404,7 +3414,7 @@ function postView(p, userId) {
     }));
   return {
     id: p.id, type: p.type, caption: p.caption || '',
-    language: p.language || '', isMoment: !!p.is_moment, topic: p.topic || '', editedAt: p.edited_at || null,
+    language: p.language || '', isMoment: !!p.is_moment, topic: p.topic || '', courseTag: p.course_tag || '', editedAt: p.edited_at || null,
     hashtags: [...String(p.caption || '').matchAll(/#([\p{L}\p{N}_]{1,40})/gu)].map((m) => m[1].toLowerCase()),
     correctionCount: db.prepare('SELECT COUNT(*) AS c FROM moment_corrections WHERE post_id=?').get(p.id).c,
     mediaUrl: p.media_path ? `/api/posts/${p.id}/media` : null,
@@ -3418,6 +3428,7 @@ function postView(p, userId) {
       id: p.user_id, name: p.name, username: p.username,
       avatar: avatarUrl(p), verified: verifiedOf(p), badge: badgeOf(p), title: titleOf(p), effects: effectsOf(p),
       isBot: !!p.is_bot, botCategory: p.bot_category || null,
+      isMentor: !!p.is_mentor || String(p.author_email || '').toLowerCase() === ADMIN_EMAIL,
     },
     mine: p.user_id === userId,
     likeCount: likes, commentCount: comments,
@@ -3446,7 +3457,7 @@ function deletePostFile(row) {
     try { fs.unlinkSync(path.join(POSTS_MEDIA_DIR, path.basename(name))); } catch { /* gayab */ }
   }
 }
-const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category
+const POST_SELECT = `SELECT p.*, u.name, u.username, u.avatar, u.avatar_updated_at, u.verified, u.badge, u.title, u.effect_frame, u.effect_name, u.effect_bg, u.effect_badge_anim, u.suspended, u.is_bot, u.bot_category, u.is_mentor, u.email AS author_email
   FROM posts p JOIN users u ON u.id = p.user_id`;
 // Pehla ? admin flag hai: admin ko chhupe bot ki post bhi dikhe, aam user ko nahi.
 const POST_VISIBLE_SQL = `(? = 1 OR p.user_id = ? OR (u.suspended = 0
@@ -3485,6 +3496,8 @@ function parseDataUrl(dataUrl) {
 
 app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
   const caption = String((req.body && req.body.caption) || '').trim();
+  const courseTagRaw = String((req.body && req.body.courseTag) || '').trim();
+  const courseTag = (LEARN_LESSON_IDS.has(courseTagRaw) || /^challenge-\d{4}-w\d{2}$/.test(courseTagRaw)) ? courseTagRaw : '';
   if (caption.length > 2200) return res.status(400).json({ ok: false, error: 'Keep the caption under 2200 characters.' });
   if (wordFilterHit(caption)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it. Change the word and write it again.' });
   // Carousel: mediaArray me 2-10 photo (sirf image, har photo 5 MB tak)
@@ -3520,9 +3533,9 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
       }
       const first = written[0];
       const info = db.prepare(
-        `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, created_at)
-         VALUES (?, 'image', ?, ?, ?, ?, ?)`
-      ).run(req.user.id, caption, first.mime, first.fileName, first.bytes.length, now());
+        `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, course_tag, created_at)
+         VALUES (?, 'image', ?, ?, ?, ?, ?, ?)`
+      ).run(req.user.id, caption, first.mime, first.fileName, first.bytes.length, courseTag, now());
       const postId = Number(info.lastInsertRowid);
       const insMedia = db.prepare(
         `INSERT INTO post_media (post_id, sort_order, type, media_mime, media_path, media_size, created_at)
@@ -3550,8 +3563,8 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
   if (!media) {
     if (!caption) return res.status(400).json({ ok: false, error: 'Write something in the post or add a photo/video.' });
     const info = db.prepare(
-      "INSERT INTO posts (user_id, type, caption, created_at) VALUES (?, 'text', ?, ?)"
-    ).run(req.user.id, caption, now());
+      "INSERT INTO posts (user_id, type, caption, course_tag, created_at) VALUES (?, 'text', ?, ?, ?)"
+    ).run(req.user.id, caption, courseTag, now());
     const textPostId = Number(info.lastInsertRowid);
     enqueueCitizenEngine('post', textPostId);
     notifyMentions(req.user.id, caption, textPostId, null, 'post caption');
@@ -3603,9 +3616,9 @@ app.post('/api/posts', requireAuth, requireProfile, postLimiter, (req, res) => {
   }
   try {
     const info = db.prepare(
-      `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, duration_seconds, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(req.user.id, meta.type, caption, mime, fileName, bytes.length, duration, now());
+      `INSERT INTO posts (user_id, type, caption, media_mime, media_path, media_size, duration_seconds, course_tag, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(req.user.id, meta.type, caption, mime, fileName, bytes.length, duration, courseTag, now());
     const singlePostId = Number(info.lastInsertRowid);
     enqueueCitizenEngine('post', singlePostId);
     db.prepare(
@@ -4025,8 +4038,8 @@ app.get('/api/notifications/poll', requireAuth, requireProfile, (req, res) => {
       id: m.id, chatId: m.chat_id,
       title: m.chat_type === 'group'
         ? (m.chat_name || 'Group')
-        : (m.sender_name || (m.sender_username ? `@${m.sender_username}` : 'OpenTalk')),
-      senderName: m.sender_name || m.sender_username || 'OpenTalk',
+        : (m.sender_name || (m.sender_username ? `@${m.sender_username}` : 'Learn with Ki')),
+      senderName: m.sender_name || m.sender_username || 'Learn with Ki',
       preview: String(messagePreviewBody(m, req.user.id) || 'New message').slice(0, 160),
       createdAt: m.created_at,
     })),
@@ -5833,7 +5846,7 @@ function adminUserView(u) {
   return {
     id: u.id, name: u.name, username: u.username, email: u.email,
     avatar: avatarUrl(u), verified: verifiedOf(u), badge: badgeOf(u), title: titleOf(u), effects: effectsOf(u), grantedEffects: grantedEffectsOf(u), suspended: !!u.suspended,
-    suspendedAt: u.suspended_at, isAdmin: isAdminUser(u), isBot: isBotUser(u), botCategory: u.bot_category || null, about: u.about || '',
+    suspendedAt: u.suspended_at, isAdmin: isAdminUser(u), isMentor: !!u.is_mentor || isOwnerUser(u), isBot: isBotUser(u), botCategory: u.bot_category || null, about: u.about || '',
     profileComplete: !!(u.name && u.username),
     createdAt: u.created_at, lastSeenAt: u.last_seen_at,
     coinBalance: u.is_bot ? 0 : ensureCoinWallet(u.id).balance,
@@ -5862,7 +5875,7 @@ const BOT_FREQUENCIES = {
 const BOT_DEFS = [
   {
     username: 'comedybot', name: 'Comedy Bot', category: 'comedy',
-    about: 'OpenTalk official bot — original content. Light comedy every day. The bot does not reply, it just makes you laugh.',
+    about: 'Learn with Ki official bot — original content. Light comedy every day. The bot does not reply, it just makes you laugh.',
     effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'sunset',
     tags: '#comedy #hindi #hasna #opentalk',
     lines: [
@@ -5902,7 +5915,7 @@ const BOT_DEFS = [
   },
   {
     username: 'lovebot', name: 'Love Bot', category: 'love',
-    about: 'OpenTalk official bot — original content. Original lines full of love. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Original lines full of love. The bot does not reply.',
     effectFrame: 'flame', effectName: 'fire', effectBg: 'sunset',
     tags: '#love #pyar #hindi #opentalk',
     lines: [
@@ -5942,7 +5955,7 @@ const BOT_DEFS = [
   },
   {
     username: 'shayaribot', name: 'Shayari Bot', category: 'shayari',
-    about: 'OpenTalk official bot — original content. Self-written Hindi poetry. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Self-written Hindi poetry. The bot does not reply.',
     effectFrame: 'vip-shine', effectName: 'gold', effectBg: 'galaxy',
     tags: '#shayari #hindi #dilse #opentalk',
     lines: [
@@ -5982,7 +5995,7 @@ const BOT_DEFS = [
   },
   {
     username: 'factsbot', name: 'Facts Bot', category: 'facts',
-    about: 'OpenTalk official bot — original content. One true and fun fact every day. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. One true and fun fact every day. The bot does not reply.',
     effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#facts #jaankari #hindi #opentalk',
     lines: [
@@ -6022,7 +6035,7 @@ const BOT_DEFS = [
   },
   {
     username: 'motivationbot', name: 'Motivation Bot', category: 'motivation',
-    about: 'OpenTalk official bot — original content. One encouraging thought every day. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. One encouraging thought every day. The bot does not reply.',
     effectFrame: 'golden-glow', effectName: 'gold', effectBg: 'dark-royal',
     tags: '#motivation #hausla #hindi #opentalk',
     lines: [
@@ -6065,7 +6078,7 @@ const BOT_DEFS = [
 const BOT_EXTRA_DEFS = [
   {
     username: 'studybot', name: 'Study Bot', category: 'study',
-    about: 'OpenTalk official bot — original content. Small useful study tips. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Small useful study tips. The bot does not reply.',
     effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#study #padhai #student #opentalk',
     lines: [
@@ -6095,7 +6108,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'techbot', name: 'Tech Bot', category: 'tech',
-    about: 'OpenTalk official bot — original content. Useful mobile and internet information. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Useful mobile and internet information. The bot does not reply.',
     effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'galaxy',
     tags: '#tech #mobile #internet #opentalk',
     lines: [
@@ -6125,7 +6138,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'sportsbot', name: 'Sports Bot', category: 'sports',
-    about: 'OpenTalk official bot — original content. Sports and health talk. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Sports and health talk. The bot does not reply.',
     effectFrame: 'flame', effectName: 'fire', effectBg: 'forest',
     tags: '#sports #khel #sehat #opentalk',
     lines: [
@@ -6155,7 +6168,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'foodbot', name: 'Food Bot', category: 'food',
-    about: 'OpenTalk official bot — original content. Fun food and drink talk. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Fun food and drink talk. The bot does not reply.',
     effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'peach',
     tags: '#food #khana #swad #opentalk',
     lines: [
@@ -6185,7 +6198,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'travelbot', name: 'Travel Bot', category: 'travel',
-    about: 'OpenTalk official bot — original content. Travel talk. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. Travel talk. The bot does not reply.',
     effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#travel #ghumna #safar #opentalk',
     lines: [
@@ -6215,7 +6228,7 @@ const BOT_EXTRA_DEFS = [
   },
   {
     username: 'quotesbot', name: 'Quotes Bot', category: 'quotes',
-    about: 'OpenTalk official bot — original content. One deep thought every day, in its own words. The bot does not reply.',
+    about: 'Learn with Ki official bot — original content. One deep thought every day, in its own words. The bot does not reply.',
     effectFrame: 'vip-shine', effectName: 'gold', effectBg: 'dark-royal',
     tags: '#quotes #soch #zindagi #opentalk',
     lines: [
@@ -6247,7 +6260,7 @@ const BOT_EXTRA_DEFS = [
 // Dedicated Reel Bot: ab reel nahi banata, sirf post/status dalta hai.
 const REEL_BOT_DEF = {
   username: 'reelbot', name: 'Reel Bot', category: 'reels',
-  about: 'OpenTalk official bot — original content. Publishes posts and statuses. The bot does not reply.',
+  about: 'Learn with Ki official bot — original content. Publishes posts and statuses. The bot does not reply.',
   effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'galaxy',
   tags: '#reel #hindi #shorts #opentalk',
   lines: [
@@ -6309,25 +6322,25 @@ function trendLines(topic) {
 const TREND_BOT_DEFS = [
   {
     username: 'newsbot', name: 'News Bot', category: 'news',
-    about: 'OpenTalk official bot — Hindi news headlines and a link to the real source. The bot does not reply.',
+    about: 'Learn with Ki official bot — Hindi news headlines and a link to the real source. The bot does not reply.',
     effectFrame: 'blue-gradient', effectName: 'neon-blue', effectBg: 'ocean',
     tags: '#news #khabar #hindi #opentalk', lines: trendLines('News'),
   },
   {
     username: 'githubbot', name: 'GitHub Bot', category: 'github',
-    about: 'OpenTalk official bot — new popular GitHub projects and the real link. The bot does not reply.',
+    about: 'Learn with Ki official bot — new popular GitHub projects and the real link. The bot does not reply.',
     effectFrame: 'lightning', effectName: 'neon-blue', effectBg: 'galaxy',
     tags: '#github #coding #tech #opentalk', lines: trendLines('Tech'),
   },
   {
     username: 'viralbot', name: 'Viral Khabar Bot', category: 'viral',
-    about: 'OpenTalk official bot — headlines of news being talked about on the internet and a link to the real source. The bot does not reply.',
+    about: 'Learn with Ki official bot — headlines of news being talked about on the internet and a link to the real source. The bot does not reply.',
     effectFrame: 'flame', effectName: 'fire', effectBg: 'sunset',
     tags: '#viral #trending #khabar #opentalk', lines: trendLines('Viral news'),
   },
   {
     username: 'youtubebot', name: 'YouTube Bot', category: 'youtube',
-    about: 'OpenTalk official bot — headlines of YouTube-related news and a link to the real source. Videos are not downloaded. The bot does not reply.',
+    about: 'Learn with Ki official bot — headlines of YouTube-related news and a link to the real source. Videos are not downloaded. The bot does not reply.',
     effectFrame: 'rainbow', effectName: 'rainbow', effectBg: 'dark-royal',
     tags: '#youtube #video #khabar #opentalk', lines: trendLines('YouTube news'),
   },
@@ -6640,7 +6653,7 @@ function botSvgCard(bot, body, width, height, seed = 0) {
   const lines = wrapBotText(body, width >= 1000 ? 24 : 20);
   const lineHeight = Math.round(fontSize * 1.45);
   const startY = Math.round(height / 2 - ((lines.length - 1) * lineHeight) / 2);
-  const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'OpenTalk';
+  const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'Learn with Ki';
   const tspans = lines.map((l, i) =>
     `<tspan x="${width / 2}" y="${startY + i * lineHeight}">${escapeXml(l)}</tspan>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -6653,7 +6666,7 @@ function botSvgCard(bot, body, width, height, seed = 0) {
 <circle cx="${width * 0.08}" cy="${height * 0.92}" r="${width * 0.3}" fill="#000000" opacity="0.16"/>
 <text x="${width / 2}" y="92" text-anchor="middle" font-family="sans-serif" font-size="34" font-weight="bold" fill="#ffffff" opacity="0.92">${escapeXml(cat)}</text>
 <text text-anchor="middle" font-family="sans-serif" font-size="${fontSize}" font-weight="bold" fill="#ffffff" style="text-shadow:2px 2px 6px rgba(0,0,0,.45)">${tspans}</text>
-<text x="${width / 2}" y="${height - 64}" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#ffffff" opacity="0.9">@${escapeXml(bot.username)} · OpenTalk</text>
+<text x="${width / 2}" y="${height - 64}" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#ffffff" opacity="0.9">@${escapeXml(bot.username)} · Learn with Ki</text>
 </svg>`;
 }
 async function generateBotImage(bot, body, width, height, dir, seed = 0) {
@@ -6663,7 +6676,7 @@ async function generateBotImage(bot, body, width, height, dir, seed = 0) {
       .map((c, i) => `c${i}=0x${c.slice(1)}`).join(':');
     const fontSize = width >= 1000 ? 58 : 46;
     const lines = wrapBotText(body, width >= 1000 ? 24 : 20);
-    const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'OpenTalk';
+    const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'Learn with Ki';
     const tmpDir = fs.mkdtempSync(path.join(dir, '.gen-'));
     try {
       const textFile = path.join(tmpDir, 'text.txt');
@@ -6671,7 +6684,7 @@ async function generateBotImage(bot, body, width, height, dir, seed = 0) {
       const footFile = path.join(tmpDir, 'foot.txt');
       fs.writeFileSync(textFile, lines.join('\n'));
       fs.writeFileSync(catFile, cat);
-      fs.writeFileSync(footFile, `@${bot.username} · OpenTalk`);
+      fs.writeFileSync(footFile, `@${bot.username} · Learn with Ki`);
       const out = path.join(dir, `${base}.png`);
       const vf = [
         `drawbox=x=48:y=${Math.round(height / 2 - (lines.length * fontSize * 0.95))}:w=${width - 96}:h=${Math.round(lines.length * fontSize * 1.9)}:color=black@0.22:t=fill`,
@@ -6703,7 +6716,7 @@ async function generateBotVideo(bot, body, dir, seed = 0) {
   const colors = botTemplateColors(bot, seed)
     .map((c, i) => `c${i}=0x${c.slice(1)}`).join(':');
   const lines = wrapBotText(body, 20);
-  const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'OpenTalk';
+  const cat = (BOT_CATEGORIES.find((c) => c.id === bot.bot_category) || {}).label || 'Learn with Ki';
   const tmpDir = fs.mkdtempSync(path.join(dir, '.gen-'));
   try {
     const textFile = path.join(tmpDir, 'text.txt');
@@ -6711,7 +6724,7 @@ async function generateBotVideo(bot, body, dir, seed = 0) {
     const footFile = path.join(tmpDir, 'foot.txt');
     fs.writeFileSync(textFile, lines.join('\n'));
     fs.writeFileSync(catFile, cat);
-    fs.writeFileSync(footFile, `@${bot.username} · OpenTalk`);
+    fs.writeFileSync(footFile, `@${bot.username} · Learn with Ki`);
     const out = path.join(dir, `${base}.mp4`);
     const alpha = "if(lt(t,0.7),t/0.7,if(gt(t,6.1),(7-t)/0.9,1))";
     const vf = [
@@ -7047,7 +7060,7 @@ async function fetchTrendSource(source) {
     const resp = await trendFetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'OpenTalkBot/1.0 (+https://opentalk-production.up.railway.app)',
+        'User-Agent': 'Learn with KiBot/1.0 (+https://opentalk-production.up.railway.app)',
         Accept: source.type === 'github'
           ? 'application/vnd.github+json' : 'application/rss+xml, application/xml, text/xml',
       },
@@ -7199,7 +7212,7 @@ ${buildings}<rect y="648" width="1080" height="432" fill="#020617" opacity="0.58
 <text x="54" y="78" font-family="sans-serif" font-size="34" font-weight="bold" fill="#ffffff" opacity="0.94">${escapeXml(art.label)}</text>
 <rect x="44" y="700" width="992" height="300" rx="34" fill="#000000" opacity="0.42"/>
 <text text-anchor="middle" font-family="sans-serif" font-size="${fontSize}" font-weight="bold" fill="#ffffff">${tspans}</text>
-<text x="540" y="1042" text-anchor="middle" font-family="sans-serif" font-size="29" fill="#ffffff" opacity="0.92">@${escapeXml(bot.username)} · ${escapeXml(item.source || 'Real source')} · OpenTalk</text>
+<text x="540" y="1042" text-anchor="middle" font-family="sans-serif" font-size="29" fill="#ffffff" opacity="0.92">@${escapeXml(bot.username)} · ${escapeXml(item.source || 'Real source')} · Learn with Ki</text>
 </svg>`;
   const base = crypto.randomBytes(16).toString('hex');
   fs.writeFileSync(path.join(POSTS_MEDIA_DIR, `${base}.svg`), svg);
@@ -7728,20 +7741,20 @@ function ownerAssistantReplyText(owner, human, body, ownerOnline = false) {
   let reply = null;
   if (/^(hi|hii+|hello|hey|namaste|namaskar|ram ram|kaise ho|kaisa hai|kya haal)[\s!.]*$/.test(text.trim())) {
     reply = ownerOnline
-      ? `Namaste ${firstName}! OpenTalk customer care me aapka swagat hai. Main ${ownerName} ka AI Assistant hu, ${ownerName} ne mujhe reply sambhalne ko kaha hai. Bataiye, main aapki kya madad kar sakta hu?`
-      : `Namaste ${firstName}! OpenTalk customer care me aapka swagat hai. Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. Bataiye, kya madad chahiye?`;
+      ? `Namaste ${firstName}! Learn with Ki customer care me aapka swagat hai. Main ${ownerName} ka AI Assistant hu, ${ownerName} ne mujhe reply sambhalne ko kaha hai. Bataiye, main aapki kya madad kar sakta hu?`
+      : `Namaste ${firstName}! Learn with Ki customer care me aapka swagat hai. Main ${ownerName} ka AI Assistant hu. ${ownerName} abhi online nahi hai, lekin main aapki madad kar sakta hu. Bataiye, kya madad chahiye?`;
   } else if (/gift|coin|40%|40 percent/.test(text)) {
-    reply = 'Dhanyavaad! OpenTalk me gift bhejne par jisko gift milta hai use gift ke coin ka 40% uske balance me mil jata hai. Jaise 5000 coin ke Palace gift par 2000 coin. Coin kamaye jate hain, khareede nahi jate.';
+    reply = 'Dhanyavaad! Learn with Ki me gift bhejne par jisko gift milta hai use gift ke coin ka 40% uske balance me mil jata hai. Jaise 5000 coin ke Palace gift par 2000 coin. Coin kamaye jate hain, khareede nahi jate.';
   } else if (/login|otp|email|account|sign|register|join/.test(text)) {
-    reply = 'Dhanyavaad! OpenTalk me SIM ya phone number nahi chahiye. Apne email par code aata hai, wahi daal kar login ho jata hai aur aap apni @username ID bana sakte hain.';
+    reply = 'Dhanyavaad! Learn with Ki me SIM ya phone number nahi chahiye. Apne email par code aata hai, wahi daal kar login ho jata hai aur aap apni @username ID bana sakte hain.';
   } else if (/voice|room|live|stage|mic/.test(text)) {
     reply = 'Dhanyavaad! Voice/Live tab me aap voice room bana sakte hain ya kisi room me join kar sakte hain. Room banane wala host hota hai — wahi stage par le sakta hai, utaar sakta hai ya hata sakta hai.';
   } else if (/video|shorts|reel|youtube|instagram/.test(text)) {
     reply = 'Dhanyavaad! Moments me sirf real users ke upload kiye hue post/status dikhte hain. Aap bhi Moments me apna post upload kar sakte hain, aur like/comment kar sakte hain.';
   } else if (/price|paisa|paise|free|charge|cost|kharcha/.test(text)) {
-    reply = 'Dhanyavaad! OpenTalk bilkul free hai. App ke coin bhi paise se nahi khareede jate, sirf app me kamaye jate hain.';
+    reply = 'Dhanyavaad! Learn with Ki bilkul free hai. App ke coin bhi paise se nahi khareede jate, sirf app me kamaye jate hain.';
   } else if (/report|block|spam|fake|galat|pareshan|harass/.test(text)) {
-    reply = 'Samajh gaya, pareshaani ke liye khed hai. Koi pareshan kare to uski profile ya chat se Block aur Report kar dijiye. Apna OTP, password ya paise kisi ko mat dijiye — OpenTalk kabhi code nahi maangta.';
+    reply = 'Samajh gaya, pareshaani ke liye khed hai. Koi pareshan kare to uski profile ya chat se Block aur Report kar dijiye. Apna OTP, password ya paise kisi ko mat dijiye — Learn with Ki kabhi code nahi maangta.';
   } else if (/owner|kishan|rao|admin|kab aayega|kab ayega|online kab|baat karni|baat karna/.test(text)) {
     reply = ownerOnline
       ? `${ownerName} ne abhi reply mujhe sambhalne ko kaha hai. Aapka message yahi chat me rahega, ${ownerName} khud bhi padh sakta hai. Tab tak kuch aur poochhna ho to main madad kar sakta hu.`
@@ -7751,11 +7764,11 @@ function ownerAssistantReplyText(owner, human, body, ownerOnline = false) {
   } else if (/bye|alvida|chalta|chalti/.test(text)) {
     reply = ownerOnline ? `Bye ${firstName}! Aapka message yahi chat me rahega.` : `Bye ${firstName}! ${ownerName} online aayega to aapka message padh lega.`;
   } else if (/feature|kya hai|kya kar|app me|opentalk/.test(text)) {
-    reply = 'OpenTalk me chat, call, group, post, status, voice room, gift/coin, Find People aur videos — sab ek hi app me hai. Kisi khaas feature ke baare me poochhiye, main bata dunga.';
+    reply = 'Learn with Ki me chat, call, group, post, status, voice room, gift/coin, Find People aur videos — sab ek hi app me hai. Kisi khaas feature ke baare me poochhiye, main bata dunga.';
   }
   if (!reply) {
     reply = ownerOnline
-      ? `Dhanyavaad ${firstName}, aapka message mil gaya hai. Iska pakka jawab mere paas nahi hai, isliye maine aapki baat yahi chat me note kar li hai — ${ownerName} khud padh kar bata dega. Tab tak OpenTalk ke kisi feature me madad chahiye to likhiye.`
+      ? `Dhanyavaad ${firstName}, aapka message mil gaya hai. Iska pakka jawab mere paas nahi hai, isliye maine aapki baat yahi chat me note kar li hai — ${ownerName} khud padh kar bata dega. Tab tak Learn with Ki ke kisi feature me madad chahiye to likhiye.`
       : `Dhanyavaad ${firstName}, aapka message mil gaya hai. Iska pakka jawab mere paas nahi hai. Abhi ${ownerName} nahi hai — online aate hi bata dunga, aapka message yahi chat me rahega aur wo padh lega. Tab tak kisi feature me madad chahiye to likhiye.`;
   }
   return `🤖 AI Assistant: ${reply}`.slice(0, 1000);
@@ -8761,7 +8774,7 @@ app.post('/api/admin/bots', requireAuth, requireAdmin, (req, res) => {
   const username = String(body.username || '').trim().toLowerCase().replace(/^@/, '');
   const category = String(body.category || 'custom').trim().toLowerCase().slice(0, 30) || 'custom';
   const about = String(body.about || '').trim().slice(0, 140)
-    || 'OpenTalk official bot — original content. The bot does not reply.';
+    || 'Learn with Ki official bot — original content. The bot does not reply.';
   if (name.length < 1 || name.length > 50) {
     return res.status(400).json({ ok: false, error: 'Keep the bot name between 1 and 50 characters.' });
   }
@@ -9600,6 +9613,13 @@ app.patch('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
         `@${target.username || target.email}: ${granted.join(', ') || '(none)'}`);
     }
   }
+  if (body.isMentor !== undefined) {
+    db.prepare('UPDATE users SET is_mentor = ? WHERE id = ?').run(body.isMentor ? 1 : 0, target.id);
+    changes.push(body.isMentor ? 'Mentor badge given' : 'Mentor badge removed');
+    auditAdmin(req, body.isMentor ? 'user.mentor' : 'user.unmentor', 'user', target.id,
+      `@${target.username || target.email}`);
+    if (body.isMentor) notify(target.id, req.user.id, 'mentor', null, null, 'made you a Mentor. Ab tum class le kar dusro ko sikha sakte ho.');
+  }
   if (body.suspended !== undefined) {
     if (body.suspended) {
       db.prepare('UPDATE users SET suspended = 1, suspended_at = ? WHERE id = ?').run(now(), target.id);
@@ -9728,7 +9748,7 @@ app.patch('/api/admin/feedback/:id', requireAuth, requireAdmin, (req, res) => {
       return res.status(400).json({ ok: false, error: 'This user cannot receive replies now (suspended/deleted).' });
     }
     const chat = findOrCreateDm(req.user.id, row.user_id);
-    const m = insertMessage(chat.id, req.user.id, `OpenTalk Team: ${reply}`);
+    const m = insertMessage(chat.id, req.user.id, `Learn with Ki Team: ${reply}`);
     broadcastMessage(m);
     for (const uid of [req.user.id, row.user_id]) {
       emitToUser(uid, 'chat:new', { chat: chatSummary(chat, uid) });
@@ -10325,6 +10345,373 @@ app.post('/api/rooms/:id/invite', requireAuth, requireProfile, writeLimiter, (re
 });
 
 
+// ---------------------------------------------------------- Learn with Ki
+// Youth ke liye free AI-creation peer learning. Course yahi likhe asal
+// lesson hain; progress server par save hota hai, coin ek baar milta hai.
+// Koi fake student/count nahi: jo asal user kare wahi dikhta hai.
+const LEARN_COURSES = [
+  { id: 'ai-video', title: 'AI Video banana', emoji: '🎬', tagline: 'Idea se pehla Short tak',
+    lessons: [
+      { id: 'ai-video-1', title: 'Pehla AI Short: pura raasta', minutes: 8,
+        body: [
+          'AI video banana 5 hisso me banta hai: idea, script, voice, scene aur edit. Ek saath sab seekhne ki koshish mat karo, ek-ek hissa pakdo.',
+          'Idea chhota rakho: ek ajeeb sachhi baat ya ek sawal, jaise "bandar ke dimaag me chip lag jaye to kya hoga?" Pehle 3 second me sabse mazedaar baat bolo, warna log scroll kar dete hain.',
+          'Script 60 second ke liye lagbhag 130-150 shabd ki hoti hai. Chhote vakya likho, har vakya ek scene. Voice ke liye AI voice tool me script dalo, phir har line ke hisaab se scene banao ya chuno.',
+          'Edit me har 2-4 second me scene badlo, awaaz ke neeche halki music rakho, aur caption saaf rakho. Video ban jaye to Moments me dalo aur feedback mango — yahi seekhne ka sabse tez raasta hai.',
+        ],
+        task: 'Apne pehle Short ka idea ek line me likho aur Moments me dalo. Dusro se puchho: pehle 3 second me hook hai kya?' },
+      { id: 'ai-video-2', title: 'Hook likhna: pehle 3 second', minutes: 6,
+        body: [
+          'Hook matlab pehli line jo aadmi ko rok de. Kamzor hook: "Aaj hum ek kahani sunenge." Mazboot hook: "Is aadmi ne kursi par baith kar aasmaan chhu liya tha!"',
+          'Achha hook teen kaam karta hai: sawal khada karta hai, ajeeb baat bolta hai, aur jawab baad me dene ka vaada karta hai. Jawab turant mat do, pehle kahani banao.',
+          'Apne topic par 5 hook likho, phir sabse ajeeb wala chuno. Dost ko sunao — agar wo "phir kya hua?" puche, hook sahi hai.',
+        ],
+        task: 'Ek topic par 5 hook likho aur Moments me dalo. Jo hook sabse zyada like paye, wahi tumhara pehla video bane.' },
+      { id: 'ai-video-3', title: 'Scene banana: prompt se tasveer tak', minutes: 8,
+        body: [
+          'Har scene ke liye prompt me 4 cheezein likho: kaun hai, kya kar raha hai, kahan hai, aur style kya hai. Jaise: "ek chhota ladka, baarish me kagaz ki naav chalata hua, purani gali, 3D cartoon style, shaam ki roshni".',
+          'Ek hi character har scene me chahiye to uski pehchan har prompt me dohrao: kapde ka rang, baal, umar. Warna har scene me naya aadmi aa jayega.',
+          'Tasveer ban jaye to use video tool me halki movement do: camera dheere aage badhe, baarish gire. Zyada movement se chehra bigadta hai, halki movement sabse saaf lagti hai.',
+        ],
+        task: 'Ek character socho, uski pehchan likho, aur 3 scene ke prompt Moments me dalo.' },
+    ] },
+  { id: 'ai-photo', title: 'AI Photo banana', emoji: '🖼️', tagline: 'Poster aur thumbnail apne haath',
+    lessons: [
+      { id: 'ai-photo-1', title: 'Prompt likhna: photo ka naksha', minutes: 7,
+        body: [
+          'AI photo prompt ek naksha hai. Sirf "ek ladka" likhoge to kuch bhi banega. Likho: kaun, kya pehna hai, kahan khada hai, roshni kaisi hai, style kya hai.',
+          'Example: "16 saal ka ladka, peeli hoodie, pahad par khada, suraj nikal raha hai, saaf aasmaan, realistic photo, tez rang". Har shabd tasveer ko saaf karta hai.',
+          'Ek baar me perfect nahi banta. 4 photo banao, best chuno, phir prompt me ek cheez badal kar phir banao. Yahi asal seekhna hai.',
+        ],
+        task: 'Ek poster ke liye prompt likho, photo banao aur Moments me dalo. Prompt bhi caption me likho taaki dusre seekhein.' },
+      { id: 'ai-photo-2', title: 'Thumbnail: jo click karwaye', minutes: 6,
+        body: [
+          'Thumbnail chhota dikhta hai, isliye 3 cheezein hi rakho: ek bada chehra ya cheez, 3-4 bade shabd, aur tez rang ka background.',
+          'Chehre par bhaav bada rakho: hairaani, dar, khushi. Shabd wohi likho jo sawal khada kare, pura jawab nahi.',
+          'Phone par chhota karke dekho. Agar chhote me samajh aa gaya, thumbnail sahi hai.',
+        ],
+        task: 'Apne kisi video ke liye thumbnail banao aur Moments me dalo. Dusro se puchho: click karoge kya?' },
+      { id: 'ai-photo-3', title: 'Apni photo ko AI style me badalna', minutes: 6,
+        body: [
+          'Apni asal photo ko cartoon, painting ya 3D style me badalna sabse mazedaar practice hai. Photo saaf aur roshni wali chuno, chehra bada ho.',
+          'Style chun kar prompt likho: "isi ladke ko 3D cartoon character banao, wahi kapde, wahi muskurahat". Chehra badal jaye to "same face" zor dekar likho.',
+          'Dusre ki photo bina puche mat badlo. Apni ya dost ki ijazat wali photo hi use karo — ye niyam hamesha yaad rakho.',
+        ],
+        task: 'Apni photo ko ek naye style me badlo aur Moments me dalo.' },
+    ] },
+  { id: 'ai-voice', title: 'AI Voice banana', emoji: '🎙️', tagline: 'Script ko awaaz do',
+    lessons: [
+      { id: 'ai-voice-1', title: 'Pehli AI voiceover', minutes: 7,
+        body: [
+          'Voiceover ke liye script chhote vakyo me likho. Lamba vakya AI ko saans lene nahi deta, awaaz robot jaisi lagti hai.',
+          'Har vakya ke baad full stop, jahan rukna hai wahan comma. Naam aur number shabdo me likho, jaise "1814" ki jagah "atharah sau chaudah", warna AI galat padhega.',
+          'Ek hi script ko 2-3 awaazo me suno. Jo awaaz kahani ke bhaav se mile — darawni kahani me gehri, mazedaar me halki — wahi chuno.',
+        ],
+        task: '4 line ki script likho, AI voice banao aur Moments me dalo.' },
+      { id: 'ai-voice-2', title: 'Awaaz ko natural banana', minutes: 6,
+        body: [
+          'Natural awaaz ka raaz hai rukna. Jahan hairaani hai wahan "..." lagao, jahan zor hai wahan shabd bada likho ya alag line me rakho.',
+          'Speed thodi si badha kar suno, aksar halki tez awaaz zyada zinda lagti hai. Lekin itni tez nahi ki baat samajh na aaye.',
+          'Background music awaaz se hamesha neeche rakho. Agar shabd dab rahe hain, music zyada hai.',
+        ],
+        task: 'Wahi 4 line dobara banao — is baar rukne aur zor ke nishan ke saath. Dono ka farak Moments me batao.' },
+      { id: 'ai-voice-3', title: 'Apni awaaz record karna', minutes: 6,
+        body: [
+          'AI voice acchi hai, lekin apni awaaz tumhari pehchan hai. Band kamre me, phone muh se ek haath door rakh kar record karo.',
+          'Ek line bolo, ruko, phir agli. Galti ho to poora dobara mat karo, wahi line phir bolo aur edit me jod do.',
+          'Chat me voice message bhej kar dost se feedback lo: saaf suna? speed sahi thi? Yahi peer learning hai.',
+        ],
+        task: 'Apni awaaz me 30 second ki kahani record karke Moments ya chat me bhejo.' },
+    ] },
+  { id: 'ai-app', title: 'AI se App / Website', emoji: '📱', tagline: 'Idea ko asal cheez banao',
+    lessons: [
+      { id: 'ai-app-1', title: 'Pehla page: idea se screen tak', minutes: 9,
+        body: [
+          'App banana code se shuru nahi hota, sawal se hota hai: ye kis ke kaam aayega aur ek kaam sabse achhe se kya karega?',
+          'AI ko saaf batao: "Mujhe ek simple page banao jahan bacche apna roz ka padhai ka time likh sakein. Bade button, Hindi-English mix, phone par saaf dikhe." Jitna saaf bataoge, utna saaf banega.',
+          'Pehla version chhota rakho: ek screen, ek kaam. Chal jaye to dusra feature jodo. Ek saath sab mangoge to sab aadha banege.',
+        ],
+        task: 'Apne app ka idea 3 line me likho: kis ke liye, kya kaam, pehli screen par kya dikhega. Moments me dalo.' },
+      { id: 'ai-app-2', title: 'AI se code mangna aur samajhna', minutes: 8,
+        body: [
+          'AI se code mangte waqt bolo: "Chhota code do, har hisse ke upar simple bhasha me samjhao ki ye kya karta hai." Samjha hua code hi tumhara hai, bina samjha code bojh hai.',
+          'Error aaye to pura error AI ko bhejo aur bolo "galti kahan hai, simple me batao". Error se darna nahi, error hi teacher hai.',
+          'Ek baar me ek badlav karo aur test karo. Sab ek saath badloge to galti kahan hai, pata nahi chalega.',
+        ],
+        task: 'AI se ek chhota sa page ya button banwao, screenshot Moments me dalo aur batao kya seekha.' },
+      { id: 'ai-app-3', title: 'Apna kaam duniya ko dikhana', minutes: 6,
+        body: [
+          'Banaya hua kaam chhupana sabse badi galti hai. Screenshot, chhota video, ya link — jo hai wo Moments me dalo.',
+          'Caption me 3 baat likho: kya banaya, kaise banaya, kahan atka. Atki hui baat likhne se madad milti hai, sharmane se nahi.',
+          'Dusro ke kaam par sachha feedback do. Jo feedback deta hai, use feedback milta bhi hai.',
+        ],
+        task: 'Apna banaya kuch bhi Moments me dalo aur 2 dusro ke kaam par feedback do.' },
+    ] },
+  { id: 'prompt', title: 'Prompt likhna', emoji: '✍️', tagline: 'AI se sahi jawab nikalna',
+    lessons: [
+      { id: 'prompt-1', title: 'Achha prompt: 4 hisse', minutes: 7,
+        body: [
+          'Achhe prompt ke 4 hisse hote hain: kaam kya hai, kis ke liye hai, kaisa jawab chahiye, aur example. Jaise: "Class 10 ke bacche ke liye photosynthesis 5 line me samjhao, simple Hindi me, ek roz ke example ke saath."',
+          'Sirf "photosynthesis batao" likhoge to lamba, mushkil jawab milega. Saaf prompt, saaf jawab.',
+          'Jawab pasand na aaye to prompt badlo, AI ko dosh mat do. "Aur simple karo", "example do", "table me do" — ye chhote badlav bade kaam karte hain.',
+        ],
+        task: 'Ek kamzor prompt ko 4 hisso wala mazboot prompt banao aur dono Moments me dalo.' },
+      { id: 'prompt-2', title: 'AI ko teacher banana', minutes: 6,
+        body: [
+          'AI ko bolo: "Tum mere teacher ho. Mujhse ek-ek sawal puchho, main jawab dunga, galat ho to simple me samjhao." Phir sach me jawab do, copy mat karo.',
+          'Padhai ke liye: "Is chapter ke 10 sawal banao, jawab baad me batana." Pehle khud socho, phir milao.',
+          'Yaad rakho: AI kabhi-kabhi galat bhi bolta hai. Zaroori baat kitab ya teacher se mila lo.',
+        ],
+        task: 'AI teacher se 5 sawal khel kar dekho aur apna score Moments me batao.' },
+      { id: 'prompt-3', title: 'Prompt library: apna khazana', minutes: 5,
+        body: [
+          'Jo prompt accha kaam kare, use save kar lo. Naam do: "Thumbnail prompt", "Kahani hook prompt", "Padhai sawal prompt".',
+          'Is app ki Prompt Library me apna best prompt share karo. Dusra use karega, sudharega, aur tumhe bhi naya milega.',
+          'Prompt share karte waqt batao ye kis kaam aata hai aur ek example jawab bhi do.',
+        ],
+        task: 'Apna sabse accha prompt Prompt Library me share karo.' },
+    ] },
+];
+const LEARN_LESSON_IDS = new Set();
+const LEARN_LESSON_MAP = new Map();
+for (const course of LEARN_COURSES) {
+  for (const lesson of course.lessons) {
+    LEARN_LESSON_IDS.add(lesson.id);
+    LEARN_LESSON_MAP.set(lesson.id, { course, lesson });
+  }
+}
+const LEARN_COIN_PER_LESSON = 20;
+function learnProgress(userId) {
+  const rows = db.prepare('SELECT lesson_id, completed_at FROM lesson_progress WHERE user_id = ?').all(userId);
+  const completed = rows.map((r) => r.lesson_id).filter((id) => LEARN_LESSON_IDS.has(id));
+  const badges = [];
+  for (const course of LEARN_COURSES) {
+    if (course.lessons.every((l) => completed.includes(l.id))) badges.push(`${course.title} Starter`);
+  }
+  const level = completed.length >= 10 ? 'Creator' : completed.length >= 3 ? 'Learner' : 'Beginner';
+  // Streak: aaj ya kal se peeche lagatar din jinme lesson pura hua ya practice post gaya.
+  const days = new Set();
+  const dayKey = (t) => new Date(t + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+  for (const r of rows) days.add(dayKey(r.completed_at));
+  try {
+    for (const r of db.prepare(
+      "SELECT created_at FROM posts WHERE user_id = ? AND course_tag != ''").all(userId)) {
+      days.add(dayKey(r.created_at));
+    }
+  } catch { /* purana DB */ }
+  let streak = 0;
+  const cursor = new Date(Date.now() + 5.5 * 3600 * 1000);
+  if (!days.has(cursor.toISOString().slice(0, 10))) cursor.setUTCDate(cursor.getUTCDate() - 1);
+  while (days.has(cursor.toISOString().slice(0, 10))) {
+    streak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return { completed, count: completed.length, total: LEARN_LESSON_IDS.size, level, badges, streak };
+}
+// Aaj ka practice: tareekh se ghumta hua ek lesson, sab ke liye ek hi.
+function learnDaily() {
+  const all = [...LEARN_LESSON_MAP.values()];
+  const dayNum = Math.floor((Date.now() + 5.5 * 3600 * 1000) / 86400000);
+  const pick = all[dayNum % all.length];
+  return { courseId: pick.course.id, courseTitle: pick.course.title,
+    lessonId: pick.lesson.id, lessonTitle: pick.lesson.title, task: pick.lesson.task };
+}
+// Hafte ka challenge: ISO hafte se ghumta topic, entry Moments post se (course_tag).
+const LEARN_CHALLENGES = [
+  'Is hafte ka best AI Short idea — hook ke saath Moments me dalo',
+  'Sabse mazedaar AI photo banao — prompt bhi caption me likho',
+  '30 second ki AI voice kahani sunao',
+  'Ek thumbnail banao jo sabko click karne par majboor kare',
+  'Apna best prompt share karo — dusre use karke dikhayein',
+  'AI se banaya apna page/app ka screenshot dikhao',
+];
+function learnChallenge() {
+  const d = new Date(Date.now() + 5.5 * 3600 * 1000);
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  const tag = `challenge-${d.getUTCFullYear()}-w${String(week).padStart(2, '0')}`;
+  return { tag, title: LEARN_CHALLENGES[week % LEARN_CHALLENGES.length], week };
+}
+app.get('/api/learn', requireAuth, requireProfile, (req, res) => {
+  const progress = learnProgress(req.user.id);
+  const challenge = learnChallenge();
+  const entries = db.prepare(
+    `SELECT p.id, p.caption, p.created_at, u.name, u.username,
+       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes
+     FROM posts p JOIN users u ON u.id = p.user_id
+     WHERE p.course_tag = ? AND u.suspended = 0
+     ORDER BY likes DESC, p.created_at DESC LIMIT 20`).all(challenge.tag)
+    .map((r) => ({ id: r.id, caption: r.caption, createdAt: r.created_at,
+      name: r.name, username: r.username, likes: r.likes }));
+  res.json({ ok: true, courses: LEARN_COURSES, progress,
+    daily: learnDaily(), challenge: { ...challenge, entries } });
+});
+app.post('/api/learn/lessons/:id/complete', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const found = LEARN_LESSON_MAP.get(String(req.params.id || ''));
+  if (!found) return res.status(404).json({ ok: false, error: 'Lesson not found.' });
+  const already = db.prepare('SELECT 1 FROM lesson_progress WHERE user_id = ? AND lesson_id = ?')
+    .get(req.user.id, found.lesson.id);
+  if (!already) {
+    db.prepare('INSERT INTO lesson_progress (user_id, lesson_id, completed_at) VALUES (?, ?, ?)')
+      .run(req.user.id, found.lesson.id, now());
+  }
+  const award = already ? { awarded: 0 } : awardCoins(req.user.id, LEARN_COIN_PER_LESSON,
+    'lesson', `Lesson pura: ${found.lesson.title}`, 'lesson', found.lesson.id,
+    { dedupeKey: `lesson:${found.lesson.id}:${req.user.id}` });
+  res.json({ ok: true, alreadyDone: !!already, coinsAwarded: award.awarded || 0,
+    progress: learnProgress(req.user.id) });
+});
+
+// Doubt board: sawal dalo, dusre jawab dein, sawal wala sahi jawab chune.
+db.exec(`CREATE TABLE IF NOT EXISTS doubts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  solved_answer_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS doubt_answers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  doubt_id INTEGER NOT NULL REFERENCES doubts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prompt_library (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);`);
+function doubtView(row, viewerId) {
+  const answers = db.prepare(
+    `SELECT a.*, u.name, u.username, u.is_mentor, u.email FROM doubt_answers a
+     JOIN users u ON u.id = a.user_id WHERE a.doubt_id = ? ORDER BY a.id`).all(row.id)
+    .map((a) => ({ id: a.id, body: a.body, createdAt: a.created_at, name: a.name,
+      username: a.username, isMentor: !!a.is_mentor || String(a.email).toLowerCase() === ADMIN_EMAIL,
+      mine: a.user_id === viewerId, solved: row.solved_answer_id === a.id }));
+  return { id: row.id, topic: row.topic, body: row.body, createdAt: row.created_at,
+    name: row.name, username: row.username, mine: row.user_id === viewerId,
+    isMentor: !!row.is_mentor || String(row.email || '').toLowerCase() === ADMIN_EMAIL,
+    solved: !!row.solved_answer_id, answers };
+}
+app.get('/api/doubts', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT d.*, u.name, u.username, u.is_mentor, u.email FROM doubts d
+     JOIN users u ON u.id = d.user_id
+     WHERE u.suspended = 0 AND NOT EXISTS (SELECT 1 FROM blocks b
+       WHERE (b.blocker_id = ? AND b.blocked_id = d.user_id)
+          OR (b.blocker_id = d.user_id AND b.blocked_id = ?))
+     ORDER BY d.id DESC LIMIT 50`).all(req.user.id, req.user.id);
+  res.json({ ok: true, doubts: rows.map((r) => doubtView(r, req.user.id)) });
+});
+app.post('/api/doubts', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 600);
+  const topic = String((req.body && req.body.topic) || '').trim().slice(0, 40);
+  if (body.length < 5) return res.status(400).json({ ok: false, error: 'Apna doubt thoda saaf likho.' });
+  if (wordFilterHit(body) || wordFilterHit(topic)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  }
+  const info = db.prepare('INSERT INTO doubts (user_id, topic, body, created_at) VALUES (?, ?, ?, ?)')
+    .run(req.user.id, topic, body, now());
+  const row = db.prepare(
+    `SELECT d.*, u.name, u.username, u.is_mentor, u.email FROM doubts d
+     JOIN users u ON u.id = d.user_id WHERE d.id = ?`).get(Number(info.lastInsertRowid));
+  res.json({ ok: true, doubt: doubtView(row, req.user.id) });
+});
+app.post('/api/doubts/:id/answers', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const doubt = db.prepare('SELECT * FROM doubts WHERE id = ?').get(Number(req.params.id));
+  if (!doubt) return res.status(404).json({ ok: false, error: 'Doubt not found.' });
+  if (isBlockedEither(req.user.id, doubt.user_id)) return res.status(404).json({ ok: false, error: 'Doubt not found.' });
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 1000);
+  if (body.length < 2) return res.status(400).json({ ok: false, error: 'Jawab likho.' });
+  if (wordFilterHit(body)) return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  db.prepare('INSERT INTO doubt_answers (doubt_id, user_id, body, created_at) VALUES (?, ?, ?, ?)')
+    .run(doubt.id, req.user.id, body, now());
+  if (doubt.user_id !== req.user.id) {
+    awardCoins(req.user.id, 5, 'doubt_answer', 'Doubt ka jawab diya', 'doubt', doubt.id,
+      { dailyKindLimit: 5 });
+    notify(doubt.user_id, req.user.id, 'doubt', null, null, 'ne tumhare doubt ka jawab diya');
+  }
+  const row = db.prepare(
+    `SELECT d.*, u.name, u.username, u.is_mentor, u.email FROM doubts d
+     JOIN users u ON u.id = d.user_id WHERE d.id = ?`).get(doubt.id);
+  res.json({ ok: true, doubt: doubtView(row, req.user.id) });
+});
+app.post('/api/doubts/:id/solve', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const doubt = db.prepare('SELECT * FROM doubts WHERE id = ?').get(Number(req.params.id));
+  if (!doubt) return res.status(404).json({ ok: false, error: 'Doubt not found.' });
+  if (doubt.user_id !== req.user.id) {
+    return res.status(403).json({ ok: false, error: 'Sirf sawal puchhne wala sahi jawab chun sakta hai.' });
+  }
+  const answer = db.prepare('SELECT * FROM doubt_answers WHERE id = ? AND doubt_id = ?')
+    .get(Number(req.body && req.body.answerId), doubt.id);
+  if (!answer) return res.status(404).json({ ok: false, error: 'Answer not found.' });
+  const firstSolve = !doubt.solved_answer_id;
+  db.prepare('UPDATE doubts SET solved_answer_id = ? WHERE id = ?').run(answer.id, doubt.id);
+  if (firstSolve && answer.user_id !== req.user.id) {
+    awardCoins(answer.user_id, 15, 'doubt_solved', 'Tumhara jawab sahi chuna gaya', 'doubt', doubt.id,
+      { dedupeKey: `doubt-solved:${doubt.id}` });
+    notify(answer.user_id, req.user.id, 'doubt', null, null, 'ne tumhara jawab sahi chuna');
+  }
+  const row = db.prepare(
+    `SELECT d.*, u.name, u.username, u.is_mentor, u.email FROM doubts d
+     JOIN users u ON u.id = d.user_id WHERE d.id = ?`).get(doubt.id);
+  res.json({ ok: true, doubt: doubtView(row, req.user.id) });
+});
+app.delete('/api/doubts/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const doubt = db.prepare('SELECT * FROM doubts WHERE id = ?').get(Number(req.params.id));
+  if (!doubt) return res.status(404).json({ ok: false, error: 'Doubt not found.' });
+  if (doubt.user_id !== req.user.id && !isAdminUser(req.user)) {
+    return res.status(403).json({ ok: false, error: 'Sirf apna doubt hata sakte ho.' });
+  }
+  db.prepare('DELETE FROM doubts WHERE id = ?').run(doubt.id);
+  res.json({ ok: true });
+});
+
+// Prompt library: asal user ke share kiye prompt, copy karke use karo.
+app.get('/api/prompts', requireAuth, requireProfile, (req, res) => {
+  const rows = db.prepare(
+    `SELECT p.*, u.name, u.username FROM prompt_library p JOIN users u ON u.id = p.user_id
+     WHERE u.suspended = 0 ORDER BY p.id DESC LIMIT 60`).all();
+  res.json({ ok: true, prompts: rows.map((r) => ({ id: r.id, title: r.title,
+    category: r.category, body: r.body, createdAt: r.created_at,
+    name: r.name, username: r.username, mine: r.user_id === req.user.id })) });
+});
+app.post('/api/prompts', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const title = String((req.body && req.body.title) || '').trim().slice(0, 80);
+  const category = String((req.body && req.body.category) || '').trim().slice(0, 40);
+  const body = String((req.body && req.body.body) || '').trim().slice(0, 1500);
+  if (title.length < 3 || body.length < 10) {
+    return res.status(400).json({ ok: false, error: 'Prompt ka naam aur pura prompt likho.' });
+  }
+  if (wordFilterHit(title) || wordFilterHit(body)) {
+    return res.status(400).json({ ok: false, code: 'word_filter', error: 'This has a blocked word in it.' });
+  }
+  const info = db.prepare(
+    'INSERT INTO prompt_library (user_id, title, category, body, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(req.user.id, title, category, body, now());
+  awardCoins(req.user.id, 5, 'prompt_share', 'Prompt library me prompt share kiya', 'prompt',
+    Number(info.lastInsertRowid), { dailyKindLimit: 3 });
+  res.json({ ok: true, id: Number(info.lastInsertRowid) });
+});
+app.delete('/api/prompts/:id', requireAuth, requireProfile, writeLimiter, (req, res) => {
+  const row = db.prepare('SELECT * FROM prompt_library WHERE id = ?').get(Number(req.params.id));
+  if (!row) return res.status(404).json({ ok: false, error: 'Prompt not found.' });
+  if (row.user_id !== req.user.id && !isAdminUser(req.user)) {
+    return res.status(403).json({ ok: false, error: 'Sirf apna prompt hata sakte ho.' });
+  }
+  db.prepare('DELETE FROM prompt_library WHERE id = ?').run(row.id);
+  res.json({ ok: true });
+});
+
+
+
 // ---------------------------------------------------------------- gifts & coins
 // Coins sirf app ke andar kamaye jate hain. Khareedna/payment nahi hai.
 // Balance hamesha server par hai; client ke bheje rate/count par bharosa nahi.
@@ -10560,7 +10947,7 @@ function coinWalletView(userId) {
     history,
     giftsReceived: giftSummaryFor(userId),
     giftsSent: { total: sent.c, coinsValue: sent.coins },
-    note: unlimited ? 'Owner account: unlimited coins. Gifts do not take coins from you. The receiver gets 40% of the gift coins.' : 'Coins are earned in OpenTalk. Coins cannot be bought with money. When you receive a gift, 40% of its coins are added to your balance.',
+    note: unlimited ? 'Owner account: unlimited coins. Gifts do not take coins from you. The receiver gets 40% of the gift coins.' : 'Coins are earned in Learn with Ki. Coins cannot be bought with money. When you receive a gift, 40% of its coins are added to your balance.',
     giftReceiverPercent: GIFT_RECEIVER_PERCENT,
   };
 }
@@ -11333,7 +11720,7 @@ ensureLifeVerse();
 startBotScheduler();
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`OpenTalk is running: http://localhost:${PORT}`);
+    console.log(`Learn with Ki is running: http://localhost:${PORT}`);
     if (!getBrevoKey() && !getResendKey() && MAILER !== 'stub') {
       console.log('Note: the email key is not set, OTP email will not be sent.');
     }

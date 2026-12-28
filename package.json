@@ -6,7 +6,7 @@
     "qrcode": "1.5.4",
     "socket.io": "4.8.1"
   },
-  "description": "OpenTalk - email login chat website, bina SIM ke, @username pehchan ke saath",
+  "description": "Learn with Ki - youth ke liye free AI creation peer-learning app, email login, bina SIM ke",
   "devDependencies": {
     "jsqr": "^1.4.0",
     "pngjs": "^7.0.0",
