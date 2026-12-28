@@ -387,7 +387,7 @@ test('profile QR Google Lens/camera se decode hota hai aur ?u= link app kholta h
 
   const linkResp = await fetch(`${base}/?u=qr_a`);
   assert.equal(linkResp.status, 200);
-  assert.match(await linkResp.text(), /OpenTalk/);
+  assert.match(await linkResp.text(), /Learn with Ki/);
 });
 
 test('call system message chat me, unread/last-message, pending ring redelivery', async () => {
@@ -635,7 +635,7 @@ test('admin panel: non-admin 403, stats, blue tick, feedback, report, announceme
   const adminChat = userChats.data.chats.find((c) => c.other && c.other.username === 'owner_admin');
   assert.ok(adminChat, 'admin reply ki chat bani');
   const adminHist = await user.call(`/api/chats/${adminChat.id}/messages`);
-  assert.ok(adminHist.data.messages.some((m) => /OpenTalk Team: Dhanyavaad/.test(m.body)));
+  assert.ok(adminHist.data.messages.some((m) => /Learn with Ki Team: Dhanyavaad/.test(m.body)));
   const fbResolve = await admin.call(`/api/admin/feedback/${fb.data.id}`, {
     method: 'PATCH', body: { status: 'resolved' },
   });

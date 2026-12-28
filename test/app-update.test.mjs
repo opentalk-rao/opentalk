@@ -15,7 +15,7 @@ test('Settings me Check for update button native bridge bulata hai', () => {
   assert.ok(appJs.includes('window.OpenTalkNative.checkForUpdate'),
     'APK ke andar native updater chalta hai');
   assert.ok(appJs.includes("key === 'update'"), 'settings branch');
-  assert.match(html, /app\.js\?v=20261224b1/);
+  assert.match(html, /app\.js\?v=20261228a1/);
 });
 
 const tmpDb = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'opentalk-update-')), 'test.db');
@@ -37,8 +37,8 @@ test('GET /api/app-version public hai, asal APK ka size/sha256 deta hai', async 
   assert.match(resp.headers.get('cache-control') || '', /no-cache/);
   const data = await resp.json();
   assert.equal(data.ok, true);
-  assert.equal(data.versionCode, 12);
-  assert.equal(data.versionName, '1.11');
+  assert.equal(data.versionCode, 13);
+  assert.equal(data.versionName, '1.12');
   assert.ok(data.downloadUrl.endsWith('/downloads/OpenTalk.apk'));
   assert.ok(typeof data.notes === 'string' && data.notes.length > 0);
 

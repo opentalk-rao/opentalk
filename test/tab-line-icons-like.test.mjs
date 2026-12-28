@@ -8,10 +8,10 @@ const index = readFileSync(new URL('../public/index.html', import.meta.url), 'ut
 
 test('tab icon design jaise patli line wale, realistic icon tab me nahi', () => {
   const nav = index.match(/<nav class="tab-bar">[\s\S]*?<\/nav>/)[0];
-  assert.equal((nav.match(/tab-line-icon/g) || []).length, 5);
+  assert.equal((nav.match(/tab-line-icon/g) || []).length, 6);
   assert.doesNotMatch(nav, /data-icon=/);
   assert.match(nav, /Talks/); assert.match(nav, /Chat/);
-  assert.match(nav, /Moments/); assert.match(nav, /Voice\/Live/); assert.match(nav, /Me/);
+  assert.match(nav, /Seekho/); assert.match(nav, /Moments/); assert.match(nav, /Class/); assert.match(nav, /Me/);
   // laal ginti badge Chat tab par, asal unread count se
   assert.match(nav, /data-tab="communities"[\s\S]*?id="talks-badge"/);
   assert.match(app, /unreadTotal/);
@@ -22,7 +22,7 @@ test('active tab par violet gola glow aur neeche batti', () => {
   assert.match(css, /#7c3aed/);
   assert.match(css, /\.tab-bar \.tab\.active::after/);
   assert.match(css, /\.tab-badge\{[^}]*background:#ff2e4d/);
-  assert.match(index, /20261224b1/);
+  assert.match(index, /20261228a1/);
 });
 
 test('Moments like: khaali dil, bhara laal, double-tap safed dil', () => {
