@@ -570,7 +570,7 @@ button.status-row:hover { background: var(--surface); }
 
 /* =====================================================================
    UI polish pass (2026-12-21i): WhatsApp-jaisi saaf, professional, simple.
-   OpenTalk naam/logo/neela rang apna hai. Spacing scale 4/8/12/16,
+   Learn with Ki naam/logo/neela rang apna hai. Spacing scale 4/8/12/16,
    tap target kam se kam 44px, halki transitions, koi heavy animation nahi.
    ===================================================================== */
 :root { --radius: 14px; --row-pad-x: 16px; }
@@ -913,7 +913,7 @@ video.post-media { aspect-ratio: 4 / 5; }
 /* =====================================================================
    Bundle 2026-12-21k: carousel, close-friends, sticker, highlights,
    notes, chat media/voice/reactions, channels + micro-polish
-   (splash, skeleton, pull-refresh, onboarding). OpenTalk neela rang.
+   (splash, skeleton, pull-refresh, onboarding). Learn with Ki neela rang.
    ===================================================================== */
 :root { --green: #1faa55; --ring-grad: conic-gradient(from 210deg, #0b84e6, #25c05e, #7b5cff, #0b84e6); }
 
@@ -1842,7 +1842,7 @@ html[data-theme="dark"] .title-pill.title-golden, html[data-theme="dark"] .title
 
 /* =====================================================================
    UI redesign round (2026-12-21n) — Rao ke reference mockups se seekha
-   hua familiar social-app feel, original OpenTalk naam/logo/neela rang.
+   hua familiar social-app feel, original Learn with Ki naam/logo/neela rang.
    Sirf UI layer: saare feature waisi hi, koi branding copy nahi.
    ===================================================================== */
 :root {
@@ -2334,7 +2334,7 @@ body.reels-active .tab.active .avatar.mini {
   content: ''; flex: 1; height: 1px; background: var(--border);
 }
 
-/* ===== YouTube wali poori jagah OpenTalk ke andar (home/watch/channel/search) ===== */
+/* ===== YouTube wali poori jagah Learn with Ki ke andar (home/watch/channel/search) ===== */
 .yt-subnav {
   position: absolute; top: calc(58px + env(safe-area-inset-top)); left: 12px;
   z-index: 6; display: flex; gap: 6px;
@@ -2746,7 +2746,7 @@ html[data-theme="dark"] .messages[data-wallpaper="sand"] { background: linear-gr
 /* menu dropdown saaf */
 .dropdown button { min-height: 44px; font-size: 15px; }
 
-/* ---- HelloTalk-jaisa layout, OpenTalk ke apne rang (neela) ---- */
+/* ---- HelloTalk-jaisa layout, Learn with Ki ke apne rang (neela) ---- */
 :root { --bubble-me: #e3e6fb; --chat-bg: #f7f7fb; --lav: #6c5ce7; }
 html[data-theme="dark"] { --bubble-me: #37306b; --chat-bg: #12101d; --bubble-them: #211e33; }
 .msg { border-radius: 18px; }
@@ -3462,3 +3462,67 @@ html[data-theme="light"] .tab-bar .tab.active{color:#111827}
 .owner-assistant-option { width: 100%; text-align: left; }
 .owner-assistant-option.active { border-color: rgba(124,58,237,.8); }
 .owner-assistant-option-text { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+
+/* ---- Learn with Ki: clean, simple, halki Seekho screen ---- */
+.tab { font-size: 10px; font-weight: 600; gap: 2px; min-height: 54px; }
+.tab .tab-line-icon svg { width: 23px; height: 23px; }
+.tab.active { color: var(--blue, #2563eb); }
+#pane-seekho { padding: 14px 14px 24px; }
+.learn-hero { padding: 18px 16px; border: 1px solid var(--hairline, #e5e7eb); border-radius: 18px; margin-bottom: 18px; }
+.learn-hero-tag { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--blue, #2563eb); }
+.learn-hero-title { margin: 0 0 14px; font-size: 22px; line-height: 1.25; }
+.learn-stats { display: flex; gap: 10px; margin-bottom: 12px; }
+.learn-stat { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; background: var(--surface, #f4f4f5); text-align: center; }
+.learn-stat strong { font-size: 16px; }
+.learn-progress { height: 8px; border-radius: 999px; background: var(--surface, #e5e7eb); overflow: hidden; }
+.learn-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #7c3aed, #2563eb); transition: width .3s ease; }
+.learn-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.learn-badge { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(245, 158, 11, .16); }
+.learn-mentor-note { margin: 10px 0 0; font-weight: 700; }
+.learn-section { margin-bottom: 22px; }
+.learn-section-title { margin: 0 0 2px; font-size: 17px; }
+.learn-section-sub { margin: 0 0 10px; }
+.learn-card { display: block; width: 100%; text-align: left; padding: 14px; margin-bottom: 10px; border: 1px solid var(--hairline, #e5e7eb); border-radius: 16px; background: transparent; color: inherit; font: inherit; }
+button.learn-card { cursor: pointer; }
+.learn-daily strong, .learn-card > strong { display: block; margin-bottom: 4px; }
+.learn-class-card { display: flex; align-items: center; gap: 12px; }
+.learn-class-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.learn-input { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.learn-course { padding: 0; overflow: hidden; }
+.learn-course-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.learn-course-emoji { font-size: 26px; line-height: 1; }
+.learn-course-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.learn-course-arrow { font-size: 22px; color: var(--muted, #6b7280); }
+.learn-lesson-list { border-top: 1px solid var(--hairline, #e5e7eb); }
+.learn-lesson-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--hairline, #e5e7eb); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.learn-lesson-row:last-child { border-bottom: 0; }
+.learn-lesson-check { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--muted, #9ca3af); font-size: 14px; }
+.learn-lesson-check.done { background: #16a34a; border-color: #16a34a; color: #fff; }
+.learn-lesson-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.learn-lesson-para { line-height: 1.65; margin: 0 0 12px; font-size: 15.5px; }
+.learn-task-box { padding: 14px; border-radius: 14px; background: rgba(37, 99, 235, .1); margin: 14px 0; }
+.learn-task-box p { margin: 6px 0 0; line-height: 1.55; }
+.learn-entry-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--hairline, #e5e7eb); }
+.learn-doubt-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; }
+.learn-doubt-body { margin: 0 0 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.learn-answer { padding: 10px 12px; margin-bottom: 8px; border-radius: 12px; background: var(--surface, #f4f4f5); }
+.learn-answer.solved { outline: 1.5px solid #16a34a; }
+.learn-solved { font-size: 12px; font-weight: 800; color: #16a34a; }
+.learn-row-btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.learn-row-btns .learn-input { flex: 1; margin-bottom: 0; min-width: 140px; }
+.learn-prompt-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; background: var(--surface, #f4f4f5); padding: 10px 12px; border-radius: 12px; }
+.learn-tool { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+.mentor-chip { display: inline-block; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; padding: 2px 8px; border-radius: 999px; background: linear-gradient(90deg, #7c3aed, #2563eb); color: #fff; vertical-align: middle; margin-left: 6px; }
+.course-tag-row { padding: 8px 14px 0; margin: 0; }
+.course-tag-chip { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: rgba(124, 58, 237, .14); }
+.interest-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; }
+.interest-chip { min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 1.5px solid var(--hairline, #d1d5db); background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.interest-chip.active { background: linear-gradient(90deg, #7c3aed, #2563eb); border-color: transparent; color: #fff; }
+@media (max-width: 380px) {
+  #pane-seekho { padding: 12px 10px 24px; }
+  .learn-hero-title { font-size: 20px; }
+  .tab { font-size: 9.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .learn-progress-fill { transition: none; }
+}

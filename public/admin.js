@@ -1,5 +1,5 @@
 'use strict';
-/* OpenTalk Admin Panel. All user text is rendered with textContent. */
+/* Learn with Ki Admin Panel. All user text is rendered with textContent. */
 const $ = (id) => document.getElementById(id);
 
 function applyTheme(dark) {
@@ -62,7 +62,7 @@ const BADGE_LABELS = {
   blue: 'Blue tick — verified account',
   silver: 'Silver tick — special verified account',
   golden: 'Golden tick — most special verified account',
-  owner: 'Owner — owner of OpenTalk',
+  owner: 'Owner — owner of Learn with Ki',
 };
 function badgeKindOf(user) {
   if (!user) return 'none';
@@ -163,6 +163,7 @@ function userItem(u, withActions) {
   name.appendChild(userNameText);
   appendBadgeTitle(name, u);
   if (u.isAdmin) name.appendChild(el('span', 'tag resolved', 'ADMIN'));
+  if (u.isMentor) name.appendChild(el('span', 'tag resolved', 'MENTOR'));
   if (u.isBot) name.appendChild(el('span', 'tag pending', 'BOT'));
   if (u.suspended) name.appendChild(el('span', 'tag suspended', 'SUSPENDED'));
   if (u.online) name.appendChild(el('span', 'tag online', 'online'));
@@ -227,6 +228,15 @@ function userItem(u, withActions) {
         if (!u.suspended && !confirm(`@${u.username || u.email}: suspend this user? Their login, chat, calls and status will all stop.`)) return;
         const data = await api(`/api/admin/users/${u.id}`, {
           method: 'PATCH', body: { suspended: !u.suspended },
+        });
+        toast(data.message);
+        await Promise.all([loadUsers(), loadStats()]);
+      }));
+    actions.appendChild(actionBtn(
+      u.isMentor ? 'Remove Mentor' : 'Make Mentor', 'ok',
+      async () => {
+        const data = await api(`/api/admin/users/${u.id}`, {
+          method: 'PATCH', body: { isMentor: !u.isMentor },
         });
         toast(data.message);
         await Promise.all([loadUsers(), loadStats()]);
@@ -1211,7 +1221,7 @@ document.querySelectorAll('.tab').forEach((tab) => {
     if (e.status === 401) {
       $('denied-title').textContent = 'Log in first';
       $('denied-text').textContent =
-        'For the admin panel, first log in to OpenTalk with the owner email, then open this page again.';
+        'For the admin panel, first log in to Learn with Ki with the owner email, then open this page again.';
       $('admin-who').textContent = 'Not logged in';
     } else {
       $('denied-text').textContent = e.message;

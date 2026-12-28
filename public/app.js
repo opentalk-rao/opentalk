@@ -4,7 +4,7 @@ setTimeout(function () {
   var sp = document.getElementById('splash');
   if (sp) { sp.classList.add('splash-hide'); setTimeout(function () { sp.remove(); }, 500); }
 }, 6000);
-/* OpenTalk frontend. Saara user text textContent se render hota hai (XSS-safe). */
+/* Learn with Ki frontend. Saara user text textContent se render hota hai (XSS-safe). */
 const $ = (id) => document.getElementById(id);
 let splashHidden = false;
 const state = {
@@ -355,7 +355,7 @@ const BADGE_LABELS = {
   blue: 'Blue tick — verified account',
   silver: 'Silver tick — special verified account',
   golden: 'Golden tick — most special verified account',
-  owner: 'Owner — owner of OpenTalk',
+  owner: 'Owner — owner of Learn with Ki',
 };
 function badgeInfo(source) {
   if (!source) return { kind: 'none', title: null };
@@ -413,6 +413,7 @@ function titlePill(source, opts = {}) {
 function appendBadgeTitle(node, source, opts = {}) {
   const badge = badgeNode(source, opts);
   if (badge) node.appendChild(badge);
+  if (source && source.isMentor) node.appendChild(el('span', 'mentor-chip', 'Mentor'));
   if (!opts.hideTitle) {
     const pill = titlePill(source, opts);
     if (pill) node.appendChild(pill);
@@ -424,7 +425,7 @@ function openBadgeMeaning(info) {
     blue: 'A blue tick means this account is verified — it is a real identity account.',
     silver: 'A silver tick is given to special verified accounts — a level above the blue tick.',
     golden: 'A golden tick is given to the most special verified accounts.',
-    owner: 'A crown means this is the account of the OpenTalk owner.',
+    owner: 'A crown means this is the account of the Learn with Ki owner.',
     none: 'This account has no badge.',
   };
   if (typeof openGenericSheet === 'function') {
@@ -627,6 +628,7 @@ async function enterApp() {
   renderYou();
   connectSocket();
   loadAnnouncements();
+  loadLearn();
   loadStatuses();
   loadFeed(true);
   loadNotifications();
@@ -793,17 +795,18 @@ document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const name = tab.dataset.tab;
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
-    for (const pane of ['chats', 'updates', 'communities', 'voice', 'calls', 'you']) {
+    for (const pane of ['seekho', 'chats', 'updates', 'communities', 'voice', 'calls', 'you']) {
       $(`pane-${pane}`).hidden = pane !== name;
     }
     $('pane-calls').classList.remove('calls-overlay');
     $('btn-new-chat').hidden = name !== 'chats';
     if (name === 'updates') { loadStatuses(); loadFeed(true); }
     if (name === 'chats') loadNotes();
-    if (name === 'you') { loadMySocial(); loadCloseFriends(); loadLearningTools(); loadCoinCard(); }
+    if (name === 'you') { loadMySocial(); loadCloseFriends(); loadLearningTools(); loadCoinCard(); renderInterestChips(); }
     if (name === 'communities') { if (window.loadFindPeople) loadFindPeople(); renderGroupList(); loadChannels(); loadDiscover(); loadLearningTools(); }
     if (name === 'updates') loadMoments(true);
     if (name === 'voice') loadRooms();
+    if (name === 'seekho') loadLearn();
     if (name === 'calls') loadCallHistory();
   });
 });
@@ -1135,7 +1138,7 @@ if ($('chat-disappearing')) $('chat-disappearing').addEventListener('click', ope
 function openReminderSheet(message) {
   if (!message || !message.id) return;
   openGenericSheet('Remind me', (body, close) => {
-    body.appendChild(el('p', 'muted small', 'OpenTalk will remind you about this message.'));
+    body.appendChild(el('p', 'muted small', 'Learn with Ki will remind you about this message.'));
     const choices = [
       ['In 1 hour', Date.now() + 3600 * 1000],
       ['Tomorrow morning', (() => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); })()],
@@ -2315,7 +2318,7 @@ function syncNotificationToggle() {
   toggle.disabled = false;
   toggle.checked = notificationsEnabled();
   note.textContent = Notification.permission === 'denied'
-    ? 'Notifications are off. Allow notifications for OpenTalk in browser site settings, then turn this on.'
+    ? 'Notifications are off. Allow notifications for Learn with Ki in browser site settings, then turn this on.'
     : 'You will get notifications for incoming calls and new messages when this tab is in the background. If the browser is fully closed, notifications will not come yet.';
 }
 async function setNotifications(on) {
@@ -2360,7 +2363,7 @@ function connectSocket() {
       const inThisChat = state.currentChat && message.chatId === state.currentChat.id && !document.hidden;
       if (!inThisChat) {
         showBrowserNotification(
-          message.type === 'call' ? 'OpenTalk call' : (message.senderName || 'OpenTalk'),
+          message.type === 'call' ? 'Learn with Ki call' : (message.senderName || 'Learn with Ki'),
           message.body || 'New message',
           `ot-msg-${message.chatId}`,
           () => openChat(message.chatId)
@@ -2384,7 +2387,7 @@ function connectSocket() {
     }
   });
   socket.on('reminder:due', ({ note, chatId }) => {
-    showBrowserNotification('OpenTalk reminder', note || 'Reminder', 'ot-reminder',
+    showBrowserNotification('Learn with Ki reminder', note || 'Reminder', 'ot-reminder',
       () => { if (chatId) openChat(chatId); });
     alert(`Reminder: ${note || ''}`);
   });
@@ -2407,7 +2410,7 @@ function connectSocket() {
   socket.on('notification:new', ({ notification }) => {
     setNotifBadge(state.notifUnread + 1);
     if (notification) {
-      showBrowserNotification('OpenTalk', notifText(notification), `ot-notif-${notification.id}`, () => {
+      showBrowserNotification('Learn with Ki', notifText(notification), `ot-notif-${notification.id}`, () => {
         if (notification.postId) openPost(notification.postId);
         else if (notification.actor) openProfile(notification.actor.username);
       });
@@ -2848,7 +2851,7 @@ function onIncomingCall({ callId, kind, sdp, from }) {
   showCallScreen(call, kind === 'video' ? 'Incoming video call…' : 'Incoming voice call…');
   startRingtone();
   showBrowserNotification(
-    'Incoming OpenTalk call',
+    'Incoming Learn with Ki call',
     `${from.name || `@${from.username}`} · ${kind === 'video' ? 'Video' : 'Voice'} call`,
     'ot-incoming-call',
     () => { if (state.call) showCallScreen(state.call, $('call-status').textContent); }
@@ -3120,7 +3123,7 @@ $('btn-share-qr').addEventListener('click', async () => {
   const url = profileLink(state.me.username);
   try {
     if (navigator.share) {
-      await navigator.share({ title: 'Chat with me on OpenTalk', text: `My OpenTalk @${state.me.username}`, url });
+      await navigator.share({ title: 'Chat with me on Learn with Ki', text: `My Learn with Ki @${state.me.username}`, url });
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(url);
       $('you-msg').textContent = 'Profile link copied.';
@@ -3146,8 +3149,8 @@ $('btn-share-qr-image').addEventListener('click', async () => {
     const file = new File([blob], `opentalk-${state.me.username}-qr.png`, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({
-        title: 'My OpenTalk QR',
-        text: `Scan with Google Lens or a camera — my OpenTalk @${state.me.username}`,
+        title: 'My Learn with Ki QR',
+        text: `Scan with Google Lens or a camera — my Learn with Ki @${state.me.username}`,
         url,
         files: [file],
       });
@@ -3188,7 +3191,7 @@ function stopScanner() {
 async function handleScannedText(text) {
   const username = usernameFromQrText(text);
   if (!username) {
-    scanStatus('This does not look like an OpenTalk profile QR code. Scan the right QR code or type the @username by hand.');
+    scanStatus('This does not look like an Learn with Ki profile QR code. Scan the right QR code or type the @username by hand.');
     return false;
   }
   stopScanner();
@@ -3471,7 +3474,7 @@ function renderProfile(profile, posts) {
   }
   const share = el('button', 'btn ghost small-btn', 'Share profile');
   share.type = 'button';
-  share.addEventListener('click', () => shareLink(profileLink(profile.username), `${profile.name} (@${profile.username}) is on OpenTalk`));
+  share.addEventListener('click', () => shareLink(profileLink(profile.username), `${profile.name} (@${profile.username}) is on Learn with Ki`));
   actions.appendChild(share);
   body.appendChild(actions);
   if (profile.gifts) body.appendChild(giftGalleryNode(profile.gifts));
@@ -3667,6 +3670,12 @@ function postCard(post) {
     card.appendChild(textPost);
   }
 
+  if (post.courseTag) {
+    const tagRow = el('p', 'course-tag-row');
+    tagRow.appendChild(el('span', 'course-tag-chip',
+      post.courseTag.startsWith('challenge-') ? '🏆 Hafte ka challenge' : '📚 Practice post'));
+    card.appendChild(tagRow);
+  }
   if (post.isMoment && post.language) {
     const langRow = el('p', 'moment-lang-row');
     langRow.appendChild(iconNode('languages'));
@@ -3864,7 +3873,7 @@ function postMenu(post, card) {
 }
 async function shareLink(url, text) {
   if (navigator.share) {
-    try { await navigator.share({ title: 'OpenTalk', text, url }); return; } catch { /* copy par jao */ }
+    try { await navigator.share({ title: 'Learn with Ki', text, url }); return; } catch { /* copy par jao */ }
   }
   try {
     await navigator.clipboard.writeText(url);
@@ -3877,7 +3886,7 @@ function sharePost(post) {
   const items = postMediaItems(post);
   openShareSheet({
     title: 'Share post',
-    text: `OpenTalk post by @${post.author.username}`,
+    text: `Learn with Ki post by @${post.author.username}`,
     url: `${location.origin}/?p=${post.id}`,
     mediaUrl: items.length === 1 ? items[0].url : null,
     mediaName: `post-${post.id}`,
@@ -4058,6 +4067,7 @@ function openCreatePost() {
   $('create-post-error').textContent = '';
 }
 function closeCreatePost(opts = {}) {
+  if (!opts.keepCourseTag) state.pendingCourseTag = '';
   if (!opts.skipDraft) {
     const draft = savePostDraft(false);
     if (draft) showToast('Draft saved — you will find it at the top of New post.');
@@ -4175,7 +4185,7 @@ $('btn-publish-post').addEventListener('click', () => {
     $('create-post-error').textContent = 'Choose a photo/video or write something.';
     return;
   }
-  const body = { caption };
+  const body = { caption, courseTag: state.pendingCourseTag || '' };
   if (state.pendingPostPhotos && state.pendingPostPhotos.length > 1) {
     body.mediaArray = state.pendingPostPhotos;
   } else if (state.pendingPostPhotos && state.pendingPostPhotos.length === 1) {
@@ -5484,7 +5494,7 @@ $('btn-create-channel').addEventListener('click', () => {
     body.appendChild(el('p', 'muted small', 'Broadcast channel: you post, followers read.'));
     const nameLabel = el('label', '', 'Channel name');
     const name = document.createElement('input');
-    name.type = 'text'; name.maxLength = 60; name.placeholder = 'For example: OpenTalk Updates';
+    name.type = 'text'; name.maxLength = 60; name.placeholder = 'For example: Learn with Ki Updates';
     const descLabel = el('label', '', 'Description (optional)');
     const desc = document.createElement('input');
     desc.type = 'text'; desc.maxLength = 200; desc.placeholder = 'What is the channel about';
@@ -5908,7 +5918,7 @@ async function loadSiteStatus() {
     if (attachBtn) attachBtn.hidden = !state.fileSharingEnabled;
     const banner = $('maintenance-banner');
     if (maintenance) {
-      banner.textContent = data.message || 'OpenTalk is under maintenance. Try again in a short time.';
+      banner.textContent = data.message || 'Learn with Ki is under maintenance. Try again in a short time.';
       banner.hidden = false;
       document.body.classList.add('has-maintenance');
     } else {
@@ -6037,8 +6047,8 @@ function extForMedia(url, blobType) {
 }
 async function downloadMedia(url, baseName) {
   if (!url) { showToast('No media found to download.'); return; }
-  // OpenTalk APK: native bridge login cookie ke saath file laakar
-  // MediaStore se gallery (Movies/Pictures/OpenTalk) me save karta hai.
+  // Learn with Ki APK: native bridge login cookie ke saath file laakar
+  // MediaStore se gallery (Movies/Pictures/Learn with Ki) me save karta hai.
   // Browser wala blob download WebView me gallery tak nahi pahunchta tha.
   if (window.OpenTalkNative && typeof window.OpenTalkNative.downloadUrl === 'function') {
     const safeName = String(baseName || 'media').replace(/[^a-z0-9_-]+/gi, '-').replace(/^-+|-+$/g, '') || 'media';
@@ -6077,7 +6087,7 @@ function postMediaItems(post) {
 function openShareSheet(opts) {
   openGenericSheet(opts.title || 'Share', (body, close) => {
     if (opts.onSendFriend) {
-      body.appendChild(el('p', 'muted small', 'Send to a friend in OpenTalk chat:'));
+      body.appendChild(el('p', 'muted small', 'Send to a friend in Learn with Ki chat:'));
       const row = el('div', 'share-friend-row');
       const input = document.createElement('input');
       input.type = 'text'; input.maxLength = 20; input.placeholder = 'friend_username';
@@ -6099,7 +6109,7 @@ function openShareSheet(opts) {
     }
     if (opts.url) {
       body.appendChild(sheetActionBtn('Send on WhatsApp', 'send', () => {
-        const text = encodeURIComponent(`${opts.text || 'View on OpenTalk'} ${opts.url}`);
+        const text = encodeURIComponent(`${opts.text || 'View on Learn with Ki'} ${opts.url}`);
         window.open(`https://wa.me/?text=${text}`, '_blank', 'noopener');
         close();
       }));
@@ -6111,7 +6121,7 @@ function openShareSheet(opts) {
       if (navigator.share) {
         body.appendChild(sheetActionBtn('Share to other apps', 'share', async () => {
           close();
-          try { await navigator.share({ title: 'OpenTalk', text: opts.text || '', url: opts.url }); }
+          try { await navigator.share({ title: 'Learn with Ki', text: opts.text || '', url: opts.url }); }
           catch { /* user ne band kiya */ }
         }));
       }
@@ -6545,7 +6555,7 @@ $('btn-status-share').addEventListener('click', () => {
   pauseStatusForSticker();
   openShareSheet({
     title: 'Share status',
-    text: `@${item.username || ''} OpenTalk status${item.caption || item.body ? `: ${item.caption || item.body}` : ''}`,
+    text: `@${item.username || ''} Learn with Ki status${item.caption || item.body ? `: ${item.caption || item.body}` : ''}`,
     url: item.username ? profileLink(item.username) : location.origin,
     mediaUrl: item.mediaUrl || null,
     mediaName: `status-${item.username || 'user'}-${item.id}`,
@@ -7897,6 +7907,7 @@ function fillExtraSettings() {
   if (!state.me) return;
   if ($('you-proficiency')) $('you-proficiency').value = state.me.proficiency || '';
   if ($('you-interests')) $('you-interests').value = state.me.interests || '';
+  renderInterestChips();
   if ($('you-goals')) $('you-goals').value = state.me.learningGoals || '';
   if ($('you-dob')) $('you-dob').value = state.me.dateOfBirth || '';
   if ($('you-visibility')) $('you-visibility').value = state.me.profileVisibility || 'public';
@@ -8014,7 +8025,7 @@ if ($('btn-export-data')) $('btn-export-data').addEventListener('click', () => {
 if ($('btn-storage')) $('btn-storage').addEventListener('click', async () => {
   try {
     const d = await api('/api/me/storage');
-    alert(`Your OpenTalk data:\nPosts: ${d.posts}\nMessages sent: ${d.messagesSent}\nSaved words: ${d.vocabulary}\nSaved posts: ${d.savedPosts}`);
+    alert(`Your Learn with Ki data:\nPosts: ${d.posts}\nMessages sent: ${d.messagesSent}\nSaved words: ${d.vocabulary}\nSaved posts: ${d.savedPosts}`);
   } catch (e) { alert(e.message); }
 });
 if ($('btn-clear-cache')) $('btn-clear-cache').addEventListener('click', async () => {
@@ -8567,7 +8578,7 @@ async function openCoinsSheet() {
       el('strong', 'coin-hero-balance', wallet.unlimited ? 'Unlimited coins' : `${wallet.balance} coins`),
       el('span', 'muted small', wallet.unlimited
         ? 'Owner account: unlimited coins. Gifts do not take coins from you, and you can give coins from any user profile.'
-        : wallet.frozen ? 'Coins paused by admin' : 'Coins are earned in OpenTalk. They cannot be bought with money.'));
+        : wallet.frozen ? 'Coins paused by admin' : 'Coins are earned in Learn with Ki. They cannot be bought with money.'));
     body.appendChild(hero);
     if (wallet.checkInAvailable) {
       const checkin = el('button', 'btn primary block', 'Daily check-in · Earn 25 coins');
@@ -8630,7 +8641,7 @@ function appendRoomMessage(box, message, skipCache) {
   const mine = state.me && (message.userId === state.me.id || message.username === state.me.username);
   // Har room message par bhejne wale ki pehchan: photo/akshar + naam + @username.
   // Apna message alag rang me 'You' ke saath, taaki pata chale kaun bhej raha hai.
-  const senderName = mine ? 'You' : (message.name || (message.username ? `@${message.username}` : 'OpenTalk user'));
+  const senderName = mine ? 'You' : (message.name || (message.username ? `@${message.username}` : 'Learn with Ki user'));
   const senderHandle = message.username ? `@${message.username}` : '';
   if (message.gift) {
     const row = el('div', `room-gift-line${mine ? ' me' : ''}`);
@@ -8806,3 +8817,406 @@ rememberQrUserFromUrl();
     }
   }
 })();
+
+// ---------------------------------------------------------- Learn with Ki: Seekho
+// Clean, halki screen: koi bhaari image/animation nahi, sab asal data.
+const LEARN_INTERESTS = ['AI Video', 'AI Photo', 'AI Voice', 'AI App', 'Prompt'];
+const LEARN_FREE_TOOLS = [
+  ['ChatGPT', 'Sawal, script aur idea ke liye', 'https://chatgpt.com'],
+  ['Google Gemini', 'Padhai, likhna aur photo samajhna', 'https://gemini.google.com'],
+  ['Google AI Studio', 'AI ke saath experiment karna', 'https://aistudio.google.com'],
+  ['NotebookLM', 'Notes se seekhna aur summary', 'https://notebooklm.google.com'],
+  ['Canva', 'Poster aur thumbnail banana', 'https://www.canva.com'],
+  ['CapCut', 'Video edit karna', 'https://www.capcut.com'],
+  ['Leonardo AI', 'AI photo banana (free plan, limit hoti hai)', 'https://leonardo.ai'],
+  ['ElevenLabs', 'AI voice banana (free plan, limit hoti hai)', 'https://elevenlabs.io'],
+  ['Suno', 'AI gaana banana (free plan, limit hoti hai)', 'https://suno.com'],
+  ['Perplexity', 'Source ke saath jawab dhundna', 'https://www.perplexity.ai'],
+];
+let learnData = null;
+function learnSection(title, sub) {
+  const sec = el('section', 'learn-section');
+  sec.appendChild(el('h3', 'learn-section-title', title));
+  if (sub) sec.appendChild(el('p', 'muted small learn-section-sub', sub));
+  return sec;
+}
+async function loadLearn() {
+  const root = $('learn-root');
+  if (!root || !state.me) return;
+  try {
+    const [learn, roomsData, doubtsData, promptsData] = await Promise.all([
+      api('/api/learn'),
+      api('/api/rooms').catch(() => ({ rooms: [] })),
+      api('/api/doubts').catch(() => ({ doubts: [] })),
+      api('/api/prompts').catch(() => ({ prompts: [] })),
+    ]);
+    learnData = learn;
+    renderLearn(root, learn, roomsData.rooms || [], doubtsData.doubts || [], promptsData.prompts || []);
+  } catch (e) {
+    root.textContent = '';
+    root.appendChild(el('p', 'empty muted', e.message || 'Seekho load nahi hua. Dobara try karo.'));
+    const retry = el('button', 'btn primary block', 'Dobara try karo');
+    retry.type = 'button';
+    retry.addEventListener('click', loadLearn);
+    root.appendChild(retry);
+  }
+}
+function renderLearn(root, learn, rooms, doubts, prompts) {
+  root.textContent = '';
+  const p = learn.progress;
+  // Hero: level, streak, progress
+  const hero = el('div', 'learn-hero');
+  hero.appendChild(el('p', 'learn-hero-tag', 'AI seekho, saath seekho — bilkul free'));
+  hero.appendChild(el('h2', 'learn-hero-title', `Namaste, ${state.me.name || 'dost'} 👋`));
+  const stats = el('div', 'learn-stats');
+  for (const [num, label] of [
+    [p.level, 'Level'],
+    [`${p.count}/${p.total}`, 'Lesson pure'],
+    [`🔥 ${p.streak}`, 'Din streak'],
+  ]) {
+    const cell = el('div', 'learn-stat');
+    cell.appendChild(el('strong', '', String(num)));
+    cell.appendChild(el('span', 'muted small', label));
+    stats.appendChild(cell);
+  }
+  hero.appendChild(stats);
+  const bar = el('div', 'learn-progress');
+  const fill = el('div', 'learn-progress-fill');
+  fill.style.width = `${p.total ? Math.round((p.count / p.total) * 100) : 0}%`;
+  bar.appendChild(fill);
+  hero.appendChild(bar);
+  if (p.badges.length) {
+    const badges = el('div', 'learn-badges');
+    for (const b of p.badges) badges.appendChild(el('span', 'learn-badge', `🏅 ${b}`));
+    hero.appendChild(badges);
+  }
+  if (state.me.isMentor) hero.appendChild(el('p', 'learn-mentor-note', '🎓 Tum Mentor ho — class le kar dusro ko sikhao.'));
+  root.appendChild(hero);
+
+  // Aaj ka practice
+  const dailySec = learnSection('Aaj ka practice', 'Roz ek chhota kaam. Streak banaye rakho.');
+  const dailyCard = el('button', 'learn-card learn-daily');
+  dailyCard.type = 'button';
+  dailyCard.appendChild(el('strong', '', `${learn.daily.courseTitle} · ${learn.daily.lessonTitle}`));
+  dailyCard.appendChild(el('span', 'muted small', learn.daily.task));
+  dailyCard.addEventListener('click', () => {
+    const course = learn.courses.find((c) => c.id === learn.daily.courseId);
+    const lesson = course && course.lessons.find((l) => l.id === learn.daily.lessonId);
+    if (course && lesson) openLesson(course, lesson);
+  });
+  dailySec.appendChild(dailyCard);
+  root.appendChild(dailySec);
+
+  // Aaj ki class
+  const classSec = learnSection('Aaj ki class', 'Live voice class me seekho, sawal puchho. Koi bhi class khol sakta hai.');
+  const classRooms = rooms.filter((r) => /^(AI Class|AI Video|AI Photo|AI Voice|AI App|Prompt)$/.test(r.category || ''));
+  if (!classRooms.length) {
+    classSec.appendChild(el('p', 'muted small', 'Abhi koi class nahi chal rahi. Pehli class tum kholo!'));
+  }
+  for (const room of classRooms) {
+    const card = el('div', 'learn-card learn-class-card');
+    const text = el('div', 'learn-class-text');
+    text.appendChild(el('strong', '', room.title));
+    const host = room.members.find((m) => m.role === 'host') || room.members[0];
+    text.appendChild(el('span', 'muted small',
+      `${room.category} · ${room.memberCount} log${host ? ` · Host @${host.username}` : ''}`));
+    card.appendChild(text);
+    const join = el('button', 'btn primary small-btn', room.myRole ? 'Open' : 'Join');
+    join.type = 'button';
+    join.addEventListener('click', () => joinRoom(room.id));
+    card.appendChild(join);
+    classSec.appendChild(card);
+  }
+  const topicInput = document.createElement('input');
+  topicInput.type = 'text'; topicInput.maxLength = 80;
+  topicInput.placeholder = 'Apni class ka topic, jaise: Hook kaise likhe';
+  topicInput.className = 'learn-input';
+  const catSelect = document.createElement('select');
+  catSelect.className = 'select-input';
+  for (const c of ['AI Class', 'AI Video', 'AI Photo', 'AI Voice', 'AI App', 'Prompt']) {
+    const opt = document.createElement('option'); opt.textContent = c; catSelect.appendChild(opt);
+  }
+  const startBtn = el('button', 'btn primary block', 'Apni class kholo');
+  startBtn.type = 'button';
+  startBtn.addEventListener('click', async () => {
+    const title = topicInput.value.trim();
+    if (title.length < 3) { showToast('Class ka topic likho.'); topicInput.focus(); return; }
+    startBtn.disabled = true;
+    try {
+      const data = await api('/api/rooms', { method: 'POST',
+        body: { title, kind: 'voice', category: catSelect.value, language: '' } });
+      await joinRoom(data.room.id, true);
+    } catch (e) { showToast(e.message); }
+    startBtn.disabled = false;
+  });
+  classSec.append(topicInput, catSelect, startBtn);
+  root.appendChild(classSec);
+
+  // Course path
+  const courseSec = learnSection('Course path', 'Har lesson 5-10 minute. Pura karne par 20 coin.');
+  for (const course of learn.courses) {
+    const doneCount = course.lessons.filter((l) => p.completed.includes(l.id)).length;
+    const card = el('div', 'learn-card learn-course');
+    const head = el('button', 'learn-course-head');
+    head.type = 'button';
+    head.appendChild(el('span', 'learn-course-emoji', course.emoji));
+    const headText = el('span', 'learn-course-text');
+    headText.appendChild(el('strong', '', course.title));
+    headText.appendChild(el('span', 'muted small', `${course.tagline} · ${doneCount}/${course.lessons.length} pure`));
+    head.appendChild(headText);
+    head.appendChild(el('span', 'learn-course-arrow', '›'));
+    const list = el('div', 'learn-lesson-list');
+    list.hidden = true;
+    head.addEventListener('click', () => { list.hidden = !list.hidden; });
+    for (const lesson of course.lessons) {
+      const done = p.completed.includes(lesson.id);
+      const row = el('button', 'learn-lesson-row');
+      row.type = 'button';
+      row.appendChild(el('span', `learn-lesson-check${done ? ' done' : ''}`, done ? '✓' : '○'));
+      const rowText = el('span', 'learn-lesson-text');
+      rowText.appendChild(el('strong', '', lesson.title));
+      rowText.appendChild(el('span', 'muted small', `${lesson.minutes} minute · practice task ke saath`));
+      row.appendChild(rowText);
+      row.addEventListener('click', () => openLesson(course, lesson));
+      list.appendChild(row);
+    }
+    card.append(head, list);
+    courseSec.appendChild(card);
+  }
+  root.appendChild(courseSec);
+
+  // Hafte ka challenge
+  const chSec = learnSection('Hafte ka challenge', 'Apna kaam dalo, sabse zyada like wala aage. Koi fake vote nahi.');
+  const chCard = el('div', 'learn-card');
+  chCard.appendChild(el('strong', '', `🏆 ${learn.challenge.title}`));
+  const chBtn = el('button', 'btn primary block', 'Challenge me apna kaam dalo');
+  chBtn.type = 'button';
+  chBtn.addEventListener('click', () => openPracticePost(learn.challenge.tag,
+    `🏆 Hafte ka challenge: ${learn.challenge.title}\n\nMera kaam: `));
+  chCard.appendChild(chBtn);
+  if (learn.challenge.entries.length) {
+    for (const entry of learn.challenge.entries.slice(0, 10)) {
+      const row = el('div', 'learn-entry-row');
+      row.appendChild(el('span', '', `@${entry.username}`));
+      row.appendChild(el('span', 'muted small', `♥ ${entry.likes}`));
+      chCard.appendChild(row);
+    }
+  } else {
+    chCard.appendChild(el('p', 'muted small', 'Abhi koi entry nahi. Pehle tum dalo!'));
+  }
+  chSec.appendChild(chCard);
+  root.appendChild(chSec);
+
+  // Doubt board
+  const doubtSec = learnSection('Doubt board', 'Sawal puchho, jo janta hai jawab de. Sahi jawab par coin.');
+  const dTopic = document.createElement('input');
+  dTopic.type = 'text'; dTopic.maxLength = 40; dTopic.placeholder = 'Topic (jaise AI Video)';
+  dTopic.className = 'learn-input';
+  const dBody = document.createElement('textarea');
+  dBody.maxLength = 600; dBody.rows = 2; dBody.placeholder = 'Apna doubt saaf likho…';
+  dBody.className = 'learn-input';
+  const dBtn = el('button', 'btn primary block', 'Doubt puchho');
+  dBtn.type = 'button';
+  dBtn.addEventListener('click', async () => {
+    if (dBody.value.trim().length < 5) { showToast('Doubt thoda saaf likho.'); return; }
+    dBtn.disabled = true;
+    try {
+      await api('/api/doubts', { method: 'POST', body: { topic: dTopic.value.trim(), body: dBody.value.trim() } });
+      showToast('Doubt dal gaya. Jawab aane par notification milega.');
+      loadLearn();
+    } catch (e) { showToast(e.message); dBtn.disabled = false; }
+  });
+  doubtSec.append(dTopic, dBody, dBtn);
+  if (!doubts.length) doubtSec.appendChild(el('p', 'muted small', 'Abhi koi doubt nahi. Pehla sawal tum puchho!'));
+  for (const doubt of doubts.slice(0, 20)) doubtSec.appendChild(doubtCard(doubt));
+  root.appendChild(doubtSec);
+
+  // Prompt library
+  const promptSec = learnSection('Prompt library', 'Asal logo ke share kiye prompt. Copy karo, use karo, apna bhi dalo.');
+  const pTitle = document.createElement('input');
+  pTitle.type = 'text'; pTitle.maxLength = 80; pTitle.placeholder = 'Prompt ka naam, jaise: Thumbnail prompt';
+  pTitle.className = 'learn-input';
+  const pBody = document.createElement('textarea');
+  pBody.maxLength = 1500; pBody.rows = 3; pBody.placeholder = 'Pura prompt yahan likho…';
+  pBody.className = 'learn-input';
+  const pBtn = el('button', 'btn primary block', 'Prompt share karo');
+  pBtn.type = 'button';
+  pBtn.addEventListener('click', async () => {
+    pBtn.disabled = true;
+    try {
+      await api('/api/prompts', { method: 'POST',
+        body: { title: pTitle.value.trim(), category: '', body: pBody.value.trim() } });
+      showToast('Prompt share ho gaya.');
+      loadLearn();
+    } catch (e) { showToast(e.message); pBtn.disabled = false; }
+  });
+  promptSec.append(pTitle, pBody, pBtn);
+  if (!prompts.length) promptSec.appendChild(el('p', 'muted small', 'Abhi koi prompt nahi. Pehla tum dalo!'));
+  for (const prompt of prompts.slice(0, 20)) {
+    const card = el('div', 'learn-card');
+    card.appendChild(el('strong', '', prompt.title));
+    card.appendChild(el('p', 'muted small', `@${prompt.username}`));
+    card.appendChild(el('p', 'learn-prompt-body', prompt.body));
+    const row = el('div', 'learn-row-btns');
+    const copy = el('button', 'btn ghost small-btn', 'Copy prompt');
+    copy.type = 'button';
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(prompt.body); showToast('Prompt copy ho gaya.'); }
+      catch { showToast('Copy nahi hua, prompt dabakar select karo.'); }
+    });
+    row.appendChild(copy);
+    if (prompt.mine) {
+      const del = el('button', 'btn ghost small-btn', 'Hatao');
+      del.type = 'button';
+      del.addEventListener('click', async () => {
+        try { await api(`/api/prompts/${prompt.id}`, { method: 'DELETE' }); loadLearn(); }
+        catch (e) { showToast(e.message); }
+      });
+      row.appendChild(del);
+    }
+    card.appendChild(row);
+    promptSec.appendChild(card);
+  }
+  root.appendChild(promptSec);
+
+  // Free tools
+  const toolSec = learnSection('Free AI tools', 'Ye asal tools hain, free plan hai lekin limit ho sakti hai. Apna password kisi ko mat do.');
+  for (const [name, desc, url] of LEARN_FREE_TOOLS) {
+    const a = document.createElement('a');
+    a.className = 'learn-card learn-tool';
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    const text = el('span', 'learn-course-text');
+    text.appendChild(el('strong', '', name));
+    text.appendChild(el('span', 'muted small', desc));
+    a.append(text, el('span', 'learn-course-arrow', '›'));
+    toolSec.appendChild(a);
+  }
+  root.appendChild(toolSec);
+}
+function doubtCard(doubt) {
+  const card = el('div', 'learn-card');
+  const head = el('p', 'learn-doubt-head');
+  head.appendChild(el('strong', '', `@${doubt.username}`));
+  if (doubt.isMentor) head.appendChild(el('span', 'mentor-chip', 'Mentor'));
+  if (doubt.topic) head.appendChild(el('span', 'muted small', doubt.topic));
+  if (doubt.solved) head.appendChild(el('span', 'learn-solved', '✓ Hal ho gaya'));
+  card.appendChild(head);
+  card.appendChild(el('p', 'learn-doubt-body', doubt.body));
+  for (const ans of doubt.answers) {
+    const row = el('div', `learn-answer${ans.solved ? ' solved' : ''}`);
+    const aHead = el('p', 'learn-doubt-head');
+    aHead.appendChild(el('strong', '', `@${ans.username}`));
+    if (ans.isMentor) aHead.appendChild(el('span', 'mentor-chip', 'Mentor'));
+    if (ans.solved) aHead.appendChild(el('span', 'learn-solved', '✓ Sahi jawab'));
+    row.appendChild(aHead);
+    row.appendChild(el('p', 'learn-doubt-body', ans.body));
+    if (doubt.mine && !ans.mine && !ans.solved) {
+      const solve = el('button', 'btn ghost small-btn', 'Ye sahi jawab hai');
+      solve.type = 'button';
+      solve.addEventListener('click', async () => {
+        try {
+          await api(`/api/doubts/${doubt.id}/solve`, { method: 'POST', body: { answerId: ans.id } });
+          showToast('Sahi jawab chun liya. Jawab dene wale ko coin mila.');
+          loadLearn();
+        } catch (e) { showToast(e.message); }
+      });
+      row.appendChild(solve);
+    }
+    card.appendChild(row);
+  }
+  const input = document.createElement('input');
+  input.type = 'text'; input.maxLength = 1000; input.placeholder = 'Jawab likho…';
+  input.className = 'learn-input';
+  const btn = el('button', 'btn ghost small-btn', 'Jawab do');
+  btn.type = 'button';
+  btn.addEventListener('click', async () => {
+    if (input.value.trim().length < 2) { showToast('Jawab likho.'); return; }
+    btn.disabled = true;
+    try {
+      await api(`/api/doubts/${doubt.id}/answers`, { method: 'POST', body: { body: input.value.trim() } });
+      loadLearn();
+    } catch (e) { showToast(e.message); btn.disabled = false; }
+  });
+  const row = el('div', 'learn-row-btns');
+  row.append(input, btn);
+  card.appendChild(row);
+  if (doubt.mine) {
+    const del = el('button', 'btn ghost small-btn', 'Mera doubt hatao');
+    del.type = 'button';
+    del.addEventListener('click', async () => {
+      try { await api(`/api/doubts/${doubt.id}`, { method: 'DELETE' }); loadLearn(); }
+      catch (e) { showToast(e.message); }
+    });
+    card.appendChild(del);
+  }
+  return card;
+}
+function openLesson(course, lesson) {
+  const done = learnData && learnData.progress.completed.includes(lesson.id);
+  openGenericSheet(lesson.title, (body, close) => {
+    body.appendChild(el('p', 'muted small', `${course.title} · ${lesson.minutes} minute${done ? ' · ✓ pura kiya' : ''}`));
+    for (const para of lesson.body) body.appendChild(el('p', 'learn-lesson-para', para));
+    const taskBox = el('div', 'learn-task-box');
+    taskBox.appendChild(el('strong', '', 'Practice task'));
+    taskBox.appendChild(el('p', '', lesson.task));
+    body.appendChild(taskBox);
+    const practice = el('button', 'btn primary block', 'Practice karke Moments me dalo');
+    practice.type = 'button';
+    practice.addEventListener('click', () => {
+      close();
+      openPracticePost(lesson.id, `📚 ${course.title} practice: ${lesson.task}\n\nMera kaam: `);
+    });
+    body.appendChild(practice);
+    if (!done) {
+      const complete = el('button', 'btn ghost block', 'Lesson pura kiya ✓ (20 coin)');
+      complete.type = 'button';
+      complete.addEventListener('click', async () => {
+        complete.disabled = true;
+        try {
+          const data = await api(`/api/learn/lessons/${lesson.id}/complete`, { method: 'POST' });
+          showToast(data.coinsAwarded
+            ? `Badhai ho! Lesson pura, ${data.coinsAwarded} coin mile.`
+            : 'Lesson pura mark ho gaya.');
+          close();
+          loadLearn();
+          if (typeof loadCoinCard === 'function') loadCoinCard();
+        } catch (e) { showToast(e.message); complete.disabled = false; }
+      });
+      body.appendChild(complete);
+    }
+  });
+}
+function openPracticePost(courseTag, caption) {
+  state.pendingCourseTag = courseTag;
+  document.querySelector('[data-tab="updates"]').click();
+  openCreatePost();
+  $('post-caption').value = caption;
+  $('post-caption').dispatchEvent(new Event('input', { bubbles: true }));
+  $('post-compose-note').textContent = 'Apna kaam photo/video ke saath dalo, ya sirf likh kar Share karo. Post par course ka nishan lagega.';
+  $('post-caption').focus();
+}
+// Interest chips: chunne par profile me save, Find People me dikhta hai.
+function renderInterestChips() {
+  const box = $('interest-chips');
+  if (!box) return;
+  const current = String(($('you-interests') && $('you-interests').value)
+    || (state.me && state.me.interests) || '')
+    .split(',').map((x) => x.trim()).filter(Boolean);
+  box.textContent = '';
+  for (const name of LEARN_INTERESTS) {
+    const chip = el('button', `interest-chip${current.includes(name) ? ' active' : ''}`, name);
+    chip.type = 'button';
+    chip.addEventListener('click', async () => {
+      const next = current.includes(name)
+        ? current.filter((x) => x !== name) : [...current, name];
+      if ($('you-interests')) $('you-interests').value = next.join(', ');
+      try {
+        const data = await api('/api/me', { method: 'PATCH', body: { interests: next.join(', ') } });
+        state.me = data.user;
+        showToast('Interest save ho gayi.');
+      } catch (e) { showToast(e.message); }
+      renderInterestChips();
+    });
+    box.appendChild(chip);
+  }
+}

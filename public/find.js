@@ -1,5 +1,5 @@
 'use strict';
-/* OpenTalk Find People — sabki asal ID, search + filter, Message/Follow.
+/* Learn with Ki Find People — sabki asal ID, search + filter, Message/Follow.
    Design image sirf size/layout reference hai: koi nakli naam/photo/count
    nahi, data hamesha asal user ka, khaali haal par saaf English message. */
 (function () {
@@ -56,6 +56,7 @@
     const nameLine = h('p', 'find-name');
     nameLine.appendChild(h('span', 'find-name-text', person.name || person.username));
     if (person.verified) nameLine.appendChild(lineIcon('verified', 'find-verified'));
+    if (person.isMentor) nameLine.appendChild(h('span', 'mentor-chip', 'Mentor'));
     mid.appendChild(nameLine);
     mid.appendChild(h('p', 'find-username', `@${person.username}`));
     const place = [person.city, person.country].filter(Boolean).join(', ');
@@ -70,7 +71,7 @@
 
     const bottom = h('div', 'find-card-bottom');
     const chips = h('div', 'find-chips');
-    const interests = (person.interests || []).filter(Boolean).slice(0, 2);
+    const interests = (person.interests || []).filter(Boolean).slice(0, 3);
     interests.forEach((interest) => {
       const chip = h('span', 'find-chip-tag');
       chip.appendChild(lineIcon('sparkle', 'find-chip-icon'));
@@ -161,7 +162,7 @@
     top.appendChild(mid);
     card.appendChild(top);
     const bottom = h('div', 'find-card-bottom');
-    bottom.appendChild(h('span', 'find-chip-tag', 'OpenTalk Owner'));
+    bottom.appendChild(h('span', 'find-chip-tag', 'Learn with Ki Owner'));
     const actions = h('div', 'find-actions');
     const msg = h('button', 'btn find-message');
     msg.type = 'button';
@@ -209,9 +210,9 @@
       ? profileLink(me.username)
       : `${location.origin}/?u=${encodeURIComponent(me.username)}`;
     if (typeof shareLink === 'function') {
-      shareLink(url, `Chat with me on OpenTalk — @${me.username}`);
+      shareLink(url, `Chat with me on Learn with Ki — @${me.username}`);
     } else if (navigator.share) {
-      navigator.share({ title: 'OpenTalk', text: `Chat with me on OpenTalk — @${me.username}`, url })
+      navigator.share({ title: 'Learn with Ki', text: `Chat with me on Learn with Ki — @${me.username}`, url })
         .catch(() => {});
     } else if (navigator.clipboard) {
       navigator.clipboard.writeText(url)
@@ -351,7 +352,7 @@
     list.id = 'find-list';
     root.appendChild(list);
     root.appendChild(h('p', 'find-note',
-      'Everyone here is a real OpenTalk user. Never send money or codes to a stranger.'));
+      'Everyone here is a real Learn with Ki user. Never send money or codes to a stranger.'));
     loadPeople();
   }
 

@@ -3,17 +3,17 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OpenTalk Admin Panel</title>
+<title>Learn with Ki Admin Panel</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="icon" href="/logo.png">
-<link rel="stylesheet" href="/admin.css?v=20261224b1">
+<link rel="stylesheet" href="/admin.css?v=20261228a1">
 </head>
 <body>
 <header class="topbar">
   <div class="brand-wrap">
-    <img src="/logo.png" alt="OpenTalk logo" class="logo">
+    <img src="/logo.png" alt="Learn with Ki logo" class="logo">
     <div>
-      <h1>OpenTalk <span>Admin Panel</span></h1>
+      <h1>Learn with Ki <span>Admin Panel</span></h1>
       <p id="admin-who" class="muted small">Checking…</p>
     </div>
   </div>
@@ -34,7 +34,7 @@
   <section id="state-denied" class="state-card" hidden>
     <h2 id="denied-title">No admin access</h2>
     <p class="muted" id="denied-text">This panel is only for the app owner.</p>
-    <a class="btn primary" href="/">Go to OpenTalk</a>
+    <a class="btn primary" href="/">Go to Learn with Ki</a>
   </section>
 
   <div id="panel" hidden>
@@ -184,7 +184,7 @@
       <p id="google-login-status" class="muted small" role="status">Checking status…</p>
       <ol class="muted small google-setup-steps">
         <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">Google Cloud Console → APIs &amp; Services → Credentials</a> — open it and choose your project (make a new one if you do not have one).</li>
-        <li>First fill the <strong>OAuth consent screen</strong>: app name <strong>OpenTalk</strong>, your support email, and add your Gmail in test users (until the app is published).</li>
+        <li>First fill the <strong>OAuth consent screen</strong>: app name <strong>Learn with Ki</strong>, your support email, and add your Gmail in test users (until the app is published).</li>
         <li>Choose <strong>Create Credentials → OAuth client ID → Web application</strong>.</li>
         <li>In <strong>Authorized redirect URIs</strong>, add this one line:<br><code id="google-redirect-uri">https://opentalk-production.up.railway.app/auth/google/callback</code></li>
         <li>When you press Create, you will get a <strong>Client ID</strong> and <strong>Client secret</strong>.</li>
@@ -252,6 +252,6 @@
   </div>
 </main>
 
-<script src="/admin.js?v=20261224b1"></script>
+<script src="/admin.js?v=20261228a1"></script>
 </body>
 </html>
